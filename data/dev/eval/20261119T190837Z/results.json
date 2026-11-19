@@ -1,0 +1,3072 @@
+{
+  "datasets": {
+    "chan_chan_claim_review": {
+      "artifacts": [
+        {
+          "path": "data/dev/article_mvp_regression/manual_review_chan_chan_29.md",
+          "sha256": "13955d0b1f64d424781a7555b945ab90f0d9b92a4c88ede1b6df028842f5962f"
+        }
+      ],
+      "kind": "extraction",
+      "note": "One reviewer, one article, baseline run (max 8192 tokens). 'fault' = attribution/relationship/qualifier loss (overlap-only claims are not faults). Parsed from the human review markdown; not edited.",
+      "role": "regression",
+      "systems": {
+        "chan_chan_baseline_groq_8192": {
+          "era": "groq",
+          "live": false,
+          "metrics": {
+            "claim_fidelity_precision_lenient": {
+              "bootstrap": {
+                "ci_note": "n=29: interval is wide; treat as a smoke result",
+                "hi": 0.7931034482758621,
+                "lo": 0.4482758620689655,
+                "n": 29,
+                "n_boot_valid": 2000,
+                "point": 0.6206896551724138
+              },
+              "k": 18,
+              "n": 29,
+              "wilson": {
+                "hi": 0.7731220426913266,
+                "k": 18,
+                "lo": 0.4400222620928496,
+                "n": 29,
+                "point": 0.6206896551724138
+              }
+            },
+            "claim_fidelity_precision_strict": {
+              "bootstrap": {
+                "ci_note": "n=29: interval is wide; treat as a smoke result",
+                "hi": 0.7586206896551724,
+                "lo": 0.41379310344827586,
+                "n": 29,
+                "n_boot_valid": 2000,
+                "point": 0.5862068965517241
+              },
+              "k": 17,
+              "n": 29,
+              "wilson": {
+                "hi": 0.7448706472035449,
+                "k": 17,
+                "lo": 0.40737528478515245,
+                "n": 29,
+                "point": 0.5862068965517241
+              }
+            },
+            "counts": {
+              "fault": 11,
+              "ok": 17,
+              "overlap_only": 1
+            },
+            "n": 29,
+            "note": "strict = no issue at all; lenient = no attribution/relationship/qualifier fault (overlap-only allowed)"
+          },
+          "replay": false,
+          "served_models": null
+        }
+      }
+    },
+    "direct_baseline_smoke": {
+      "artifacts": [
+        {
+          "path": "data/dev/eval/direct_baseline_cases.json",
+          "sha256": "6f2f8afa7851c64f2bd344d00015d1c8eb06ee9f374aae93900834d0b2061351"
+        },
+        {
+          "path": "config/prompts/direct_baseline.md",
+          "sha256": "6d3738b690a1c73b9417ae0ef3ca045dd90481be9c352111dcb243a84373d841"
+        },
+        {
+          "path": "data/dev/search/cases.json",
+          "sha256": "6fff39b1d8c5fbf6e622b5aa745546a0eb004eb35e67f2fab3c1bbae81933ceb"
+        }
+      ],
+      "kind": "verdict",
+      "note": "Direct-LLM baseline: claim -> judge, NO retrieval, Groq free tier, 10 claims. Smoke check only; N is far too small to rank systems.",
+      "role": "smoke",
+      "systems": {
+        "direct_llm_no_retrieval": {
+          "era": "groq",
+          "live": true,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.0,
+              "abstained_when_gold_insufficient": 1.0,
+              "coverage": {
+                "ci_note": "n=10: interval is wide; treat as a smoke result",
+                "hi": 0.9025000000000091,
+                "lo": 0.4,
+                "n": 10,
+                "n_boot_valid": 2000,
+                "point": 0.7
+              },
+              "selective_risk": {
+                "ci_note": "n=10: interval is wide; treat as a smoke result",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 10,
+                "n_boot_valid": 2000,
+                "point": 0.0
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=10: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 1.0,
+              "n": 10,
+              "n_boot_valid": 2000,
+              "point": 1.0
+            },
+            "citation": {
+              "decisive_verdicts": 7,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              },
+              "verbatim_recheck": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 3
+              },
+              "refuted": {
+                "refuted": 3
+              },
+              "supported": {
+                "supported": 4
+              }
+            },
+            "errors": [],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=10: interval is wide; treat as a smoke result",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 10,
+                "n_boot_valid": 1999,
+                "point": 0.0
+              },
+              "k": 0,
+              "n": 6,
+              "wilson": {
+                "hi": 0.3903430336530645,
+                "k": 0,
+                "lo": 0.0,
+                "n": 6,
+                "point": 0.0
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 3,
+              "refuted": 3,
+              "supported": 4
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 10,
+              "p50": 0.7195,
+              "p95": 1.1079
+            },
+            "macro_f1": {
+              "ci_note": "n=10: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 1.0,
+              "n": 10,
+              "n_boot_valid": 2000,
+              "point": 1.0
+            },
+            "n": 10,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 3,
+                "recall": 1.0,
+                "support": 3
+              },
+              "refuted": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 3,
+                "recall": 1.0,
+                "support": 3
+              },
+              "supported": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 4,
+                "recall": 1.0,
+                "support": 4
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 10,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": 473.4,
+              "n": 10
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "groq/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    },
+    "extraction_heldout_v2": {
+      "artifacts": [
+        {
+          "path": "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/checkpoint_scores.json",
+          "sha256": "b8e87e6a15f5829e238b0e845cd351da942fe8b3da6747d56929164c90bbf49c"
+        },
+        {
+          "path": "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/manifest.json",
+          "sha256": "ce22c3623cfceba7b80e22d5669789eb05e0dc287a8f697efbbfe734c4bf82b1"
+        }
+      ],
+      "kind": "extraction",
+      "note": "Prompt v2 on three new articles; 21 checkpoints frozen (SHA256-verified) before the run; scored by hand.",
+      "role": "held-out",
+      "systems": {
+        "extract_claims_v2": {
+          "era": "groq",
+          "live": false,
+          "metrics": {
+            "checkpoint_recall_lenient": {
+              "bootstrap": {
+                "ci_note": "n=21: interval is wide; treat as a smoke result",
+                "hi": 1.0,
+                "lo": 1.0,
+                "n": 21,
+                "n_boot_valid": 2000,
+                "point": 1.0
+              },
+              "k": 21,
+              "n": 21,
+              "wilson": {
+                "hi": 0.9999999999999999,
+                "k": 21,
+                "lo": 0.8453561767357979,
+                "n": 21,
+                "point": 1.0
+              }
+            },
+            "checkpoint_recall_strict": {
+              "bootstrap": {
+                "ci_note": "n=21: interval is wide; treat as a smoke result",
+                "hi": 0.8571428571428571,
+                "lo": 0.47619047619047616,
+                "n": 21,
+                "n_boot_valid": 2000,
+                "point": 0.6666666666666666
+              },
+              "k": 14,
+              "n": 21,
+              "wilson": {
+                "hi": 0.8280546356731631,
+                "k": 14,
+                "lo": 0.45373075657210293,
+                "n": 21,
+                "point": 0.6666666666666666
+              }
+            },
+            "counts": {
+              "faithful": 14,
+              "partial": 7
+            },
+            "n": 21,
+            "precision_recall": "not computable: no exhaustive claim annotation exists (checkpoints are a targeted sample)",
+            "quote_validity": {
+              "bootstrap": {
+                "ci_note": null,
+                "hi": 0.9801980198019802,
+                "lo": 0.8910891089108911,
+                "n": 101,
+                "n_boot_valid": 2000,
+                "point": 0.9405940594059405
+              },
+              "k": 95,
+              "n": 101,
+              "note": "accepted / (accepted + rejected) candidate claims whose quote is not an exact article span",
+              "wilson": {
+                "hi": 0.9724922473998193,
+                "k": 95,
+                "lo": 0.8764074260122613,
+                "n": 101,
+                "point": 0.9405940594059405
+              }
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "groq/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    },
+    "extraction_heldout_v2_replay": {
+      "artifacts": [
+        {
+          "path": "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/checkpoint_scores_replay_extraction4.json",
+          "sha256": "00c3ad85d0d9a24883523ea1b0d5197ba85759eb2915942b3d51131ae1ff967f"
+        },
+        {
+          "path": "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/manifest.json",
+          "sha256": "ce22c3623cfceba7b80e22d5669789eb05e0dc287a8f697efbbfe734c4bf82b1"
+        },
+        {
+          "path": "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/checkpoint_scores.json",
+          "sha256": "b8e87e6a15f5829e238b0e845cd351da942fe8b3da6747d56929164c90bbf49c"
+        }
+      ],
+      "kind": "extraction",
+      "note": "Same saved model outputs re-scored after deterministic rules written after reading their failures. NOT a new model result and not out-of-sample.",
+      "role": "replay",
+      "systems": {
+        "extract_claims_v2": {
+          "era": "groq",
+          "live": false,
+          "metrics": {
+            "checkpoint_recall_lenient": {
+              "bootstrap": {
+                "ci_note": "n=21: interval is wide; treat as a smoke result",
+                "hi": 1.0,
+                "lo": 1.0,
+                "n": 21,
+                "n_boot_valid": 2000,
+                "point": 1.0
+              },
+              "k": 21,
+              "n": 21,
+              "wilson": {
+                "hi": 0.9999999999999999,
+                "k": 21,
+                "lo": 0.8453561767357979,
+                "n": 21,
+                "point": 1.0
+              }
+            },
+            "checkpoint_recall_strict": {
+              "bootstrap": {
+                "ci_note": "n=21: interval is wide; treat as a smoke result",
+                "hi": 0.9523809523809523,
+                "lo": 0.5714285714285714,
+                "n": 21,
+                "n_boot_valid": 2000,
+                "point": 0.7619047619047619
+              },
+              "k": 16,
+              "n": 21,
+              "wilson": {
+                "hi": 0.8937214361088773,
+                "k": 16,
+                "lo": 0.5490841802765406,
+                "n": 21,
+                "point": 0.7619047619047619
+              }
+            },
+            "counts": {
+              "faithful": 16,
+              "partial": 5
+            },
+            "n": 21,
+            "precision_recall": "not computable: no exhaustive claim annotation exists (checkpoints are a targeted sample)",
+            "quote_validity": {
+              "bootstrap": {
+                "ci_note": null,
+                "hi": 0.9801980198019802,
+                "lo": 0.8910891089108911,
+                "n": 101,
+                "n_boot_valid": 2000,
+                "point": 0.9405940594059405
+              },
+              "k": 95,
+              "n": 101,
+              "note": "accepted / (accepted + rejected) candidate claims whose quote is not an exact article span",
+              "wilson": {
+                "hi": 0.9724922473998193,
+                "k": 95,
+                "lo": 0.8764074260122613,
+                "n": 101,
+                "point": 0.9405940594059405
+              }
+            }
+          },
+          "replay": true,
+          "served_models": [
+            "groq/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    },
+    "extraction_regression_v2": {
+      "artifacts": [
+        {
+          "path": "data/dev/article_mvp_regression/after/prompt-v2-16384/20261119T084848.429760Z/checkpoint_scores.json",
+          "sha256": "4101acb95788ef7a0526d5bd361c2c4ae0b3aba649684ae36fb4a689464a8098"
+        },
+        {
+          "path": "data/dev/article_mvp_regression/after/prompt-v2-16384/20261119T084848.429760Z/manifest.json",
+          "sha256": "a299069d5cfe6ac62ba99a693d5a2f3a09cc5c037956716b710c4fc1a70bed7c"
+        }
+      ],
+      "kind": "extraction",
+      "note": "Prompt article-claims-v2 on the regression articles; 7 frozen checkpoints scored by hand.",
+      "role": "regression",
+      "systems": {
+        "extract_claims_v2": {
+          "era": "groq",
+          "live": false,
+          "metrics": {
+            "checkpoint_recall_lenient": {
+              "bootstrap": {
+                "ci_note": "n=7: interval is not meaningful",
+                "hi": 1.0,
+                "lo": 0.2857142857142857,
+                "n": 7,
+                "n_boot_valid": 2000,
+                "point": 0.7142857142857143
+              },
+              "k": 5,
+              "n": 7,
+              "wilson": {
+                "hi": 0.9177828342909844,
+                "k": 5,
+                "lo": 0.35892909014821267,
+                "n": 7,
+                "point": 0.7142857142857143
+              }
+            },
+            "checkpoint_recall_strict": {
+              "bootstrap": {
+                "ci_note": "n=7: interval is not meaningful",
+                "hi": 0.8571428571428571,
+                "lo": 0.14285714285714285,
+                "n": 7,
+                "n_boot_valid": 2000,
+                "point": 0.42857142857142855
+              },
+              "k": 3,
+              "n": 7,
+              "wilson": {
+                "hi": 0.7495457695909742,
+                "k": 3,
+                "lo": 0.15821692226262685,
+                "n": 7,
+                "point": 0.42857142857142855
+              }
+            },
+            "counts": {
+              "faithful": 3,
+              "missing": 2,
+              "partial": 2
+            },
+            "n": 7,
+            "precision_recall": "not computable: no exhaustive claim annotation exists (checkpoints are a targeted sample)",
+            "quote_validity": {
+              "bootstrap": {
+                "ci_note": null,
+                "hi": 1.0,
+                "lo": 0.9545454545454546,
+                "n": 66,
+                "n_boot_valid": 2000,
+                "point": 0.9848484848484849
+              },
+              "k": 65,
+              "n": 66,
+              "note": "accepted / (accepted + rejected) candidate claims whose quote is not an exact article span",
+              "wilson": {
+                "hi": 0.9973204284655434,
+                "k": 65,
+                "lo": 0.9190388760177447,
+                "n": 66,
+                "point": 0.9848484848484849
+              }
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "groq/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    },
+    "human_gold_essay_demo": {
+      "artifacts": [
+        {
+          "path": "verify/human_gold.json",
+          "sha256": "3078ec90580e232fc21177b6091639ff2c542dc118705a79479f04c7790d6c51"
+        },
+        {
+          "path": "data/runs/2026-09-18-qwen25-3b/verdicts.json",
+          "sha256": "2c2fee2b31f4a0760fb2b6d5e7ef35b54a98870ed850fd88d03a20f2e0011213"
+        }
+      ],
+      "kind": "verdict",
+      "note": "First-generation pipeline (local qwen2.5:3b), not the current request path. Gold written before the run. 9 of 12 gold claims were never extracted by that run and are excluded (g03, g04, g05, g06, g07, g09, g10, g11, g12); labels mapped from the legacy vocabulary.",
+      "role": "historical",
+      "systems": {
+        "legacy_qwen2.5-3b": {
+          "era": "local-model",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.0,
+              "abstained_when_gold_insufficient": 0.0,
+              "coverage": {
+                "ci_note": "n=3: interval is not meaningful",
+                "hi": 1.0,
+                "lo": 1.0,
+                "n": 3,
+                "n_boot_valid": 2000,
+                "point": 1.0
+              },
+              "selective_risk": {
+                "ci_note": "n=3: interval is not meaningful",
+                "hi": 1.0,
+                "lo": 0.0,
+                "n": 3,
+                "n_boot_valid": 2000,
+                "point": 0.3333333333333333
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=3: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 0.0,
+              "n": 3,
+              "n_boot_valid": 2000,
+              "point": 0.6666666666666666
+            },
+            "citation": {
+              "decisive_verdicts": 2,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              },
+              "verbatim_recheck": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "supported": 1
+              },
+              "misleading": {
+                "misleading": 1
+              },
+              "supported": {
+                "supported": 1
+              }
+            },
+            "errors": [
+              {
+                "gold": "insufficient_evidence",
+                "id": "g02~c04",
+                "pred": "supported"
+              }
+            ],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=3: interval is not meaningful",
+                "hi": 1.0,
+                "lo": 0.0,
+                "n": 3,
+                "n_boot_valid": 1913,
+                "point": 0.5
+              },
+              "k": 1,
+              "n": 2,
+              "wilson": {
+                "hi": 0.9054713451991339,
+                "k": 1,
+                "lo": 0.09452865480086614,
+                "n": 2,
+                "point": 0.5
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 1,
+              "misleading": 1,
+              "supported": 1
+            },
+            "labels": [
+              "insufficient_evidence",
+              "misleading",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 0,
+              "p50": null,
+              "p95": null
+            },
+            "macro_f1": {
+              "ci_note": "n=3: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 0.0,
+              "n": 3,
+              "n_boot_valid": 2000,
+              "point": 0.5555555555555555
+            },
+            "n": 3,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 0.0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "support": 1
+              },
+              "misleading": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "support": 1
+              },
+              "supported": {
+                "f1": 0.6666666666666666,
+                "precision": 0.5,
+                "predicted": 2,
+                "recall": 1.0,
+                "support": 1
+              }
+            },
+            "risk_coverage": {
+              "aurc": 0.7222222222222221,
+              "n": 3,
+              "points": [
+                {
+                  "answered": 1,
+                  "coverage": 0.3333333333333333,
+                  "risk": 1.0,
+                  "threshold": 0.95
+                },
+                {
+                  "answered": 2,
+                  "coverage": 0.6666666666666666,
+                  "risk": 0.5,
+                  "threshold": 0.9
+                },
+                {
+                  "answered": 3,
+                  "coverage": 1.0,
+                  "risk": 0.3333333333333333,
+                  "threshold": 0.8
+                }
+              ]
+            },
+            "tokens": {
+              "mean": null,
+              "n": 0
+            }
+          },
+          "replay": false,
+          "served_models": null
+        }
+      }
+    },
+    "judge_packets_dev": {
+      "artifacts": [
+        {
+          "path": "data/dev/judge/eval_expected.json",
+          "sha256": "62ec511ea0e6a6a9245fe8ccbe5c78858c607aef271ad421b86fe22ba3a667c3"
+        },
+        {
+          "path": "data/dev/extract/last_verdict_llm.json",
+          "sha256": "f240de2177b077de0a17cba160b003e8320af78e5d5c74b42509e73a8a6e8bf5"
+        },
+        {
+          "path": "data/dev/extract/last_verdict_compare.json",
+          "sha256": "3a0beb9079437b90862189bb73803a910c15112de3c0ea5d34482b1d8a7c2318"
+        }
+      ],
+      "kind": "verdict",
+      "note": "Development set. Human expected verdicts were fixed before the rule baseline ran. Prompt changes may be checked against this file. They are not checked against eval_heldout.json.",
+      "role": "development",
+      "systems": {
+        "fixed_rules": {
+          "era": "no-model",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.42857142857142855,
+              "abstained_when_gold_insufficient": 0.8,
+              "coverage": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.6666666666666666,
+                "lo": 0.16666666666666666,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.4166666666666667
+              },
+              "selective_risk": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 1.0,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 1997,
+                "point": 0.4
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 0.8333333333333334,
+              "lo": 0.3333333333333333,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.5833333333333334
+            },
+            "citation": {
+              "decisive_verdicts": 5,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 5,
+                "n": 5,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 5,
+                  "lo": 0.5655085052479191,
+                  "n": 5,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 4,
+                "supported": 1
+              },
+              "refuted": {
+                "insufficient_evidence": 1,
+                "refuted": 2,
+                "supported": 1
+              },
+              "supported": {
+                "insufficient_evidence": 2,
+                "supported": 1
+              }
+            },
+            "errors": [
+              {
+                "gold": "supported",
+                "id": "synonym_paraphrase",
+                "pred": "insufficient_evidence"
+              },
+              {
+                "gold": "supported",
+                "id": "indirect_comparison",
+                "pred": "insufficient_evidence"
+              },
+              {
+                "gold": "refuted",
+                "id": "table_baseline",
+                "pred": "supported"
+              },
+              {
+                "gold": "refuted",
+                "id": "year_mismatch",
+                "pred": "insufficient_evidence"
+              },
+              {
+                "gold": "insufficient_evidence",
+                "id": "model_version_mismatch",
+                "pred": "supported"
+              }
+            ],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.5,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.2222222222222222
+              },
+              "k": 2,
+              "n": 9,
+              "wilson": {
+                "hi": 0.5474166563271946,
+                "k": 2,
+                "lo": 0.06322376231222723,
+                "n": 9,
+                "point": 0.2222222222222222
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 5,
+              "refuted": 4,
+              "supported": 3
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 0,
+              "p50": null,
+              "p95": null
+            },
+            "macro_f1": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 0.7981691919191927,
+              "lo": 0.2322294372294372,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.5555555555555555
+            },
+            "n": 12,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 0.6666666666666666,
+                "precision": 0.5714285714285714,
+                "predicted": 7,
+                "recall": 0.8,
+                "support": 5
+              },
+              "refuted": {
+                "f1": 0.6666666666666666,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 0.5,
+                "support": 4
+              },
+              "supported": {
+                "f1": 0.3333333333333333,
+                "precision": 0.3333333333333333,
+                "predicted": 3,
+                "recall": 0.3333333333333333,
+                "support": 3
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 12,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": null,
+              "n": 0
+            }
+          },
+          "replay": false,
+          "served_models": null
+        },
+        "llm_judge": {
+          "era": "openrouter",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.14285714285714285,
+              "abstained_when_gold_insufficient": 1.0,
+              "coverage": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.75,
+                "lo": 0.25,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.5
+              },
+              "selective_risk": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 1998,
+                "point": 0.0
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 0.75,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.9166666666666666
+            },
+            "citation": {
+              "decisive_verdicts": 6,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 6,
+                "n": 6,
+                "wilson": {
+                  "hi": 0.9999999999999999,
+                  "k": 6,
+                  "lo": 0.6096569663469354,
+                  "n": 6,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 5
+              },
+              "refuted": {
+                "insufficient_evidence": 1,
+                "refuted": 3
+              },
+              "supported": {
+                "supported": 3
+              }
+            },
+            "errors": [
+              {
+                "gold": "refuted",
+                "id": "omission_other_task",
+                "pred": "insufficient_evidence"
+              }
+            ],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.0
+              },
+              "k": 0,
+              "n": 9,
+              "wilson": {
+                "hi": 0.2991527535509594,
+                "k": 0,
+                "lo": 0.0,
+                "n": 9,
+                "point": 0.0
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 5,
+              "refuted": 4,
+              "supported": 3
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 0,
+              "p50": null,
+              "p95": null
+            },
+            "macro_f1": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 0.6491228070175439,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.9220779220779219
+            },
+            "n": 12,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 0.9090909090909091,
+                "precision": 0.8333333333333334,
+                "predicted": 6,
+                "recall": 1.0,
+                "support": 5
+              },
+              "refuted": {
+                "f1": 0.8571428571428571,
+                "precision": 1.0,
+                "predicted": 3,
+                "recall": 0.75,
+                "support": 4
+              },
+              "supported": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 3,
+                "recall": 1.0,
+                "support": 3
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 12,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": null,
+              "n": 0
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "openrouter/openai/gpt-oss-120b"
+          ]
+        },
+        "llm_judge_run2": {
+          "era": "openrouter",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.14285714285714285,
+              "abstained_when_gold_insufficient": 1.0,
+              "coverage": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.75,
+                "lo": 0.25,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.5
+              },
+              "selective_risk": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 1998,
+                "point": 0.0
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 0.75,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.9166666666666666
+            },
+            "citation": {
+              "decisive_verdicts": 6,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 6,
+                "n": 6,
+                "wilson": {
+                  "hi": 0.9999999999999999,
+                  "k": 6,
+                  "lo": 0.6096569663469354,
+                  "n": 6,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 5
+              },
+              "refuted": {
+                "insufficient_evidence": 1,
+                "refuted": 3
+              },
+              "supported": {
+                "supported": 3
+              }
+            },
+            "errors": [
+              {
+                "gold": "refuted",
+                "id": "omission_other_task",
+                "pred": "insufficient_evidence"
+              }
+            ],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.0
+              },
+              "k": 0,
+              "n": 9,
+              "wilson": {
+                "hi": 0.2991527535509594,
+                "k": 0,
+                "lo": 0.0,
+                "n": 9,
+                "point": 0.0
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 5,
+              "refuted": 4,
+              "supported": 3
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 0,
+              "p50": null,
+              "p95": null
+            },
+            "macro_f1": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 0.6491228070175439,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.9220779220779219
+            },
+            "n": 12,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 0.9090909090909091,
+                "precision": 0.8333333333333334,
+                "predicted": 6,
+                "recall": 1.0,
+                "support": 5
+              },
+              "refuted": {
+                "f1": 0.8571428571428571,
+                "precision": 1.0,
+                "predicted": 3,
+                "recall": 0.75,
+                "support": 4
+              },
+              "supported": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 3,
+                "recall": 1.0,
+                "support": 3
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 12,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": null,
+              "n": 0
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "openrouter/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    },
+    "judge_packets_final": {
+      "artifacts": [
+        {
+          "path": "data/dev/judge/eval_final.json",
+          "sha256": "c0f103d1c821efba9e62c6d02a4195e09085f65d7b5983fe593f24f82766d737"
+        },
+        {
+          "path": "data/dev/extract/last_verdict_llm.json",
+          "sha256": "f240de2177b077de0a17cba160b003e8320af78e5d5c74b42509e73a8a6e8bf5"
+        }
+      ],
+      "kind": "verdict",
+      "note": "Written after the 2026-11-16 prompt and label revisions. These cases were not used to edit the prompt or the regression labels.",
+      "role": "final",
+      "systems": {
+        "fixed_rules": {
+          "era": "no-model",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.4,
+              "abstained_when_gold_insufficient": 1.0,
+              "coverage": {
+                "ci_note": "n=8: interval is not meaningful",
+                "hi": 0.75,
+                "lo": 0.0,
+                "n": 8,
+                "n_boot_valid": 2000,
+                "point": 0.375
+              },
+              "selective_risk": {
+                "ci_note": "n=8: interval is not meaningful",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 8,
+                "n_boot_valid": 1946,
+                "point": 0.0
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=8: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 0.375,
+              "n": 8,
+              "n_boot_valid": 2000,
+              "point": 0.75
+            },
+            "citation": {
+              "decisive_verdicts": 3,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 3,
+                "n": 3,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 3,
+                  "lo": 0.43849391955098227,
+                  "n": 3,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 3
+              },
+              "refuted": {
+                "insufficient_evidence": 1,
+                "refuted": 2
+              },
+              "supported": {
+                "insufficient_evidence": 1,
+                "supported": 1
+              }
+            },
+            "errors": [
+              {
+                "gold": "supported",
+                "id": "final_proportion",
+                "pred": "insufficient_evidence"
+              },
+              {
+                "gold": "refuted",
+                "id": "final_year_conflict",
+                "pred": "insufficient_evidence"
+              }
+            ],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=8: interval is not meaningful",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 8,
+                "n_boot_valid": 2000,
+                "point": 0.0
+              },
+              "k": 0,
+              "n": 6,
+              "wilson": {
+                "hi": 0.3903430336530645,
+                "k": 0,
+                "lo": 0.0,
+                "n": 6,
+                "point": 0.0
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 3,
+              "refuted": 3,
+              "supported": 2
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 0,
+              "p50": null,
+              "p95": null
+            },
+            "macro_f1": {
+              "ci_note": "n=8: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 0.2857142857142857,
+              "n": 8,
+              "n_boot_valid": 2000,
+              "point": 0.7388888888888888
+            },
+            "n": 8,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 0.7499999999999999,
+                "precision": 0.6,
+                "predicted": 5,
+                "recall": 1.0,
+                "support": 3
+              },
+              "refuted": {
+                "f1": 0.8,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 0.6666666666666666,
+                "support": 3
+              },
+              "supported": {
+                "f1": 0.6666666666666666,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.5,
+                "support": 2
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 8,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": null,
+              "n": 0
+            }
+          },
+          "replay": false,
+          "served_models": null
+        },
+        "llm_judge": {
+          "era": "openrouter",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.0,
+              "abstained_when_gold_insufficient": 1.0,
+              "coverage": {
+                "ci_note": "n=8: interval is not meaningful",
+                "hi": 0.875,
+                "lo": 0.25,
+                "n": 8,
+                "n_boot_valid": 2000,
+                "point": 0.625
+              },
+              "selective_risk": {
+                "ci_note": "n=8: interval is not meaningful",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 8,
+                "n_boot_valid": 1998,
+                "point": 0.0
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=8: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 1.0,
+              "n": 8,
+              "n_boot_valid": 2000,
+              "point": 1.0
+            },
+            "citation": {
+              "decisive_verdicts": 5,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 5,
+                "n": 5,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 5,
+                  "lo": 0.5655085052479191,
+                  "n": 5,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 3
+              },
+              "refuted": {
+                "refuted": 3
+              },
+              "supported": {
+                "supported": 2
+              }
+            },
+            "errors": [],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=8: interval is not meaningful",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 8,
+                "n_boot_valid": 2000,
+                "point": 0.0
+              },
+              "k": 0,
+              "n": 6,
+              "wilson": {
+                "hi": 0.3903430336530645,
+                "k": 0,
+                "lo": 0.0,
+                "n": 6,
+                "point": 0.0
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 3,
+              "refuted": 3,
+              "supported": 2
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 0,
+              "p50": null,
+              "p95": null
+            },
+            "macro_f1": {
+              "ci_note": "n=8: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 1.0,
+              "n": 8,
+              "n_boot_valid": 2000,
+              "point": 1.0
+            },
+            "n": 8,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 3,
+                "recall": 1.0,
+                "support": 3
+              },
+              "refuted": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 3,
+                "recall": 1.0,
+                "support": 3
+              },
+              "supported": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 1.0,
+                "support": 2
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 8,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": null,
+              "n": 0
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "openrouter/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    },
+    "judge_packets_regression": {
+      "artifacts": [
+        {
+          "path": "data/dev/judge/eval_heldout.json",
+          "sha256": "9a98f9252dca3cbcd3e0c2bedeb20c32528bdf36538aac322d22dc572b200fce"
+        },
+        {
+          "path": "data/dev/extract/last_verdict_llm.json",
+          "sha256": "f240de2177b077de0a17cba160b003e8320af78e5d5c74b42509e73a8a6e8bf5"
+        }
+      ],
+      "kind": "verdict",
+      "note": "Originally a held-out set. It was then used to review attribution and omission labels, so it is now a regression set. eval_final.json is the set that was not used to edit the prompt.",
+      "role": "regression",
+      "systems": {
+        "fixed_rules": {
+          "era": "no-model",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.16666666666666666,
+              "abstained_when_gold_insufficient": 0.8333333333333334,
+              "coverage": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.75,
+                "lo": 0.25,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.5
+              },
+              "selective_risk": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.75,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.3333333333333333
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 0.5,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.75
+            },
+            "citation": {
+              "decisive_verdicts": 6,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 6,
+                "n": 6,
+                "wilson": {
+                  "hi": 0.9999999999999999,
+                  "k": 6,
+                  "lo": 0.6096569663469354,
+                  "n": 6,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 5,
+                "supported": 1
+              },
+              "refuted": {
+                "insufficient_evidence": 1,
+                "refuted": 3,
+                "supported": 1
+              },
+              "supported": {
+                "supported": 1
+              }
+            },
+            "errors": [
+              {
+                "gold": "refuted",
+                "id": "held_year_conflict",
+                "pred": "insufficient_evidence"
+              },
+              {
+                "gold": "insufficient_evidence",
+                "id": "held_version_unstated",
+                "pred": "supported"
+              },
+              {
+                "gold": "refuted",
+                "id": "held_table_baseline",
+                "pred": "supported"
+              }
+            ],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.45454545454545453,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.18181818181818182
+              },
+              "k": 2,
+              "n": 11,
+              "wilson": {
+                "hi": 0.4769861375782448,
+                "k": 2,
+                "lo": 0.05136660067100063,
+                "n": 11,
+                "point": 0.18181818181818182
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 6,
+              "refuted": 5,
+              "supported": 1
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 0,
+              "p50": null,
+              "p95": null
+            },
+            "macro_f1": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 0.3703703703703704,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.6944444444444443
+            },
+            "n": 12,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 0.8333333333333334,
+                "precision": 0.8333333333333334,
+                "predicted": 6,
+                "recall": 0.8333333333333334,
+                "support": 6
+              },
+              "refuted": {
+                "f1": 0.7499999999999999,
+                "precision": 1.0,
+                "predicted": 3,
+                "recall": 0.6,
+                "support": 5
+              },
+              "supported": {
+                "f1": 0.5,
+                "precision": 0.3333333333333333,
+                "predicted": 3,
+                "recall": 1.0,
+                "support": 1
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 12,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": null,
+              "n": 0
+            }
+          },
+          "replay": false,
+          "served_models": null
+        },
+        "llm_judge": {
+          "era": "openrouter",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.0,
+              "abstained_when_gold_insufficient": 0.8333333333333334,
+              "coverage": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.8333333333333334,
+                "lo": 0.3333333333333333,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.5833333333333334
+              },
+              "selective_risk": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.5,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.14285714285714285
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 0.75,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.9166666666666666
+            },
+            "citation": {
+              "decisive_verdicts": 7,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 7,
+                "n": 7,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 7,
+                  "lo": 0.6456611570247934,
+                  "n": 7,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 5,
+                "refuted": 1
+              },
+              "refuted": {
+                "refuted": 5
+              },
+              "supported": {
+                "supported": 1
+              }
+            },
+            "errors": [
+              {
+                "gold": "insufficient_evidence",
+                "id": "held_authors_missing",
+                "pred": "refuted"
+              }
+            ],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.0
+              },
+              "k": 0,
+              "n": 11,
+              "wilson": {
+                "hi": 0.2588400172488141,
+                "k": 0,
+                "lo": 2.7755575615628914e-17,
+                "n": 11,
+                "point": 0.0
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 6,
+              "refuted": 5,
+              "supported": 1
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 0,
+              "p50": null,
+              "p95": null
+            },
+            "macro_f1": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 0.7333333333333334,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.9393939393939394
+            },
+            "n": 12,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 0.9090909090909091,
+                "precision": 1.0,
+                "predicted": 5,
+                "recall": 0.8333333333333334,
+                "support": 6
+              },
+              "refuted": {
+                "f1": 0.9090909090909091,
+                "precision": 0.8333333333333334,
+                "predicted": 6,
+                "recall": 1.0,
+                "support": 5
+              },
+              "supported": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "support": 1
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 12,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": null,
+              "n": 0
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "openrouter/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    },
+    "live_judge_heldout": {
+      "artifacts": [
+        {
+          "path": "data/dev/judge/eval_heldout.json",
+          "sha256": "9a98f9252dca3cbcd3e0c2bedeb20c32528bdf36538aac322d22dc572b200fce"
+        },
+        {
+          "path": "(live)",
+          "sha256": ""
+        }
+      ],
+      "kind": "verdict",
+      "note": "LIVE re-run of the current judge prompt on 12 of 12 cases of eval_heldout.json; Groq free tier only. Not comparable to OpenRouter-era saved runs as a prompt effect.",
+      "role": "live-regression",
+      "systems": {
+        "llm_judge_live": {
+          "era": "groq",
+          "live": true,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.16666666666666666,
+              "abstained_when_gold_insufficient": 1.0,
+              "coverage": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.6666666666666666,
+                "lo": 0.16666666666666666,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.4166666666666667
+              },
+              "selective_risk": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 1994,
+                "point": 0.0
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 0.75,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.9166666666666666
+            },
+            "citation": {
+              "decisive_verdicts": 5,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 5,
+                "n": 5,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 5,
+                  "lo": 0.5655085052479191,
+                  "n": 5,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 0,
+                "n": 0,
+                "wilson": {
+                  "hi": null,
+                  "lo": null,
+                  "n": 0,
+                  "point": null
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 6
+              },
+              "refuted": {
+                "insufficient_evidence": 1,
+                "refuted": 4
+              },
+              "supported": {
+                "supported": 1
+              }
+            },
+            "cost_usd": "unknown",
+            "errors": [
+              {
+                "gold": "refuted",
+                "id": "held_other_task",
+                "pred": "insufficient_evidence"
+              }
+            ],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=12: interval is wide; treat as a smoke result",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 12,
+                "n_boot_valid": 2000,
+                "point": 0.0
+              },
+              "k": 0,
+              "n": 11,
+              "wilson": {
+                "hi": 0.2588400172488141,
+                "k": 0,
+                "lo": 2.7755575615628914e-17,
+                "n": 11,
+                "point": 0.0
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 6,
+              "refuted": 5,
+              "supported": 1
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 12,
+              "p50": 2.0335,
+              "p95": 2.4492
+            },
+            "macro_f1": {
+              "ci_note": "n=12: interval is wide; treat as a smoke result",
+              "hi": 1.0,
+              "lo": 0.7333333333333334,
+              "n": 12,
+              "n_boot_valid": 2000,
+              "point": 0.9373219373219372
+            },
+            "n": 12,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 0.923076923076923,
+                "precision": 0.8571428571428571,
+                "predicted": 7,
+                "recall": 1.0,
+                "support": 6
+              },
+              "refuted": {
+                "f1": 0.888888888888889,
+                "precision": 1.0,
+                "predicted": 4,
+                "recall": 0.8,
+                "support": 5
+              },
+              "supported": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "support": 1
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 12,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "completion": 8056,
+              "mean": 2307.25,
+              "n": 12,
+              "prompt": 19631
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "groq/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    },
+    "web_search_cases": {
+      "artifacts": [
+        {
+          "path": "data/dev/search/last_search.json",
+          "sha256": "781b41225be26fac293890bf06ecf542ec0ae55fe9f87352bbf387d5eccf0cb9"
+        }
+      ],
+      "kind": "verdict",
+      "note": "Live search -> fetch -> judge, human labels fixed before the run (cases.json). Saved run.",
+      "role": "smoke",
+      "systems": {
+        "pipeline_judge": {
+          "era": "groq",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.0,
+              "abstained_when_gold_insufficient": null,
+              "coverage": {
+                "ci_note": "n=3: interval is not meaningful",
+                "hi": 1.0,
+                "lo": 1.0,
+                "n": 3,
+                "n_boot_valid": 2000,
+                "point": 1.0
+              },
+              "selective_risk": {
+                "ci_note": "n=3: interval is not meaningful",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 3,
+                "n_boot_valid": 2000,
+                "point": 0.0
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=3: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 1.0,
+              "n": 3,
+              "n_boot_valid": 2000,
+              "point": 1.0
+            },
+            "citation": {
+              "decisive_verdicts": 3,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 3,
+                "n": 3,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 3,
+                  "lo": 0.43849391955098227,
+                  "n": 3,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 3,
+                "n": 3,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 3,
+                  "lo": 0.43849391955098227,
+                  "n": 3,
+                  "point": 1.0
+                }
+              }
+            },
+            "confusion": {
+              "refuted": {
+                "refuted": 1
+              },
+              "supported": {
+                "supported": 2
+              }
+            },
+            "errors": [],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=3: interval is not meaningful",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 3,
+                "n_boot_valid": 1404,
+                "point": 0.0
+              },
+              "k": 0,
+              "n": 1,
+              "wilson": {
+                "hi": 0.7934567085261071,
+                "k": 0,
+                "lo": 0.0,
+                "n": 1,
+                "point": 0.0
+              }
+            },
+            "gold_counts": {
+              "refuted": 1,
+              "supported": 2
+            },
+            "labels": [
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 3,
+              "p50": 2.179,
+              "p95": 2.2357
+            },
+            "macro_f1": {
+              "ci_note": "n=3: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 1.0,
+              "n": 3,
+              "n_boot_valid": 2000,
+              "point": 1.0
+            },
+            "n": 3,
+            "per_class": {
+              "refuted": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "support": 1
+              },
+              "supported": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 1.0,
+                "support": 2
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 3,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": 2320.3333333333335,
+              "n": 3
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "groq/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    },
+    "web_url_cases": {
+      "artifacts": [
+        {
+          "path": "data/dev/url/last_url.json",
+          "sha256": "e9d451f6616ef03d657bf3b54da421196fa18d150443204d98c928cc695d25bc"
+        }
+      ],
+      "kind": "verdict",
+      "note": "One fetched page (example.com) with human labels; saved run (cache hits).",
+      "role": "smoke",
+      "systems": {
+        "pipeline_judge": {
+          "era": "groq",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.0,
+              "abstained_when_gold_insufficient": 0.5,
+              "coverage": {
+                "ci_note": "n=4: interval is not meaningful",
+                "hi": 1.0,
+                "lo": 0.25,
+                "n": 4,
+                "n_boot_valid": 2000,
+                "point": 0.75
+              },
+              "selective_risk": {
+                "ci_note": "n=4: interval is not meaningful",
+                "hi": 1.0,
+                "lo": 0.0,
+                "n": 4,
+                "n_boot_valid": 1990,
+                "point": 0.3333333333333333
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=4: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 0.25,
+              "n": 4,
+              "n_boot_valid": 2000,
+              "point": 0.75
+            },
+            "citation": {
+              "decisive_verdicts": 3,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 3,
+                "n": 3,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 3,
+                  "lo": 0.43849391955098227,
+                  "n": 3,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 3,
+                "n": 3,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 3,
+                  "lo": 0.43849391955098227,
+                  "n": 3,
+                  "point": 1.0
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 1,
+                "refuted": 1
+              },
+              "refuted": {
+                "refuted": 1
+              },
+              "supported": {
+                "supported": 1
+              }
+            },
+            "errors": [
+              {
+                "gold": "insufficient_evidence",
+                "id": "url_advertising",
+                "pred": "refuted"
+              }
+            ],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=4: interval is not meaningful",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 4,
+                "n_boot_valid": 1991,
+                "point": 0.0
+              },
+              "k": 0,
+              "n": 3,
+              "wilson": {
+                "hi": 0.5615060804490177,
+                "k": 0,
+                "lo": 0.0,
+                "n": 3,
+                "point": 0.0
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 2,
+              "refuted": 1,
+              "supported": 1
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 4,
+              "p50": 1.6815,
+              "p95": 37.31280000000001
+            },
+            "macro_f1": {
+              "ci_note": "n=4: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 0.2,
+              "n": 4,
+              "n_boot_valid": 2000,
+              "point": 0.7777777777777777
+            },
+            "n": 4,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 0.6666666666666666,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.5,
+                "support": 2
+              },
+              "refuted": {
+                "f1": 0.6666666666666666,
+                "precision": 0.5,
+                "predicted": 2,
+                "recall": 1.0,
+                "support": 1
+              },
+              "supported": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "support": 1
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 4,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": 2051.5,
+              "n": 4
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "groq/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    },
+    "web_url_pages": {
+      "artifacts": [
+        {
+          "path": "data/dev/url/last_url_pages.json",
+          "sha256": "a528a67b062197e1bcac6199c2baf3967f612254c748e5e63e7b1bbd96bcae1b"
+        }
+      ],
+      "kind": "verdict",
+      "note": "Three fetched pages with human labels; saved run.",
+      "role": "smoke",
+      "systems": {
+        "pipeline_judge": {
+          "era": "groq",
+          "live": false,
+          "metrics": {
+            "abstention": {
+              "abstained_when_gold_decisive": 0.0,
+              "abstained_when_gold_insufficient": 1.0,
+              "coverage": {
+                "ci_note": "n=3: interval is not meaningful",
+                "hi": 1.0,
+                "lo": 0.0,
+                "n": 3,
+                "n_boot_valid": 2000,
+                "point": 0.6666666666666666
+              },
+              "selective_risk": {
+                "ci_note": "n=3: interval is not meaningful",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 3,
+                "n_boot_valid": 1922,
+                "point": 0.0
+              }
+            },
+            "accuracy": {
+              "ci_note": "n=3: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 1.0,
+              "n": 3,
+              "n_boot_valid": 2000,
+              "point": 1.0
+            },
+            "citation": {
+              "decisive_verdicts": 2,
+              "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+              "saved_audit_passed": {
+                "k": 2,
+                "n": 2,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 2,
+                  "lo": 0.34237195288961925,
+                  "n": 2,
+                  "point": 1.0
+                }
+              },
+              "verbatim_recheck": {
+                "k": 2,
+                "n": 2,
+                "wilson": {
+                  "hi": 1.0,
+                  "k": 2,
+                  "lo": 0.34237195288961925,
+                  "n": 2,
+                  "point": 1.0
+                }
+              }
+            },
+            "confusion": {
+              "insufficient_evidence": {
+                "insufficient_evidence": 1
+              },
+              "refuted": {
+                "refuted": 1
+              },
+              "supported": {
+                "supported": 1
+              }
+            },
+            "errors": [],
+            "false_supported": {
+              "bootstrap": {
+                "ci_note": "n=3: interval is not meaningful",
+                "hi": 0.0,
+                "lo": 0.0,
+                "n": 3,
+                "n_boot_valid": 1913,
+                "point": 0.0
+              },
+              "k": 0,
+              "n": 2,
+              "wilson": {
+                "hi": 0.6576280471103807,
+                "k": 0,
+                "lo": 0.0,
+                "n": 2,
+                "point": 0.0
+              }
+            },
+            "gold_counts": {
+              "insufficient_evidence": 1,
+              "refuted": 1,
+              "supported": 1
+            },
+            "labels": [
+              "insufficient_evidence",
+              "refuted",
+              "supported"
+            ],
+            "latency_s": {
+              "n": 3,
+              "p50": 1.808,
+              "p95": 1.8341
+            },
+            "macro_f1": {
+              "ci_note": "n=3: interval is not meaningful",
+              "hi": 1.0,
+              "lo": 1.0,
+              "n": 3,
+              "n_boot_valid": 2000,
+              "point": 1.0
+            },
+            "n": 3,
+            "per_class": {
+              "insufficient_evidence": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "support": 1
+              },
+              "refuted": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "support": 1
+              },
+              "supported": {
+                "f1": 1.0,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "support": 1
+              }
+            },
+            "risk_coverage": {
+              "aurc": null,
+              "n": 3,
+              "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+              "points": []
+            },
+            "tokens": {
+              "mean": 2052.0,
+              "n": 3
+            }
+          },
+          "replay": false,
+          "served_models": [
+            "groq/openai/gpt-oss-120b"
+          ]
+        }
+      }
+    }
+  },
+  "pooled": {
+    "fixed_rules | era=no-model": {
+      "abstention": {
+        "abstained_when_gold_decisive": 0.3333333333333333,
+        "abstained_when_gold_insufficient": 0.8571428571428571,
+        "coverage": {
+          "ci_note": null,
+          "hi": 0.59375,
+          "lo": 0.28125,
+          "n": 32,
+          "n_boot_valid": 2000,
+          "point": 0.4375
+        },
+        "selective_risk": {
+          "ci_note": null,
+          "hi": 0.5454545454545454,
+          "lo": 0.07142857142857142,
+          "n": 32,
+          "n_boot_valid": 2000,
+          "point": 0.2857142857142857
+        }
+      },
+      "accuracy": {
+        "ci_note": null,
+        "hi": 0.84375,
+        "lo": 0.5,
+        "n": 32,
+        "n_boot_valid": 2000,
+        "point": 0.6875
+      },
+      "citation": {
+        "decisive_verdicts": 14,
+        "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+        "saved_audit_passed": {
+          "k": 14,
+          "n": 14,
+          "wilson": {
+            "hi": 1.0,
+            "k": 14,
+            "lo": 0.7846829880728186,
+            "n": 14,
+            "point": 1.0
+          }
+        },
+        "verbatim_recheck": {
+          "k": 0,
+          "n": 0,
+          "wilson": {
+            "hi": null,
+            "lo": null,
+            "n": 0,
+            "point": null
+          }
+        }
+      },
+      "confusion": {
+        "insufficient_evidence": {
+          "insufficient_evidence": 12,
+          "supported": 2
+        },
+        "refuted": {
+          "insufficient_evidence": 3,
+          "refuted": 7,
+          "supported": 2
+        },
+        "supported": {
+          "insufficient_evidence": 3,
+          "supported": 3
+        }
+      },
+      "errors": [
+        {
+          "gold": "supported",
+          "id": "judge_packets_dev:synonym_paraphrase",
+          "pred": "insufficient_evidence"
+        },
+        {
+          "gold": "supported",
+          "id": "judge_packets_dev:indirect_comparison",
+          "pred": "insufficient_evidence"
+        },
+        {
+          "gold": "refuted",
+          "id": "judge_packets_dev:table_baseline",
+          "pred": "supported"
+        },
+        {
+          "gold": "refuted",
+          "id": "judge_packets_dev:year_mismatch",
+          "pred": "insufficient_evidence"
+        },
+        {
+          "gold": "insufficient_evidence",
+          "id": "judge_packets_dev:model_version_mismatch",
+          "pred": "supported"
+        },
+        {
+          "gold": "refuted",
+          "id": "judge_packets_regression:held_year_conflict",
+          "pred": "insufficient_evidence"
+        },
+        {
+          "gold": "insufficient_evidence",
+          "id": "judge_packets_regression:held_version_unstated",
+          "pred": "supported"
+        },
+        {
+          "gold": "refuted",
+          "id": "judge_packets_regression:held_table_baseline",
+          "pred": "supported"
+        },
+        {
+          "gold": "supported",
+          "id": "judge_packets_final:final_proportion",
+          "pred": "insufficient_evidence"
+        },
+        {
+          "gold": "refuted",
+          "id": "judge_packets_final:final_year_conflict",
+          "pred": "insufficient_evidence"
+        }
+      ],
+      "false_supported": {
+        "bootstrap": {
+          "ci_note": null,
+          "hi": 0.30434782608695654,
+          "lo": 0.037037037037037035,
+          "n": 32,
+          "n_boot_valid": 2000,
+          "point": 0.15384615384615385
+        },
+        "k": 4,
+        "n": 26,
+        "wilson": {
+          "hi": 0.33531584418313565,
+          "k": 4,
+          "lo": 0.06149933998929477,
+          "n": 26,
+          "point": 0.15384615384615385
+        }
+      },
+      "gold_counts": {
+        "insufficient_evidence": 14,
+        "refuted": 12,
+        "supported": 6
+      },
+      "labels": [
+        "insufficient_evidence",
+        "refuted",
+        "supported"
+      ],
+      "latency_s": {
+        "n": 0,
+        "p50": null,
+        "p95": null
+      },
+      "macro_f1": {
+        "ci_note": null,
+        "hi": 0.8115939153439156,
+        "lo": 0.4483182591913308,
+        "n": 32,
+        "n_boot_valid": 2000,
+        "point": 0.6494601889338731
+      },
+      "n": 32,
+      "per_class": {
+        "insufficient_evidence": {
+          "f1": 0.75,
+          "precision": 0.6666666666666666,
+          "predicted": 18,
+          "recall": 0.8571428571428571,
+          "support": 14
+        },
+        "refuted": {
+          "f1": 0.7368421052631579,
+          "precision": 1.0,
+          "predicted": 7,
+          "recall": 0.5833333333333334,
+          "support": 12
+        },
+        "supported": {
+          "f1": 0.4615384615384615,
+          "precision": 0.42857142857142855,
+          "predicted": 7,
+          "recall": 0.5,
+          "support": 6
+        }
+      },
+      "risk_coverage": {
+        "aurc": null,
+        "n": 32,
+        "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+        "points": []
+      },
+      "tokens": {
+        "mean": null,
+        "n": 0
+      }
+    },
+    "llm_judge | era=openrouter": {
+      "abstention": {
+        "abstained_when_gold_decisive": 0.05555555555555555,
+        "abstained_when_gold_insufficient": 0.9285714285714286,
+        "coverage": {
+          "ci_note": null,
+          "hi": 0.71875,
+          "lo": 0.40625,
+          "n": 32,
+          "n_boot_valid": 2000,
+          "point": 0.5625
+        },
+        "selective_risk": {
+          "ci_note": null,
+          "hi": 0.19047619047619047,
+          "lo": 0.0,
+          "n": 32,
+          "n_boot_valid": 2000,
+          "point": 0.05555555555555555
+        }
+      },
+      "accuracy": {
+        "ci_note": null,
+        "hi": 1.0,
+        "lo": 0.84375,
+        "n": 32,
+        "n_boot_valid": 2000,
+        "point": 0.9375
+      },
+      "citation": {
+        "decisive_verdicts": 18,
+        "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+        "saved_audit_passed": {
+          "k": 18,
+          "n": 18,
+          "wilson": {
+            "hi": 1.0,
+            "k": 18,
+            "lo": 0.8241154494176252,
+            "n": 18,
+            "point": 1.0
+          }
+        },
+        "verbatim_recheck": {
+          "k": 0,
+          "n": 0,
+          "wilson": {
+            "hi": null,
+            "lo": null,
+            "n": 0,
+            "point": null
+          }
+        }
+      },
+      "confusion": {
+        "insufficient_evidence": {
+          "insufficient_evidence": 13,
+          "refuted": 1
+        },
+        "refuted": {
+          "insufficient_evidence": 1,
+          "refuted": 11
+        },
+        "supported": {
+          "supported": 6
+        }
+      },
+      "errors": [
+        {
+          "gold": "refuted",
+          "id": "judge_packets_dev:omission_other_task",
+          "pred": "insufficient_evidence"
+        },
+        {
+          "gold": "insufficient_evidence",
+          "id": "judge_packets_regression:held_authors_missing",
+          "pred": "refuted"
+        }
+      ],
+      "false_supported": {
+        "bootstrap": {
+          "ci_note": null,
+          "hi": 0.0,
+          "lo": 0.0,
+          "n": 32,
+          "n_boot_valid": 2000,
+          "point": 0.0
+        },
+        "k": 0,
+        "n": 26,
+        "wilson": {
+          "hi": 0.12873304380462175,
+          "k": 0,
+          "lo": 0.0,
+          "n": 26,
+          "point": 0.0
+        }
+      },
+      "gold_counts": {
+        "insufficient_evidence": 14,
+        "refuted": 12,
+        "supported": 6
+      },
+      "labels": [
+        "insufficient_evidence",
+        "refuted",
+        "supported"
+      ],
+      "latency_s": {
+        "n": 0,
+        "p50": null,
+        "p95": null
+      },
+      "macro_f1": {
+        "ci_note": null,
+        "hi": 1.0,
+        "lo": 0.8631636562671047,
+        "n": 32,
+        "n_boot_valid": 2000,
+        "point": 0.9484126984126985
+      },
+      "n": 32,
+      "per_class": {
+        "insufficient_evidence": {
+          "f1": 0.9285714285714286,
+          "precision": 0.9285714285714286,
+          "predicted": 14,
+          "recall": 0.9285714285714286,
+          "support": 14
+        },
+        "refuted": {
+          "f1": 0.9166666666666666,
+          "precision": 0.9166666666666666,
+          "predicted": 12,
+          "recall": 0.9166666666666666,
+          "support": 12
+        },
+        "supported": {
+          "f1": 1.0,
+          "precision": 1.0,
+          "predicted": 6,
+          "recall": 1.0,
+          "support": 6
+        }
+      },
+      "risk_coverage": {
+        "aurc": null,
+        "n": 32,
+        "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+        "points": []
+      },
+      "tokens": {
+        "mean": null,
+        "n": 0
+      }
+    },
+    "pipeline_judge | era=groq": {
+      "abstention": {
+        "abstained_when_gold_decisive": 0.0,
+        "abstained_when_gold_insufficient": 0.6666666666666666,
+        "coverage": {
+          "ci_note": "n=10: interval is wide; treat as a smoke result",
+          "hi": 1.0,
+          "lo": 0.5,
+          "n": 10,
+          "n_boot_valid": 2000,
+          "point": 0.8
+        },
+        "selective_risk": {
+          "ci_note": "n=10: interval is wide; treat as a smoke result",
+          "hi": 0.37562500000000226,
+          "lo": 0.0,
+          "n": 10,
+          "n_boot_valid": 2000,
+          "point": 0.125
+        }
+      },
+      "accuracy": {
+        "ci_note": "n=10: interval is wide; treat as a smoke result",
+        "hi": 1.0,
+        "lo": 0.7,
+        "n": 10,
+        "n_boot_valid": 2000,
+        "point": 0.9
+      },
+      "citation": {
+        "decisive_verdicts": 8,
+        "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+        "saved_audit_passed": {
+          "k": 8,
+          "n": 8,
+          "wilson": {
+            "hi": 1.0,
+            "k": 8,
+            "lo": 0.6755843804891231,
+            "n": 8,
+            "point": 1.0
+          }
+        },
+        "verbatim_recheck": {
+          "k": 8,
+          "n": 8,
+          "wilson": {
+            "hi": 1.0,
+            "k": 8,
+            "lo": 0.6755843804891231,
+            "n": 8,
+            "point": 1.0
+          }
+        }
+      },
+      "confusion": {
+        "insufficient_evidence": {
+          "insufficient_evidence": 2,
+          "refuted": 1
+        },
+        "refuted": {
+          "refuted": 3
+        },
+        "supported": {
+          "supported": 4
+        }
+      },
+      "errors": [
+        {
+          "gold": "insufficient_evidence",
+          "id": "web_url_cases:url_advertising",
+          "pred": "refuted"
+        }
+      ],
+      "false_supported": {
+        "bootstrap": {
+          "ci_note": "n=10: interval is wide; treat as a smoke result",
+          "hi": 0.0,
+          "lo": 0.0,
+          "n": 10,
+          "n_boot_valid": 2000,
+          "point": 0.0
+        },
+        "k": 0,
+        "n": 6,
+        "wilson": {
+          "hi": 0.3903430336530645,
+          "k": 0,
+          "lo": 0.0,
+          "n": 6,
+          "point": 0.0
+        }
+      },
+      "gold_counts": {
+        "insufficient_evidence": 3,
+        "refuted": 3,
+        "supported": 4
+      },
+      "labels": [
+        "insufficient_evidence",
+        "refuted",
+        "supported"
+      ],
+      "latency_s": {
+        "n": 10,
+        "p50": 1.7665000000000002,
+        "p95": 24.985050000000033
+      },
+      "macro_f1": {
+        "ci_note": "n=10: interval is wide; treat as a smoke result",
+        "hi": 1.0,
+        "lo": 0.5555555555555555,
+        "n": 10,
+        "n_boot_valid": 2000,
+        "point": 0.8857142857142857
+      },
+      "n": 10,
+      "per_class": {
+        "insufficient_evidence": {
+          "f1": 0.8,
+          "precision": 1.0,
+          "predicted": 2,
+          "recall": 0.6666666666666666,
+          "support": 3
+        },
+        "refuted": {
+          "f1": 0.8571428571428571,
+          "precision": 0.75,
+          "predicted": 4,
+          "recall": 1.0,
+          "support": 3
+        },
+        "supported": {
+          "f1": 1.0,
+          "precision": 1.0,
+          "predicted": 4,
+          "recall": 1.0,
+          "support": 4
+        }
+      },
+      "risk_coverage": {
+        "aurc": null,
+        "n": 10,
+        "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+        "points": []
+      },
+      "tokens": {
+        "mean": 2132.3,
+        "n": 10
+      }
+    }
+  }
+}

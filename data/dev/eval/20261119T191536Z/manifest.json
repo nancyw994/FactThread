@@ -1,0 +1,81 @@
+{
+  "timestamp_utc": "20261119T191539Z",
+  "mode": "offline (saved artifacts only)",
+  "argv": [],
+  "seed": 20261119,
+  "n_boot": 2000,
+  "git_commit": "7bed61c",
+  "git_dirty": false,
+  "python": "3.11.1",
+  "artifacts": [
+    [
+      "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/checkpoint_scores.json",
+      "b8e87e6a15f5829e238b0e845cd351da942fe8b3da6747d56929164c90bbf49c"
+    ],
+    [
+      "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/checkpoint_scores_replay_extraction4.json",
+      "00c3ad85d0d9a24883523ea1b0d5197ba85759eb2915942b3d51131ae1ff967f"
+    ],
+    [
+      "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/manifest.json",
+      "ce22c3623cfceba7b80e22d5669789eb05e0dc287a8f697efbbfe734c4bf82b1"
+    ],
+    [
+      "data/dev/article_mvp_regression/after/prompt-v2-16384/20261119T084848.429760Z/checkpoint_scores.json",
+      "4101acb95788ef7a0526d5bd361c2c4ae0b3aba649684ae36fb4a689464a8098"
+    ],
+    [
+      "data/dev/article_mvp_regression/after/prompt-v2-16384/20261119T084848.429760Z/manifest.json",
+      "a299069d5cfe6ac62ba99a693d5a2f3a09cc5c037956716b710c4fc1a70bed7c"
+    ],
+    [
+      "data/dev/article_mvp_regression/manual_review_chan_chan_29.md",
+      "13955d0b1f64d424781a7555b945ab90f0d9b92a4c88ede1b6df028842f5962f"
+    ],
+    [
+      "data/dev/eval/passage_gold.json",
+      "19d64a610e76d54bc62d04eadde71956abeb36e2af99dbf7866bc82ad3627a90"
+    ],
+    [
+      "data/dev/extract/last_verdict_compare.json",
+      "3a0beb9079437b90862189bb73803a910c15112de3c0ea5d34482b1d8a7c2318"
+    ],
+    [
+      "data/dev/extract/last_verdict_llm.json",
+      "f240de2177b077de0a17cba160b003e8320af78e5d5c74b42509e73a8a6e8bf5"
+    ],
+    [
+      "data/dev/judge/eval_expected.json",
+      "62ec511ea0e6a6a9245fe8ccbe5c78858c607aef271ad421b86fe22ba3a667c3"
+    ],
+    [
+      "data/dev/judge/eval_final.json",
+      "c0f103d1c821efba9e62c6d02a4195e09085f65d7b5983fe593f24f82766d737"
+    ],
+    [
+      "data/dev/judge/eval_heldout.json",
+      "9a98f9252dca3cbcd3e0c2bedeb20c32528bdf36538aac322d22dc572b200fce"
+    ],
+    [
+      "data/dev/search/last_search.json",
+      "781b41225be26fac293890bf06ecf542ec0ae55fe9f87352bbf387d5eccf0cb9"
+    ],
+    [
+      "data/dev/url/last_url.json",
+      "e9d451f6616ef03d657bf3b54da421196fa18d150443204d98c928cc695d25bc"
+    ],
+    [
+      "data/dev/url/last_url_pages.json",
+      "a528a67b062197e1bcac6199c2baf3967f612254c748e5e63e7b1bbd96bcae1b"
+    ],
+    [
+      "data/runs/2026-09-18-qwen25-3b/verdicts.json",
+      "2c2fee2b31f4a0760fb2b6d5e7ef35b54a98870ed850fd88d03a20f2e0011213"
+    ],
+    [
+      "verify/human_gold.json",
+      "3078ec90580e232fc21177b6091639ff2c542dc118705a79479f04c7790d6c51"
+    ]
+  ],
+  "live_errors": []
+}

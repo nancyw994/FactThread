@@ -1,0 +1,20 @@
+[
+  {
+    "id": "search_cern",
+    "gold": "supported",
+    "direct": "supported",
+    "pipeline": "supported"
+  },
+  {
+    "id": "search_rfc",
+    "gold": "refuted",
+    "direct": "refuted",
+    "pipeline": "refuted"
+  },
+  {
+    "id": "search_example",
+    "gold": "supported",
+    "direct": "supported",
+    "pipeline": "supported"
+  }
+]
