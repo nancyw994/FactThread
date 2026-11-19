@@ -176,7 +176,7 @@ def pooled_verdict_systems(datasets: list[dict[str, Any]]) -> dict[str, list[dic
 # ------------------------------------------------------- passage selection
 
 PASSAGE_BASELINE = "production_legacy"
-PASSAGE_METHODS = (PASSAGE_BASELINE, "production_current", "legacy_on_units", "bm25", "rrf", "candidate_legacy_then_rrf")
+PASSAGE_METHODS = (PASSAGE_BASELINE, "production_current", "legacy_on_units", "bm25", "rrf", "candidate_legacy_then_rrf", "packet_k3")
 PASSAGE_K = (1, 3, 5)
 
 
@@ -199,6 +199,11 @@ def passage_candidates(case: dict[str, Any], method: str) -> tuple[list[tuple[in
         fn = acquire_url._best_paragraph_legacy if method == PASSAGE_BASELINE else acquire_url._best_paragraph
         found = fn(claim, "s1", body)
         return ([(found["start"], found["end"])] if found else []), bool(found)
+    if method == "packet_k3":  # Slice 4b judge packet for one page: shipped passage first, then up to two ranked extras
+        legacy = acquire_url._best_paragraph_legacy(claim, "s1", body)
+        primary, extras = acquire_url._ranked_passages(claim, "s1", body, legacy, 3)
+        packet = ([primary] if primary else []) + extras
+        return [(p["start"], p["end"]) for p in packet], bool(packet)
     if method == "candidate_legacy_then_rrf":  # NOT shipped: legacy selector, fused ranking only when it finds nothing
         found = acquire_url._best_paragraph_legacy(claim, "s1", body)
         if found:
