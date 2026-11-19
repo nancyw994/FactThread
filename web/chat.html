@@ -54,7 +54,7 @@
     .chip.running { color: var(--accent); border-color: var(--accent); }
     .chip.done, .chip.ok, .chip.completed { color: var(--ok); }
     .chip.wait, .chip.rate_limited, .chip.pending { color: var(--warn); }
-    .pill { display: inline-block; border-radius: 999px; padding: 0.15rem 0.7rem; font-size: 0.85rem; font-weight: 700; color: #fff; background: #667085; }
+    .pill { flex: none; white-space: nowrap; display: inline-block; border-radius: 999px; padding: 0.15rem 0.7rem; font-size: 0.85rem; font-weight: 700; color: #fff; background: #667085; }
     .pill.supported { background: #0f7b4c; } .pill.refuted { background: #b42318; }
     .pill.disputed, .pill.misleading, .pill.partially_supported, .pill.outdated { background: #b54708; }
     .pill.insufficient_evidence, .pill.not_verifiable { background: #667085; }
@@ -139,6 +139,7 @@
   const DIM_ZH = { authority: "权威性", directness: "直接性", recency: "时效", independence: "独立性", methodology: "方法质量" };
   const CONTRA_ZH = { found: "发现相反证据", not_found_in_retrieved: "已读段落中未发现", search_failed: "检索失败（不能断定没有）", not_searched: "尚未检索" };
   const STAGE_ZH = { search: "搜索", fetch: "读取来源", judge: "判断" };
+  const TYPE_ZH = { checkable_fact: "可核查事实", opinion: "观点", prediction: "预测", intention: "意图" };
   const NOT_CHECKED = new Set(["opinion", "prediction", "intention"]);
 
   let state = load();
@@ -263,9 +264,9 @@
     const sec = (n, title, ...body) => out.append(el("details", n <= 2 || n === 6 ? { open: true } : {}, el("summary", {}, el("span", { class: "q", text: n + "." }), title), el("div", { class: "body" }, ...body)));
 
     const q1 = card.q1_claimed || {};
-    const q1b = [];
+    const q1b = [el("div", { text: "规范化声明：" + (q1.normalized || view.claim || "") })];
     if (q1.original_span && q1.original_span.text) q1b.push(el("div", { class: "note", text: "原文：" }), el("blockquote", { text: q1.original_span.text }));
-    if (q1.fact_type) q1b.push(el("div", { text: "类型：" + q1.fact_type }));
+    if (q1.fact_type) q1b.push(el("div", { text: "类型：" + (TYPE_ZH[q1.fact_type] || q1.fact_type) }));
     for (const g of q1.context_gaps || []) q1b.push(el("div", { class: "note", text: "⚠ 缺少上下文：" + g }));
     if ((q1.not_extracted || []).length) q1b.push(el("div", { class: "note", text: q1.note || "" }));
     sec(1, "这条声明说了什么？", ...q1b);
@@ -328,8 +329,8 @@
     const cands = v.candidates || [];
     const checked = new Map((v.claims || []).map((c) => [c.candidate_id, c]));
     const counts = {};
-    for (const c of checked.values()) { const k = (c.assessment && c.assessment.label) || (c.assessment && c.assessment.workflow_state) || "none"; counts[k] = (counts[k] || 0) + 1; }
-    const countText = Object.entries(counts).map(([k, n]) => (VERDICT_ZH[k] || k) + " " + n).join("，");
+    for (const c of checked.values()) { const a = c.assessment || {}; const k = a.label ? (VERDICT_ZH[a.label] || a.label) : "（" + (a.workflow_zh || "未完成") + "）"; counts[k] = (counts[k] || 0) + 1; }
+    const countText = Object.entries(counts).map(([k, n]) => k + " " + n).join("，");
     box.append(el("div", { class: "summary", text: "检测到 " + cands.length + " 条声明；已选核查 " + checked.size + " 条；未核查 " + (cands.length - checked.size) + " 条（未核查的不代表正确或错误）" + (countText ? "。结果：" + countText : "") + "。" }));
     if (v.extraction_status && v.extraction_status !== "completed") box.append(el("div", { class: "note err", text: "提取状态：" + v.extraction_status + "（结果可能不完整）" }));
     const max = v.max_select || 5;
@@ -346,7 +347,8 @@
         m.selected = box2.checked ? [...m.selected, c.id] : m.selected.filter((x) => x !== c.id);
         updateButton(); save();
       });
-      const state = checked.has(c.id) ? " · 已核查" : skip ? " · 不作事实核查（" + (c.fact_type_label || c.fact_type) + "）" : " · 未核查";
+      const got = checked.get(c.id);
+      const state = got ? (got.assessment && got.assessment.label ? " · 已核查" : " · 已选，" + ((got.assessment && got.assessment.workflow_zh) || "未完成")) : skip ? " · 不作事实核查（" + (c.fact_type_label || c.fact_type) + "）" : " · 未核查";
       list.append(el("li", { class: skip ? "skip" : "" }, box2, el("label", { for: m.id + "-" + c.id }, c.normalized_claim || c.source_quote, el("span", { class: "why", text: (c.fact_type_label || c.fact_type) + state + ((c.missing_context || []).length ? " · ⚠ " + c.missing_context.join("；") : "") }))));
     }
     box.append(list);
