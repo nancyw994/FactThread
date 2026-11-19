@@ -554,6 +554,19 @@ class NormalizationFidelityTests(unittest.TestCase):
         row = self._run("Buyers aged. They were also older.", "They were also older.", "They were also older.")
         self.assertIn(ex._DANGLING_SUBJECT_GAP, row["missing_context"])
 
+    def test_contracted_pronoun_subject_is_flagged(self) -> None:
+        for quote in ("That's a 14-point spread on the ballot.", "It\u2019s the biggest win in 50 years."):
+            row = self._run("Democrats won 56% to 42%. " + quote, quote, quote)
+            self.assertIn(ex._DANGLING_SUBJECT_GAP, row["missing_context"])
+        row = self._run("Intro. Its share rose 5%.", "Its share rose 5%.", "Its share rose 5%.")
+        self.assertNotIn(ex._DANGLING_SUBJECT_GAP, row["missing_context"])
+
+    def test_leading_pronoun_without_any_document_is_not_a_document_gap(self) -> None:
+        quote = "It's the biggest win for either party in 50 years."
+        row = self._run("Democrats flipped 46 seats. " + quote, quote, quote)
+        self.assertNotIn(ex._DOC_GAP, row["missing_context"])
+        self.assertEqual(row["verification_scope"], "external_fact")
+
     def test_relative_number_without_baseline_is_flagged(self) -> None:
         quote = "For PFOS, the rate was 93% higher."
         row = self._run("Intro. " + quote, quote, quote)

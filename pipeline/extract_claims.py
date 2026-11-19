@@ -145,7 +145,8 @@ def _hedge_stem(marker: str) -> str:
 _DANGLING_SUBJECT_GAP = "声明以指代不明的代词开头，需要说明所指对象"
 _DANGLING_SUBJECT = re.compile(
     r"^\W*(?:(?:and|but|while|whereas|so|or)\s+)?(?:for\s+[^,]{1,60},?\s+)?"
-    r"(?:it|they|this|that|these|those)\s+(?:is|was|are|were|has|have|had|will|would|remains?|remained)\b",
+    r"(?:(?:it|they|this|that|these|those)\s+(?:is|was|are|were|has|have|had|will|would|remains?|remained)\b"
+    r"|(?:it|they|this|that)['\u2019](?:s|re|ll|d)\b)",
     re.IGNORECASE,
 )
 _BASELINE_GAP = "比较性数字缺少比较基准（与什么相比）"
@@ -860,7 +861,13 @@ def resolve_document_ref(article: str, offset: int, quote: str, normalized: str)
     if _PRONOUN.match(quote.strip()) or _PRONOUN.match(normalized.strip()):
         paragraph = article.rfind("\n\n", 0, offset)
         start = 0 if paragraph < 0 else paragraph + 2
-        return _one_name([item for item in items if item["intro"] and start <= item["start"] < offset])
+        candidates = [item for item in items if item["intro"] and start <= item["start"] < offset]
+        # A leading pronoun with no document named in its paragraph is a
+        # dangling subject (flagged by referent_context_gaps), not a document
+        # reference.
+        if not candidates:
+            return None, "none"
+        return _one_name(candidates)
     note_refs = [match.group(0) for match in _NOTE_REF.finditer(blob)]
     if note_refs:
         notes = [item for item in items if item["kind"] == "note" and item["intro"] and item["start"] < end]
