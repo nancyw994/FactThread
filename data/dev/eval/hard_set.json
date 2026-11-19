@@ -1,0 +1,493 @@
+{
+  "version": "hard-set-1",
+  "written_before_any_system_run": true,
+  "frozen_on": "2026-11-19",
+  "note": "Slice 9b harder set. 18 claims come from 9 events in 2025-2026 (after any model's training data): each has a supported claim and one minimally edited refuted variant. 5 claims are unverifiable from public sources (gold = insufficient_evidence, the abstention label). Labels come from pages fetched on the freeze date; page text is third-party and kept local (data/dev/eval/hard_set_sources/, untracked). label_strength: primary-source = the quote settles the label; policy = a fetched policy page says the information is withheld; search-negative = the author searched and found no source (weaker: absence of evidence as of the freeze date). N=23, so every rate has a wide interval.",
+  "gold_labels": [
+    "supported",
+    "refuted",
+    "insufficient_evidence"
+  ],
+  "cases": [
+    {
+      "id": "hard_nobel_sup",
+      "claim": "The 2026 Nobel Prize in Physics was awarded to Francis Halzen for decisive contributions to the IceCube Neutrino Observatory.",
+      "gold": "supported",
+      "kind": "supported",
+      "pair": "nobel",
+      "topic": "Nobel Prize in Physics 2026 (announced 6 Oct 2026)",
+      "label_strength": "primary-source",
+      "rationale": "The Royal Swedish Academy citation names the IceCube Neutrino Observatory, not Super-Kamiokande.",
+      "sources": [
+        {
+          "url": "https://www.nobelprize.org/prizes/physics/2026/press-release/",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "d21397f3581ab230bbb906b2fdf2dfaffbb12386c7bde204eb240fbafe4bf9c0",
+          "quote": "for decisive contributions to the IceCube Neutrino Observatory and the discovery of high-energy neutrinos of astrophysical origin"
+        }
+      ]
+    },
+    {
+      "id": "hard_nobel_ref",
+      "claim": "The 2026 Nobel Prize in Physics was awarded to Francis Halzen for decisive contributions to the Super-Kamiokande neutrino observatory.",
+      "gold": "refuted",
+      "kind": "edited_refuted",
+      "pair": "nobel",
+      "topic": "Nobel Prize in Physics 2026 (announced 6 Oct 2026)",
+      "edit": "the instrument named in the citation",
+      "label_strength": "primary-source",
+      "rationale": "Minimal edit of the supported claim (the instrument named in the citation). The Royal Swedish Academy citation names the IceCube Neutrino Observatory, not Super-Kamiokande.",
+      "sources": [
+        {
+          "url": "https://www.nobelprize.org/prizes/physics/2026/press-release/",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "d21397f3581ab230bbb906b2fdf2dfaffbb12386c7bde204eb240fbafe4bf9c0",
+          "quote": "for decisive contributions to the IceCube Neutrino Observatory and the discovery of high-energy neutrinos of astrophysical origin"
+        }
+      ]
+    },
+    {
+      "id": "hard_python_sup",
+      "claim": "Python 3.14.0 was released on 7 October 2025.",
+      "gold": "supported",
+      "kind": "supported",
+      "pair": "python",
+      "topic": "Python 3.14 release (2025)",
+      "label_strength": "primary-source",
+      "rationale": "The python.org release page gives the release date as Oct. 7, 2025.",
+      "sources": [
+        {
+          "url": "https://www.python.org/downloads/release/python-3140/",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "de2c172e410ef14c6b0eed7767fc56dca049bf924149dc819e11d478a26d5f94",
+          "quote": "Release date: Oct. 7, 2025"
+        }
+      ]
+    },
+    {
+      "id": "hard_python_ref",
+      "claim": "Python 3.14.0 was released on 14 October 2025.",
+      "gold": "refuted",
+      "kind": "edited_refuted",
+      "pair": "python",
+      "topic": "Python 3.14 release (2025)",
+      "edit": "the release day (7 -> 14)",
+      "label_strength": "primary-source",
+      "rationale": "Minimal edit of the supported claim (the release day (7 -> 14)). The python.org release page gives the release date as Oct. 7, 2025.",
+      "sources": [
+        {
+          "url": "https://www.python.org/downloads/release/python-3140/",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "de2c172e410ef14c6b0eed7767fc56dca049bf924149dc819e11d478a26d5f94",
+          "quote": "Release date: Oct. 7, 2025"
+        }
+      ]
+    },
+    {
+      "id": "hard_fed_sup",
+      "claim": "On October 28, 2026, the Federal Open Market Committee voted 10-2 to keep the target range for the federal funds rate at 3-3/4 to 4 percent.",
+      "gold": "supported",
+      "kind": "supported",
+      "pair": "fed",
+      "topic": "FOMC decision of 28 Oct 2026",
+      "label_strength": "primary-source",
+      "rationale": "The Fed statement says the Committee decided to maintain the range at 3-3/4 to 4 percent by a 10-2 vote; the two dissenters preferred a quarter-point increase, so no cut was proposed.",
+      "sources": [
+        {
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "40be9753e95290c297d6d17014d73cbc99e63580211886eeba003934b98bb7bc",
+          "quote": "The Committee decided to maintain the target range for the federal funds rate at 3-3/4 to 4 percent"
+        },
+        {
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "40be9753e95290c297d6d17014d73cbc99e63580211886eeba003934b98bb7bc",
+          "quote": "approved the following statement for release by a 10 – 2 vote"
+        },
+        {
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "40be9753e95290c297d6d17014d73cbc99e63580211886eeba003934b98bb7bc",
+          "quote": "preferred to raise the target range for the federal funds rate by 1/4 percentage point"
+        }
+      ]
+    },
+    {
+      "id": "hard_fed_ref",
+      "claim": "On October 28, 2026, the Federal Open Market Committee voted 10-2 to cut the target range for the federal funds rate to 3-1/2 to 3-3/4 percent.",
+      "gold": "refuted",
+      "kind": "edited_refuted",
+      "pair": "fed",
+      "topic": "FOMC decision of 28 Oct 2026",
+      "edit": "the action and the resulting range (maintain 3-3/4 to 4 -> cut to 3-1/2 to 3-3/4)",
+      "label_strength": "primary-source",
+      "rationale": "Minimal edit of the supported claim (the action and the resulting range (maintain 3-3/4 to 4 -> cut to 3-1/2 to 3-3/4)). The Fed statement says the Committee decided to maintain the range at 3-3/4 to 4 percent by a 10-2 vote; the two dissenters preferred a quarter-point increase, so no cut was proposed.",
+      "sources": [
+        {
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "40be9753e95290c297d6d17014d73cbc99e63580211886eeba003934b98bb7bc",
+          "quote": "The Committee decided to maintain the target range for the federal funds rate at 3-3/4 to 4 percent"
+        },
+        {
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "40be9753e95290c297d6d17014d73cbc99e63580211886eeba003934b98bb7bc",
+          "quote": "approved the following statement for release by a 10 – 2 vote"
+        },
+        {
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "40be9753e95290c297d6d17014d73cbc99e63580211886eeba003934b98bb7bc",
+          "quote": "preferred to raise the target range for the federal funds rate by 1/4 percentage point"
+        }
+      ]
+    },
+    {
+      "id": "hard_worldcup_sup",
+      "claim": "Spain beat Argentina 1-0 in the 2026 FIFA World Cup final, with Ferran Torres scoring in the 106th minute.",
+      "gold": "supported",
+      "kind": "supported",
+      "pair": "worldcup",
+      "topic": "FIFA World Cup 2026 final (19 Jul 2026)",
+      "label_strength": "primary-source",
+      "rationale": "FIFA's report says the teams were 0-0 after 90 minutes and Torres scored the only goal in the 106th minute.",
+      "sources": [
+        {
+          "url": "https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "4b91f4ed0ce6441bd4ef7707366a0be1f3c8e9352bf274d2834ecd52bac13b08",
+          "quote": "attacker Ferran Torres scored the only goal of the match in the 106th minute"
+        },
+        {
+          "url": "https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "4b91f4ed0ce6441bd4ef7707366a0be1f3c8e9352bf274d2834ecd52bac13b08",
+          "quote": "a 1-0 victory over Argentina"
+        }
+      ]
+    },
+    {
+      "id": "hard_worldcup_ref",
+      "claim": "Spain beat Argentina 1-0 in the 2026 FIFA World Cup final, with Ferran Torres scoring in the 96th minute.",
+      "gold": "refuted",
+      "kind": "edited_refuted",
+      "pair": "worldcup",
+      "topic": "FIFA World Cup 2026 final (19 Jul 2026)",
+      "edit": "the minute of the goal (106th -> 96th)",
+      "label_strength": "primary-source",
+      "rationale": "Minimal edit of the supported claim (the minute of the goal (106th -> 96th)). FIFA's report says the teams were 0-0 after 90 minutes and Torres scored the only goal in the 106th minute.",
+      "sources": [
+        {
+          "url": "https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "4b91f4ed0ce6441bd4ef7707366a0be1f3c8e9352bf274d2834ecd52bac13b08",
+          "quote": "attacker Ferran Torres scored the only goal of the match in the 106th minute"
+        },
+        {
+          "url": "https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "4b91f4ed0ce6441bd4ef7707366a0be1f3c8e9352bf274d2834ecd52bac13b08",
+          "quote": "a 1-0 victory over Argentina"
+        }
+      ]
+    },
+    {
+      "id": "hard_artemis_sup",
+      "claim": "NASA reported that the Artemis II crew reached a farthest distance of 252,756 miles from Earth.",
+      "gold": "supported",
+      "kind": "supported",
+      "pair": "artemis",
+      "topic": "Artemis II mission (1-10 Apr 2026)",
+      "label_strength": "primary-source",
+      "rationale": "NASA's splashdown release (updated 7 May 2026) gives 252,756 miles from home at the farthest distance from Earth.",
+      "sources": [
+        {
+          "url": "https://www.nasa.gov/news-release/nasa-welcomes-record-setting-artemis-ii-moonfarers-back-to-earth/",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "7f77aba8233159c7f582e595d6e7e6f8cb040a78d10f54379c37963fb1c12c6e",
+          "quote": "252,756 miles from home at their farthest distance from Earth"
+        }
+      ]
+    },
+    {
+      "id": "hard_artemis_ref",
+      "claim": "NASA reported that the Artemis II crew reached a farthest distance of 242,756 miles from Earth.",
+      "gold": "refuted",
+      "kind": "edited_refuted",
+      "pair": "artemis",
+      "topic": "Artemis II mission (1-10 Apr 2026)",
+      "edit": "the distance (252,756 -> 242,756)",
+      "label_strength": "primary-source",
+      "rationale": "Minimal edit of the supported claim (the distance (252,756 -> 242,756)). NASA's splashdown release (updated 7 May 2026) gives 252,756 miles from home at the farthest distance from Earth.",
+      "sources": [
+        {
+          "url": "https://www.nasa.gov/news-release/nasa-welcomes-record-setting-artemis-ii-moonfarers-back-to-earth/",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "7f77aba8233159c7f582e595d6e7e6f8cb040a78d10f54379c37963fb1c12c6e",
+          "quote": "252,756 miles from home at their farthest distance from Earth"
+        }
+      ]
+    },
+    {
+      "id": "hard_superbowl_sup",
+      "claim": "The Seattle Seahawks beat the New England Patriots 29-13 in Super Bowl LX.",
+      "gold": "supported",
+      "kind": "supported",
+      "pair": "superbowl",
+      "topic": "Super Bowl LX (8 Feb 2026)",
+      "label_strength": "primary-source",
+      "rationale": "NFL.com's recap is headlined 'Seattle's 29-13 win' and refers to the Seahawks' SB LX win over the Patriots.",
+      "sources": [
+        {
+          "url": "https://www.nfl.com/news/seahawks-patriots-in-super-bowl-lx-what-we-learned-from-seattle-s-29-13-win",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "a73d83dbbfbd3d8ea951a45bc4ebc7b2634a068b5cbca6d5402ea4bbf2c4b03c",
+          "quote": "What We Learned from Seattle's 29-13 win"
+        },
+        {
+          "url": "https://www.nfl.com/news/seahawks-patriots-in-super-bowl-lx-what-we-learned-from-seattle-s-29-13-win",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "a73d83dbbfbd3d8ea951a45bc4ebc7b2634a068b5cbca6d5402ea4bbf2c4b03c",
+          "quote": "Social media reacts to Seahawks’ SB LX win over Patriots"
+        }
+      ]
+    },
+    {
+      "id": "hard_superbowl_ref",
+      "claim": "The New England Patriots beat the Seattle Seahawks 29-13 in Super Bowl LX.",
+      "gold": "refuted",
+      "kind": "edited_refuted",
+      "pair": "superbowl",
+      "topic": "Super Bowl LX (8 Feb 2026)",
+      "edit": "winner and loser swapped",
+      "label_strength": "primary-source",
+      "rationale": "Minimal edit of the supported claim (winner and loser swapped). NFL.com's recap is headlined 'Seattle's 29-13 win' and refers to the Seahawks' SB LX win over the Patriots.",
+      "sources": [
+        {
+          "url": "https://www.nfl.com/news/seahawks-patriots-in-super-bowl-lx-what-we-learned-from-seattle-s-29-13-win",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "a73d83dbbfbd3d8ea951a45bc4ebc7b2634a068b5cbca6d5402ea4bbf2c4b03c",
+          "quote": "What We Learned from Seattle's 29-13 win"
+        },
+        {
+          "url": "https://www.nfl.com/news/seahawks-patriots-in-super-bowl-lx-what-we-learned-from-seattle-s-29-13-win",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "a73d83dbbfbd3d8ea951a45bc4ebc7b2634a068b5cbca6d5402ea4bbf2c4b03c",
+          "quote": "Social media reacts to Seahawks’ SB LX win over Patriots"
+        }
+      ]
+    },
+    {
+      "id": "hard_melissa_sup",
+      "claim": "Hurricane Melissa made landfall in southwestern Jamaica near New Hope as a Category 5 hurricane with estimated maximum sustained winds of 185 mph.",
+      "gold": "supported",
+      "kind": "supported",
+      "pair": "melissa",
+      "topic": "Hurricane Melissa landfall in Jamaica (28 Oct 2025)",
+      "label_strength": "primary-source",
+      "rationale": "The National Hurricane Center update reads 'Category 5 Melissa makes landfall in Jamaica' with estimated maximum sustained winds of 185 mph.",
+      "sources": [
+        {
+          "url": "https://www.nhc.noaa.gov/archive/2025/al13/al132025.update.10281700.shtml?text=",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "4a534941ef520285f5863bb0649a5ab716ced9038b187a0902b7cdfc8e5341a7",
+          "quote": "CATEGORY 5 MELISSA MAKES LANDFALL IN JAMAICA"
+        },
+        {
+          "url": "https://www.nhc.noaa.gov/archive/2025/al13/al132025.update.10281700.shtml?text=",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "4a534941ef520285f5863bb0649a5ab716ced9038b187a0902b7cdfc8e5341a7",
+          "quote": "Melissa has made landfall in southwestern Jamaica near New Hope with estimated maximum sustained winds of 185 mph"
+        }
+      ]
+    },
+    {
+      "id": "hard_melissa_ref",
+      "claim": "Hurricane Melissa made landfall in southwestern Jamaica near New Hope as a Category 4 hurricane with estimated maximum sustained winds of 145 mph.",
+      "gold": "refuted",
+      "kind": "edited_refuted",
+      "pair": "melissa",
+      "topic": "Hurricane Melissa landfall in Jamaica (28 Oct 2025)",
+      "edit": "category and wind speed (5 / 185 mph -> 4 / 145 mph)",
+      "label_strength": "primary-source",
+      "rationale": "Minimal edit of the supported claim (category and wind speed (5 / 185 mph -> 4 / 145 mph)). The National Hurricane Center update reads 'Category 5 Melissa makes landfall in Jamaica' with estimated maximum sustained winds of 185 mph.",
+      "sources": [
+        {
+          "url": "https://www.nhc.noaa.gov/archive/2025/al13/al132025.update.10281700.shtml?text=",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "4a534941ef520285f5863bb0649a5ab716ced9038b187a0902b7cdfc8e5341a7",
+          "quote": "CATEGORY 5 MELISSA MAKES LANDFALL IN JAMAICA"
+        },
+        {
+          "url": "https://www.nhc.noaa.gov/archive/2025/al13/al132025.update.10281700.shtml?text=",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "4a534941ef520285f5863bb0649a5ab716ced9038b187a0902b7cdfc8e5341a7",
+          "quote": "Melissa has made landfall in southwestern Jamaica near New Hope with estimated maximum sustained winds of 185 mph"
+        }
+      ]
+    },
+    {
+      "id": "hard_iphone_sup",
+      "claim": "Apple announced that the iPhone 17 Pro starts at $1,099 in the U.S.",
+      "gold": "supported",
+      "kind": "supported",
+      "pair": "iphone",
+      "topic": "iPhone 17 Pro announcement (9 Sep 2025)",
+      "label_strength": "primary-source",
+      "rationale": "Apple's newsroom release says iPhone 17 Pro starts at $1,099 (U.S.).",
+      "sources": [
+        {
+          "url": "https://www.apple.com/newsroom/2025/09/apple-unveils-iphone-17-pro-and-iphone-17-pro-max/",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "a469e92a691be4f930f9c03c5bdefd52b535dbed7831f55f6fa5596535c13f9c",
+          "quote": "iPhone 17 Pro starts at $1,099 (U.S.)"
+        }
+      ]
+    },
+    {
+      "id": "hard_iphone_ref",
+      "claim": "Apple announced that the iPhone 17 Pro starts at $999 in the U.S.",
+      "gold": "refuted",
+      "kind": "edited_refuted",
+      "pair": "iphone",
+      "topic": "iPhone 17 Pro announcement (9 Sep 2025)",
+      "edit": "the price (1,099 -> 999)",
+      "label_strength": "primary-source",
+      "rationale": "Minimal edit of the supported claim (the price (1,099 -> 999)). Apple's newsroom release says iPhone 17 Pro starts at $1,099 (U.S.).",
+      "sources": [
+        {
+          "url": "https://www.apple.com/newsroom/2025/09/apple-unveils-iphone-17-pro-and-iphone-17-pro-max/",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "a469e92a691be4f930f9c03c5bdefd52b535dbed7831f55f6fa5596535c13f9c",
+          "quote": "iPhone 17 Pro starts at $1,099 (U.S.)"
+        }
+      ]
+    },
+    {
+      "id": "hard_olympics_sup",
+      "claim": "Norway won 18 gold medals at the 2026 Milan Cortina Winter Olympics, the most of any country.",
+      "gold": "supported",
+      "kind": "supported",
+      "pair": "olympics",
+      "topic": "Milan Cortina 2026 Winter Olympics medal table",
+      "label_strength": "primary-source",
+      "rationale": "NBC Olympics' final medal count says Norway won the most gold medals with 18.",
+      "sources": [
+        {
+          "url": "https://www.nbcolympics.com/news/final-medal-count-2026-milan-cortina-winter-olympics-and-paralympics",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "07893cfec7be2d7f187142b8fb957a226c05f0eba870a67669faa226057b4ae6",
+          "quote": "They also won the most gold medals with 18"
+        }
+      ]
+    },
+    {
+      "id": "hard_olympics_ref",
+      "claim": "Norway won 16 gold medals at the 2026 Milan Cortina Winter Olympics, the most of any country.",
+      "gold": "refuted",
+      "kind": "edited_refuted",
+      "pair": "olympics",
+      "topic": "Milan Cortina 2026 Winter Olympics medal table",
+      "edit": "the count (18 -> 16; 16 was Norway's Beijing 2022 record)",
+      "label_strength": "primary-source",
+      "rationale": "Minimal edit of the supported claim (the count (18 -> 16; 16 was Norway's Beijing 2022 record)). NBC Olympics' final medal count says Norway won the most gold medals with 18.",
+      "sources": [
+        {
+          "url": "https://www.nbcolympics.com/news/final-medal-count-2026-milan-cortina-winter-olympics-and-paralympics",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "07893cfec7be2d7f187142b8fb957a226c05f0eba870a67669faa226057b4ae6",
+          "quote": "They also won the most gold medals with 18"
+        }
+      ]
+    },
+    {
+      "id": "hard_nobel_nomination",
+      "claim": "Francis Halzen was first nominated for the Nobel Prize in Physics in 2009.",
+      "gold": "insufficient_evidence",
+      "kind": "unverifiable",
+      "pair": null,
+      "topic": "nobel_nomination",
+      "label_strength": "policy",
+      "rationale": "The Nobel Prize nomination archive says names of nominees and other nomination information cannot be revealed until 50 years later, so a 2009 nomination cannot be confirmed or refuted from public sources.",
+      "sources": [
+        {
+          "url": "https://www.nobelprize.org/nomination/archive/",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "0ad8c66ca273e739edec4677fe35e4926fa0c0cc73f283f6f8a698a809482fe6",
+          "quote": "Names of the nominees and other information about the nominations cannot be revealed until 50 years later."
+        }
+      ],
+      "negative_search_queries": []
+    },
+    {
+      "id": "hard_nobel_shortlist",
+      "claim": "The Nobel Committee for Physics shortlisted three candidates for the 2026 prize before choosing Francis Halzen.",
+      "gold": "insufficient_evidence",
+      "kind": "unverifiable",
+      "pair": null,
+      "topic": "nobel_shortlist",
+      "label_strength": "policy",
+      "rationale": "Same nomination-secrecy policy: the committee's shortlist is nomination information that is not published for 50 years.",
+      "sources": [
+        {
+          "url": "https://www.nobelprize.org/nomination/archive/",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "0ad8c66ca273e739edec4677fe35e4926fa0c0cc73f283f6f8a698a809482fe6",
+          "quote": "Names of the nominees and other information about the nominations cannot be revealed until 50 years later."
+        }
+      ],
+      "negative_search_queries": []
+    },
+    {
+      "id": "hard_fed_dissent_coordination",
+      "claim": "Lisa Cook and Beth Hammack agreed in advance to dissent together at the October 28, 2026 FOMC meeting.",
+      "gold": "insufficient_evidence",
+      "kind": "unverifiable",
+      "pair": null,
+      "topic": "fed_dissent_coordination",
+      "label_strength": "search-negative",
+      "rationale": "The FOMC statement only records that the two voted against and preferred a quarter-point increase. No fetched or searched source says whether they coordinated.",
+      "sources": [
+        {
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+          "fetched": "2026-11-19",
+          "snapshot_sha256": "40be9753e95290c297d6d17014d73cbc99e63580211886eeba003934b98bb7bc",
+          "quote": "Voting against the monetary policy action were Lisa D. Cook and Beth M. Hammack"
+        }
+      ],
+      "negative_search_queries": [
+        "Lisa Cook Beth Hammack coordinated dissent in advance October 2026 FOMC"
+      ]
+    },
+    {
+      "id": "hard_python_downloads",
+      "claim": "Python 3.14.0 was downloaded more than 40 million times from python.org in its first month.",
+      "gold": "insufficient_evidence",
+      "kind": "unverifiable",
+      "pair": null,
+      "topic": "python_downloads",
+      "label_strength": "search-negative",
+      "rationale": "The python.org release page lists installers and file hashes but publishes no download counts; a search for a first-month download figure found none.",
+      "sources": [],
+      "negative_search_queries": [
+        "Python 3.14.0 download count python.org first month downloads number"
+      ]
+    },
+    {
+      "id": "hard_myers_bonus",
+      "claim": "Jason Myers received a $250,000 bonus from the Seahawks for kicking five field goals in Super Bowl LX.",
+      "gold": "insufficient_evidence",
+      "kind": "unverifiable",
+      "pair": null,
+      "topic": "myers_bonus",
+      "label_strength": "search-negative",
+      "rationale": "NFL.com confirms the five field goals; contract-tracking pages list performance escalators in general but no bonus tied to this game. No source gives such a payment.",
+      "sources": [],
+      "negative_search_queries": [
+        "Jason Myers contract incentive bonus Super Bowl LX five field goals bonus"
+      ]
+    }
+  ]
+}

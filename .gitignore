@@ -11,3 +11,5 @@ data/users.json
 # single-claim web jobs; page cache and verdicts stay on this machine
 data/web/jobs/
 data/web/articles/
+# third-party page snapshots used to label the hard set (local only, not vendored)
+data/dev/eval/hard_set_sources/
