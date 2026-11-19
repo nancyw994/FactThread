@@ -157,6 +157,9 @@ def _run_curl(argv: list[str], max_bytes: int, timeout: float) -> dict[str, Any]
             process.wait()
         finally:
             timer.cancel()
+            for stream in (process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
         headers = header_path.read_text(encoding="utf-8", errors="replace") if header_path.is_file() else ""
         return {
             "returncode": 0 if exceeded else process.returncode,

@@ -39,6 +39,14 @@ R5  Judge label ``conflicting_evidence`` -> ``disputed`` (mixed credible
 R6  Judge label in RESERVED (partially_supported / misleading / outdated) ->
     that label, only if the citation audit passed.
 R7  Anything else -> no label (``failed``), never a guess.
+R8  The judge never ran because the search finished and found no source
+    (``source_not_found``) -> ``insufficient_evidence`` / ``no_source_found``,
+    workflow ``completed``. A search that worked and found nothing is a finding
+    about retrieval, not about the claim; the card keeps that distinction.
+R9  The judge never ran because retrieval *failed* (search unavailable, or every
+    selected page failed to read) -> no label, workflow ``failed``, reason
+    ``retrieval_failed``. A failed search is not evidence of anything and is
+    never turned into a label; retry later.
 
 ``insufficient_evidence`` carries a ``reason_code`` so a failed search is not
 confused with an empty one: retrieval_failed / no_source_found /
@@ -184,6 +192,15 @@ def assess(
     if state != "completed":
         if fact_type in NOT_CHECKABLE_TYPES:
             return done("not_verifiable", "R1", "skipped", fact_type)
+        if state == "not_started" and not active and not record.get("passages"):
+            search = record.get("search_status")
+            fetches = list(record.get("fetches") or [])
+            if search == "source_not_found":
+                return done("insufficient_evidence", "R8", "completed", "no_source_found")
+            if search == "search_unavailable" or (
+                fetches and not any(item.get("fetch_status") in {"ok", "truncated"} for item in fetches)
+            ):
+                return done(None, "R9", "failed", "retrieval_failed")
         return done(None, "R0")
 
     judged = str(record.get("verdict") or "")

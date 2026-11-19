@@ -69,6 +69,17 @@ class TaxonomyTests(unittest.TestCase):
         running = verdicts.assess(record(judge_status="not_run", verdict=None), active="search")
         self.assertEqual(running["workflow_state"], "running")
 
+    def test_finished_search_with_no_source_is_insufficient_but_a_failed_search_is_not_a_finding(self) -> None:
+        bare = dict(judge_status="not_run", verdict=None, citation_passed=None, fetches=[], passages=[], evidence_refs=[], evidence_found=False)
+        none = verdicts.assess(record(search_status="source_not_found", **bare))
+        self.assertEqual((none["label"], none["rule"], none["reason_code"], none["workflow_state"]), ("insufficient_evidence", "R8", "no_source_found", "completed"))
+        broken = verdicts.assess(record(search_status="search_unavailable", **bare))
+        self.assertEqual((broken["label"], broken["rule"], broken["reason_code"], broken["workflow_state"]), (None, "R9", "retrieval_failed", "failed"))
+        unread = verdicts.assess(record(search_status="ok", **{**bare, "fetches": [{"url": RFC, "fetch_status": "fetch_failed"}]}))
+        self.assertEqual((unread["label"], unread["rule"]), (None, "R9"))
+        still_running = verdicts.assess(record(search_status="search_unavailable", **bare), active="search")
+        self.assertEqual((still_running["rule"], still_running["workflow_state"]), ("R0", "running"))
+
     def test_opinion_prediction_intention_are_not_verifiable_not_a_verdict(self) -> None:
         for fact_type in ("opinion", "prediction", "intention"):
             result = verdicts.assess(record(judge_status="not_run", verdict=None), {"fact_type": fact_type})
