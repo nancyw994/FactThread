@@ -30,10 +30,13 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import acquire_url  # noqa: E402
 import article_text  # noqa: E402
 import articles as article_mode  # noqa: E402
+import claim_card  # noqa: E402
 import search_evidence  # noqa: E402
+import verdicts as verdict_rules  # noqa: E402
 
 PAGE = WEB / "check.html"
 ARTICLE_PAGE = WEB / "article.html"
+CHAT_PAGE = WEB / "chat.html"
 JOBS = ROOT / "data" / "web" / "jobs"
 VERDICTS = acquire_url.VERDICTS
 VERDICT_LABELS = {
@@ -88,6 +91,7 @@ def public_view(
     *,
     allow_paid: bool = False,
     allow_openrouter: bool = False,
+    candidate: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Fields the page may show. Human labels and provider secrets stay out."""
     judge_status = record.get("judge_status") or "not_run"
@@ -109,8 +113,22 @@ def public_view(
     sufficient = record.get("sufficient_evidence_found")
     if sufficient is None and judge_status == "completed":
         sufficient = verdict in {"supported", "refuted"}
+    reads = _reads(record)
+    limitations = _limits(record)
+    assessment = verdict_rules.assess(record, candidate, active=active)
+    card = claim_card.build_card(
+        record,
+        citations=citations,
+        reads=reads,
+        limitations=limitations,
+        assessment=assessment,
+        candidate=candidate,
+        explanation=record.get("explanation") if verdict else None,
+    )
     return {
         "claim": record.get("claim") or "",
+        "assessment": assessment,
+        "card": card,
         "article_source_url": record.get("article_source_url"),
         "stages": {
             "search": _stage(record.get("search_status"), SEARCH_LABELS, active == "search"),
@@ -122,7 +140,7 @@ def public_view(
         "status_note": "模型服务暂时限流，证据已保存" if pending else None,
         "explanation": record.get("explanation") if verdict else None,
         "evidence_heading": "引用" if verdict else "已获取的证据",
-        "reads": _reads(record),
+        "reads": reads,
         "citations": citations,
         "citation_page_count": len(citation_pages),
         "support_scope": "input_article_only" if citations and cited_roles <= {"input_article"} else "beyond_input_article",
@@ -134,7 +152,7 @@ def public_view(
             "sufficient_evidence_found": sufficient,
         },
         "scope": _scope(record, pending),
-        "limitations": _limits(record),
+        "limitations": limitations,
         "can_continue": pending and not cooling,
         "retry_at": retry_at.isoformat() if cooling else None,
         "retry_known": retry_at is not None,
@@ -527,6 +545,8 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             if path in {"/", "/check"}:
                 body = PAGE.read_bytes()
                 return self._send(200, body, "text/html; charset=utf-8")
+            if path == "/chat":
+                return self._send(200, CHAT_PAGE.read_bytes(), "text/html; charset=utf-8")
             if path == "/article":
                 body = ARTICLE_PAGE.read_bytes()
                 return self._send(200, body, "text/html; charset=utf-8")

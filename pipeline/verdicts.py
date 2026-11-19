@@ -1,0 +1,210 @@
+"""Verdict taxonomy and the explicit decision rules (spec section 7).
+
+Two separate axes, never mixed:
+
+* ``label``          what the evidence says about the claim (8 values below)
+* ``workflow_state`` where the run is (not_started / running / pending /
+                     completed / failed / skipped)
+
+``assess`` is a pure, deterministic function from a saved pipeline record (and
+optionally the extraction candidate) to an *assessment*. It makes no model
+call and invents nothing: it can only re-express what the judge already
+returned, gate it with the citation audit, or refuse to publish a label.
+
+Labels the current judge can lead to (``EMITTED``): supported, refuted,
+insufficient_evidence, disputed (only from a judge that returns
+``conflicting_evidence``, as ``assess_given`` does), not_verifiable (from the
+extraction's fact type, never from the judge).
+
+``RESERVED`` labels (partially_supported, misleading, outdated) are part of the
+taxonomy and are accepted when a judge returns them *and* the citation audit
+passed, but nothing in this repo produces them yet and no heuristic here
+fabricates them. They need a judge prompt change that is evaluated first.
+
+Rules, applied in order (ids are stored in the assessment):
+
+R0  The judge has not completed (not run, running, rate-limited, failed) ->
+    no label; the workflow state says why. A rate limit is not a verdict.
+R1  Extraction fact type is opinion / prediction / intention and no completed
+    judgment exists -> ``not_verifiable``, workflow ``skipped``.
+R2  Citation audit failed (``citation_passed`` is False) -> ``insufficient_evidence``
+    (downgrade, never publish the model's label), audit ``failed``.
+R3  The judge reported ``sufficient_evidence_found`` False but returned supported
+    or refuted -> ``insufficient_evidence`` (direct, sufficient evidence is the
+    precondition for supported/refuted).
+R4  Judge label ``supported`` / ``refuted`` / ``insufficient_evidence`` ->
+    same label.
+R5  Judge label ``conflicting_evidence`` -> ``disputed`` (mixed credible
+    evidence).
+R6  Judge label in RESERVED (partially_supported / misleading / outdated) ->
+    that label, only if the citation audit passed.
+R7  Anything else -> no label (``failed``), never a guess.
+
+``insufficient_evidence`` carries a ``reason_code`` so a failed search is not
+confused with an empty one: retrieval_failed / no_source_found /
+evidence_not_decisive / citation_audit_failed.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+TAXONOMY_VERSION = "verdict-taxonomy-1"
+
+LABELS = (
+    "supported",
+    "partially_supported",
+    "refuted",
+    "misleading",
+    "disputed",
+    "insufficient_evidence",
+    "outdated",
+    "not_verifiable",
+)
+EMITTED = frozenset({"supported", "refuted", "insufficient_evidence", "disputed", "not_verifiable"})
+RESERVED = frozenset(LABELS) - EMITTED
+WORKFLOW_STATES = ("not_started", "running", "pending", "completed", "failed", "skipped")
+NOT_CHECKABLE_TYPES = frozenset({"opinion", "prediction", "intention"})
+
+LABEL_ZH = {
+    "supported": "支持",
+    "partially_supported": "部分支持",
+    "refuted": "反驳",
+    "misleading": "具误导性",
+    "disputed": "存在争议",
+    "insufficient_evidence": "证据不足",
+    "outdated": "已过时",
+    "not_verifiable": "无法核查",
+}
+WORKFLOW_ZH = {
+    "not_started": "未开始",
+    "running": "进行中",
+    "pending": "等待重试",
+    "completed": "已完成",
+    "failed": "未完成",
+    "skipped": "已跳过",
+}
+
+_JUDGE_TO_LABEL = {
+    "supported": "supported",
+    "refuted": "refuted",
+    "insufficient_evidence": "insufficient_evidence",
+    "conflicting_evidence": "disputed",
+}
+_PENDING = {"rate_limited", "pending"}
+_FAILED = {"failed", "validation_failed", "model_error"}
+# Saved runs from the first (essay-level) pipeline used these badges.
+LEGACY_LABELS = {
+    "supported": "supported",
+    "contradicted": "refuted",
+    "misleading": "misleading",
+    "unverifiable": "insufficient_evidence",
+    "opinion": "not_verifiable",
+}
+
+
+def from_legacy(badge: str | None) -> str | None:
+    """Map a first-generation verdict badge (pipeline/steps.py) onto the taxonomy."""
+    return LEGACY_LABELS.get(str(badge or "").strip().lower())
+
+
+def workflow_state(record: dict[str, Any], *, active: str | None = None) -> str:
+    status = record.get("judge_status") or "not_run"
+    if status == "completed":
+        return "completed"
+    if status in _PENDING:
+        return "pending"
+    if status in _FAILED:
+        return "failed"
+    if active:
+        return "running"
+    return "not_started"
+
+
+def insufficient_reason(record: dict[str, Any]) -> str:
+    search = record.get("search_status")
+    if record.get("citation_passed") is False:
+        return "citation_audit_failed"
+    if search in {"search_unavailable", "search_rate_limited"}:
+        return "retrieval_failed"
+    fetches = list(record.get("fetches") or [])
+    if fetches and not any(item.get("fetch_status") in {"ok", "truncated"} for item in fetches):
+        return "retrieval_failed"
+    if search == "source_not_found" or not (record.get("evidence_found") or record.get("passages")):
+        return "no_source_found"
+    return "evidence_not_decisive"
+
+
+def as_of(record: dict[str, Any]) -> str | None:
+    """When the evidence was read: latest fetch time, else the record's creation time."""
+    times = [str(item.get("fetched_at")) for item in record.get("fetches") or [] if item.get("fetched_at")]
+    if times:
+        return max(times)
+    created = record.get("created_at")
+    return str(created) if created else None
+
+
+def assess(
+    record: dict[str, Any],
+    candidate: dict[str, Any] | None = None,
+    *,
+    active: str | None = None,
+) -> dict[str, Any]:
+    state = workflow_state(record, active=active)
+    audit = {True: "passed", False: "failed"}.get(record.get("citation_passed"), "not_run")
+    evidence_ids = _evidence_ids(record)
+    base = {
+        "taxonomy_version": TAXONOMY_VERSION,
+        "label": None,
+        "label_zh": None,
+        "workflow_state": state,
+        "workflow_zh": WORKFLOW_ZH[state],
+        "audit_status": audit,
+        "rule": None,
+        "reason_code": None,
+        "evidence_ids": evidence_ids,
+        "as_of": as_of(record),
+        "reserved_labels_not_produced": sorted(RESERVED),
+    }
+
+    def done(label: str | None, rule: str, workflow: str | None = None, reason: str | None = None) -> dict[str, Any]:
+        out = dict(base)
+        out.update(
+            label=label,
+            label_zh=LABEL_ZH.get(label or ""),
+            rule=rule,
+            reason_code=reason,
+        )
+        if workflow:
+            out["workflow_state"] = workflow
+            out["workflow_zh"] = WORKFLOW_ZH[workflow]
+        return out
+
+    fact_type = str((candidate or {}).get("fact_type") or "")
+    if state != "completed":
+        if fact_type in NOT_CHECKABLE_TYPES:
+            return done("not_verifiable", "R1", "skipped", fact_type)
+        return done(None, "R0")
+
+    judged = str(record.get("verdict") or "")
+    if record.get("citation_passed") is False:
+        return done("insufficient_evidence", "R2", "completed", "citation_audit_failed")
+    if judged in {"supported", "refuted"} and record.get("sufficient_evidence_found") is False:
+        return done("insufficient_evidence", "R3", "completed", insufficient_reason(record))
+    if judged in {"supported", "refuted", "insufficient_evidence"}:
+        reason = insufficient_reason(record) if judged == "insufficient_evidence" else None
+        return done(_JUDGE_TO_LABEL[judged], "R4", "completed", reason)
+    if judged == "conflicting_evidence":
+        return done("disputed", "R5", "completed")
+    if judged in RESERVED and audit == "passed":
+        return done(judged, "R6", "completed")
+    return done(None, "R7", "failed", "unrecognised_judge_label")
+
+
+def _evidence_ids(record: dict[str, Any]) -> list[str]:
+    seen: list[str] = []
+    for item in record.get("evidence_refs") or []:
+        source_id = item.get("source_id")
+        if source_id and source_id not in seen:
+            seen.append(str(source_id))
+    return seen

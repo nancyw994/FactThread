@@ -1,0 +1,312 @@
+"""Six-question claim card (spec section 4) built from a saved pipeline record.
+
+Pure and deterministic: no network, no model call. Every field is either copied
+from the record, derived by a rule written down below, or explicitly marked
+unknown / not extracted. Nothing is invented. Where the pipeline does not yet
+produce something the spec asks for (speaker, time/place, publication date,
+independent counter-search, source lineage) the card says so instead of
+leaving a silent blank.
+
+Reliability rubric ``reliability-rubric-1`` (heuristic, qualitative, not a truth
+score; levels are high / medium / low / unknown):
+
+authority      from the role the page played for this claim, then the repo's
+               source tier policy (config/source_tiers.yaml) for other pages:
+               original (document the claim names) -> high; tier 1 official /
+               tier 2 peer reviewed -> high; same institution as the input
+               article, tier 3 press, tier 4 company blog -> medium; the input
+               article itself, tier 0 -> low; tier 5 / unrecognised -> unknown.
+directness     medium when the judge found the evidence sufficient and the quote
+               was verified verbatim (code does not check entailment); low when
+               evidence was found but not decisive; otherwise unknown.
+recency        unknown: publication dates are not extracted yet; only the
+               retrieval time is recorded.
+independence   low when every cited page is the input article or one host;
+               medium for two or more hosts besides the input article (syndication
+               / shared upstream is not analysed, so never high); unknown if
+               nothing is cited.
+methodology    unknown: not assessed.
+
+Overall level: unknown with no passages; low when only the input article is
+cited or no cited page has authority above unknown/low; high when at least one
+cited page has high authority and the citation audit passed; otherwise medium.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from urllib.parse import urlsplit
+
+import verdicts
+
+CARD_SCHEMA = "factthread.claim_card/1"
+RUBRIC_VERSION = "reliability-rubric-1"
+LEVELS = ("high", "medium", "low", "unknown")
+
+_ROLE_ZH = {
+    "input_article": "被审阅的输入文章本身",
+    "same_institution": "与输入文章同一机构的页面",
+    "original": "声明所指的原始文档",
+    "auxiliary": "外部页面",
+}
+_REASON_ZH = {
+    "retrieval_failed": "检索或读取失败，不能据此说明没有证据。",
+    "no_source_found": "没有找到可读取的来源。",
+    "evidence_not_decisive": "读到了相关页面，但证据不足以支持或反驳。",
+    "citation_audit_failed": "引用校验未通过，模型结论未发布。",
+}
+
+_policy: Any = False  # False = not loaded yet, None = unavailable
+
+
+def _tier(url: str) -> tuple[int | None, str | None]:
+    global _policy
+    if _policy is False:
+        try:
+            from source_verification import SourcePolicy
+
+            _policy = SourcePolicy()
+        except Exception:  # noqa: BLE001 - optional dependency (yaml/tldextract/requests)
+            _policy = None
+    if _policy is None:
+        return None, None
+    try:
+        tier, _can_support, name = _policy.classify(url)
+    except Exception:  # noqa: BLE001
+        return None, None
+    return tier, name
+
+
+def _authority(role: str, url: str) -> tuple[str, str]:
+    if role == "original":
+        return "high", "声明所指的原始文档"
+    if role == "input_article":
+        return "low", "这是被审阅的文章本身，不是独立来源"
+    if role == "same_institution":
+        return "medium", "与输入文章同一机构，非独立"
+    tier, name = _tier(url)
+    if tier is None:
+        return "unknown", "来源层级无法判定"
+    if tier in (1, 2):
+        return "high", f"来源层级 {tier}（{name}）"
+    if tier in (3, 4):
+        return "medium", f"来源层级 {tier}（{name}）"
+    if tier == 0:
+        return "low", "来源层级 0（不允许作为支持）"
+    return "unknown", "来源未列入层级表"
+
+
+def _host(url: str) -> str:
+    return (urlsplit(url or "").hostname or "").lower().removeprefix("www.")
+
+
+def _worst_to_best(levels: list[str]) -> str:
+    order = {"unknown": 0, "low": 1, "medium": 2, "high": 3}
+    return max(levels, key=lambda item: order[item]) if levels else "unknown"
+
+
+def reliability(items: list[dict[str, Any]], assessment: dict[str, Any]) -> dict[str, Any]:
+    reasons: list[str] = []
+    if not items:
+        return {
+            "rubric": RUBRIC_VERSION,
+            "level": "unknown",
+            "reasons": ["没有可评估的证据段落。"],
+            "dimensions": {
+                name: {"level": "unknown", "note": "没有证据段落。"}
+                for name in ("authority", "directness", "recency", "independence", "methodology")
+            },
+            "per_source": [],
+        }
+    per_source = []
+    for item in items:
+        level, note = _authority(item["source_role"], item["url"])
+        per_source.append({"url": item["url"], "role": item["source_role"], "authority": level, "note": note})
+    authority = _worst_to_best([row["authority"] for row in per_source])
+    label = assessment.get("label")
+    audit = assessment.get("audit_status")
+    if label in {"supported", "refuted"} and audit == "passed":
+        directness = ("medium", "模型判定证据足够；代码只校验引文与页面逐字一致，不校验蕴含。")
+    elif label == "insufficient_evidence":
+        directness = ("low", "读到了相关页面，但证据没有直接支持或反驳。")
+    else:
+        directness = ("unknown", "尚无已完成的判断。")
+    outside = {_host(row["url"]) for row in per_source if row["role"] != "input_article" and row["url"]}
+    outside.discard("")
+    hosts = {_host(row["url"]) for row in per_source if row["url"]}
+    if len(outside) >= 2:
+        independence = ("medium", f"来自 {len(outside)} 个不同站点（未分析转载或共同上游）。")
+    else:
+        independence = ("low", "引用全部来自输入文章或同一站点。")
+    only_input = all(row["role"] == "input_article" for row in per_source)
+    if only_input:
+        level = "low"
+        reasons.append("证据只来自输入文章本身，不能算独立佐证。")
+    elif authority == "high" and audit == "passed":
+        level = "high"
+        reasons.append("至少一个被引页面来源权威性高，且引文校验通过。")
+    elif authority in {"unknown", "low"}:
+        level = "low" if authority == "low" else "unknown"
+        reasons.append("被引页面的来源权威性低或无法判定。")
+    else:
+        level = "medium"
+        reasons.append("被引页面有一定权威性，但没有达到高等级所需条件。")
+    for row in per_source:
+        reasons.append(f"{_host(row['url']) or '无域名'}（{_ROLE_ZH.get(row['role'], '外部页面')}）：{row['note']}")
+    reasons.append("没有提取发布日期，无法评估时效。" if hosts else "")
+    reasons = [text for text in reasons if text]
+    return {
+        "rubric": RUBRIC_VERSION,
+        "level": level,
+        "reasons": reasons,
+        "dimensions": {
+            "authority": {"level": authority, "note": "按被引页面中最高者计。"},
+            "directness": {"level": directness[0], "note": directness[1]},
+            "recency": {"level": "unknown", "note": "未提取发布日期，只有读取时间。"},
+            "independence": {"level": independence[0], "note": independence[1]},
+            "methodology": {"level": "unknown", "note": "未评估研究方法。"},
+        },
+        "per_source": per_source,
+    }
+
+
+def build_card(
+    record: dict[str, Any],
+    *,
+    citations: list[dict[str, Any]],
+    reads: list[dict[str, Any]],
+    limitations: list[str],
+    assessment: dict[str, Any],
+    candidate: dict[str, Any] | None = None,
+    explanation: str | None = None,
+) -> dict[str, Any]:
+    """Assemble the six answers. ``citations``/``reads``/``limitations`` come from the page view."""
+    label = assessment.get("label")
+    published = label is not None and assessment.get("workflow_state") == "completed"
+    stance = {"supported": "supports", "refuted": "refutes", "disputed": "mixed"}.get(label or "", "considered")
+    items = [
+        {
+            "quote": c.get("quote") or "",
+            "url": c.get("url") or "",
+            "title": c.get("title") or "",
+            "source_role": c.get("role") or "auxiliary",
+            "role_label": c.get("role_label") or "",
+            "stance": stance if published else "considered",
+            "cited": bool(c.get("cited")),
+        }
+        for c in citations
+    ]
+    pages = [
+        {"url": r.get("url") or "", "status": r.get("fetch_status") or "not_run", "role": r.get("role") or "auxiliary", "detail": r.get("detail") or ""}
+        for r in reads
+    ]
+    return {
+        "schema": CARD_SCHEMA,
+        "claim_id": record.get("id"),
+        "assessment": assessment,
+        "q1_claimed": _q1(record, candidate),
+        "q2_evidence": {
+            "status": ("cited" if published and items else "retrieved_not_cited" if items else "none"),
+            "items": items,
+            "pages_read": pages,
+        },
+        "q3_reliability": reliability(items, assessment),
+        "q4_contradiction": _q4(record, assessment, items, pages),
+        "q5_uncertain": _q5(record, assessment, candidate, limitations, pages, items),
+        "q6_rationale": _q6(assessment, explanation, record, published),
+    }
+
+
+def _q1(record: dict[str, Any], candidate: dict[str, Any] | None) -> dict[str, Any]:
+    candidate = candidate or {}
+    ranges = candidate.get("source_ranges") or None
+    return {
+        "normalized": candidate.get("normalized_claim") or record.get("claim") or "",
+        "original_span": {"text": candidate.get("source_quote") or None, "ranges": ranges},
+        "attribution": None,
+        "time_place": None,
+        "qualifiers": [],
+        "fact_type": candidate.get("fact_type") or None,
+        "context_gaps": list(candidate.get("missing_context") or []),
+        "not_extracted": ["attribution", "time_place", "qualifiers"],
+        "note": "说话人、时间地点和限定语还没有作为结构化字段提取；如存在，只会出现在声明文字或原文引文里。",
+    }
+
+
+def _q4(record: dict[str, Any], assessment: dict[str, Any], items: list[dict[str, Any]], pages: list[dict[str, Any]]) -> dict[str, Any]:
+    label = assessment.get("label")
+    search = record.get("search_status") or "not_run"
+    base = {"independent_counter_search": False}
+    if label in {"refuted", "disputed"} and assessment.get("workflow_state") == "completed":
+        return {**base, "status": "found", "items": [i for i in items if i["stance"] in {"refutes", "mixed"}],
+                "note": "被引用的证据与声明冲突。"}
+    if search in {"search_unavailable", "search_rate_limited"} or (
+        pages and not any(p["status"] in {"ok", "truncated"} for p in pages) and search != "source_not_found"
+    ):
+        return {**base, "status": "search_failed", "items": [],
+                "note": "检索或读取失败，所以不能断定没有反证——这与“没有反证存在”不同。"}
+    if search == "not_run":
+        return {**base, "status": "not_searched", "items": [], "note": "还没有运行检索。"}
+    return {**base, "status": "not_found_in_retrieved", "items": [],
+            "note": "在已读取的页面段落中没有发现相反证据。当前没有运行独立的反证检索，这不等于反证不存在。"}
+
+
+def _q5(
+    record: dict[str, Any],
+    assessment: dict[str, Any],
+    candidate: dict[str, Any] | None,
+    limitations: list[str],
+    pages: list[dict[str, Any]],
+    items: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for gap in (candidate or {}).get("missing_context") or []:
+        out.append({"kind": "extraction", "text": str(gap)})
+    for note in (candidate or {}).get("normalization_notes") or []:
+        out.append({"kind": "extraction", "text": str(note)})
+    for page in pages:
+        if page["status"] not in {"ok", "truncated", "not_run"}:
+            out.append({"kind": "retrieval", "text": f"页面未能读取：{page['detail'] or page['status']}（{_host(page['url']) or page['url']}）"})
+    if record.get("search_status") in {"search_unavailable", "search_rate_limited"}:
+        out.append({"kind": "retrieval", "text": "搜索服务不可用或被限流。"})
+    for text in limitations:
+        out.append({"kind": "retrieval", "text": str(text)})
+    if items and all(i["source_role"] == "input_article" for i in items):
+        out.append({"kind": "source", "text": "证据只来自输入文章本身。"})
+    if assessment.get("reason_code") in _REASON_ZH:
+        out.append({"kind": "retrieval" if assessment["reason_code"] != "evidence_not_decisive" else "inference",
+                    "text": _REASON_ZH[assessment["reason_code"]]})
+    if record.get("uncertainty"):
+        out.append({"kind": "inference", "text": str(record["uncertainty"])})
+    if assessment.get("label") in {"supported", "refuted", "insufficient_evidence", "disputed"}:
+        out.append({"kind": "inference", "text": "结论由模型根据所给段落作出；代码只校验引文逐字出现在已读取页面，不校验推理是否成立。"})
+    when = assessment.get("as_of")
+    out.append({"kind": "temporal", "text": f"结论只对应证据读取时间（{when}）；没有核对来源发布日期或后续更新。" if when else "没有记录证据读取时间，也没有核对来源发布日期。"})
+    seen: set[tuple[str, str]] = set()
+    unique = []
+    for item in out:
+        key = (item["kind"], item["text"])
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique
+
+
+def _q6(assessment: dict[str, Any], explanation: str | None, record: dict[str, Any], published: bool) -> dict[str, Any]:
+    if assessment.get("reason_code") == "citation_audit_failed":
+        return {"text": None, "grounded_in": [], "note": "模型结论的引用没有通过校验，因此没有发布它的理由。"}
+    if published and explanation:
+        return {
+            "text": explanation,
+            "grounded_in": list(assessment.get("evidence_ids") or []),
+            "note": "这是模型对已引用段落的说明，不是隐藏推理，也不是真实性概率。",
+        }
+    state = assessment.get("workflow_state")
+    note = {
+        "pending": "判断因服务限流而等待重试，已保存的证据会被复用。",
+        "failed": "判断没有完成。",
+        "skipped": "这类声明不作事实核查。",
+        "running": "核查进行中。",
+        "not_started": "还没有开始核查。",
+    }.get(state or "", "没有可发布的理由。")
+    return {"text": None, "grounded_in": [], "note": note}

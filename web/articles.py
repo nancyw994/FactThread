@@ -264,17 +264,22 @@ class ArticleBook:
         unfinished = False
         for item in selection:
             record = records.get(item["pipeline_id"])
+            candidate = next(
+                (c for c in shown_article["candidates"] if c.get("id") == item["candidate_id"]), None
+            )
+            candidate = _stored_candidate(candidate) if candidate else None
             if record is None:
                 shown = self.view(
                     {"claim": item["claim"], "search_status": "not_run", "fetch_status": "not_run", "judge_status": "not_run"},
                     allow_paid=False,
                     allow_openrouter=False,
+                    candidate=candidate,
                 )
             else:
                 active = record.get("active_stage") if status == "running" else None
                 view_record = dict(record)
                 view_record["article_source_url"] = shown_article.get("article_source_url")
-                shown = self.view(view_record, active=active, allow_paid=False, allow_openrouter=False)
+                shown = self.view(view_record, active=active, allow_paid=False, allow_openrouter=False, candidate=candidate)
                 if shown.get("retry_at") and (retry_at is None or shown["retry_at"] < retry_at):
                     retry_at = shown["retry_at"]
                 if _cooling(record):

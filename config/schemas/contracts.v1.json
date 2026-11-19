@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "factthread.contracts/1",
+  "title": "FactThread data contracts, version 1 (spec section 8)",
+  "description": "Target contracts for the core entities. `implemented_as` records how each one exists in the codebase today so this file never over-claims. Only ClaimCard / Assessment have a standalone enforced schema (claim_card.v1.json).",
+  "$defs": {
+    "Document": {
+      "implemented_as": "partial: web/articles.py article record {id, text, text_sha, article_source_url}; no parse_status/segments",
+      "type": "object",
+      "required": ["id", "type", "content_hash", "text", "parse_status"],
+      "properties": {"id": {"type": "string"}, "type": {"enum": ["text", "article", "url", "pdf", "image"]}, "content_hash": {"type": "string"}, "source_url": {"type": ["string", "null"]}, "text": {"type": "string"}, "segments": {"type": "array", "items": {"type": "object", "properties": {"start": {"type": "integer"}, "end": {"type": "integer"}}}}, "parse_status": {"enum": ["ok", "partial", "failed", "inaccessible", "unsupported"]}}
+    },
+    "Claim": {
+      "implemented_as": "partial: article candidate {id, source_quote, source_ranges, normalized_claim, fact_type, missing_context}; no attribution/temporal_scope/qualifiers/checkworthiness fields",
+      "type": "object",
+      "required": ["id", "document_id", "normalized_text", "original_spans"],
+      "properties": {"id": {"type": "string"}, "document_id": {"type": "string"}, "normalized_text": {"type": "string"}, "original_spans": {"type": "array"}, "attribution": {"type": ["string", "null"]}, "temporal_scope": {"type": ["string", "null"]}, "qualifiers": {"type": "array", "items": {"type": "string"}}, "checkworthiness": {"enum": ["checkable", "opinion", "prediction", "intention", "needs_context", null]}}
+    },
+    "Source": {
+      "implemented_as": "partial: record.sources/fetches {source_id, url, title, fetched_at, content_sha256, fetch_status}; no publisher/published_at/lineage_cluster",
+      "type": "object",
+      "required": ["id", "canonical_url", "retrieved_at", "content_hash", "fetch_status"],
+      "properties": {"id": {"type": "string"}, "canonical_url": {"type": "string"}, "publisher": {"type": ["string", "null"]}, "published_at": {"type": ["string", "null"]}, "retrieved_at": {"type": "string"}, "content_hash": {"type": "string"}, "lineage_cluster": {"type": ["string", "null"]}, "fetch_status": {"type": "string"}}
+    },
+    "Evidence": {
+      "implemented_as": "partial: record.evidence_refs {source_id, quote, start, end, url}; stance only via verdict; quality_dimensions now in claim card q3",
+      "type": "object",
+      "required": ["id", "claim_id", "source_id", "quote", "locator", "stance"],
+      "properties": {"id": {"type": "string"}, "claim_id": {"type": "string"}, "source_id": {"type": "string"}, "quote": {"type": "string"}, "locator": {"type": "object", "properties": {"start": {"type": "integer"}, "end": {"type": "integer"}}}, "stance": {"enum": ["supports", "refutes", "mixed", "irrelevant"]}, "quality_dimensions": {"type": "object"}, "limitations": {"type": "array", "items": {"type": "string"}}}
+    },
+    "Verdict": {
+      "implemented_as": "implemented: web/check_server.public_view()['assessment'] via pipeline/verdicts.py (schema in claim_card.v1.json#/$defs/assessment)",
+      "$ref": "factthread.claim_card/1#/$defs/assessment"
+    },
+    "ClaimCard": {"implemented_as": "implemented: pipeline/claim_card.py", "$ref": "factthread.claim_card/1"},
+    "Conversation": {
+      "implemented_as": "browser-only: web/chat.html keeps conversations in localStorage; no server entity",
+      "type": "object",
+      "required": ["id", "title", "created_at", "messages"],
+      "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "created_at": {"type": "string"}, "messages": {"type": "array", "items": {"$ref": "#/$defs/Message"}}}
+    },
+    "Message": {
+      "implemented_as": "browser-only (web/chat.html)",
+      "type": "object",
+      "required": ["role", "kind"],
+      "properties": {"role": {"enum": ["user", "assistant"]}, "kind": {"enum": ["text", "claim_job", "article", "note"]}, "text": {"type": "string"}, "ref": {"type": "string", "description": "job or article id on the server"}}
+    },
+    "VerificationRun": {
+      "implemented_as": "partial: single-claim job (web/check_server.App.jobs) and article (web/articles.ArticleBook); no unified run id, budgets or cancel",
+      "type": "object",
+      "required": ["id", "mode", "status"],
+      "properties": {"id": {"type": "string"}, "mode": {"enum": ["quick", "deep", "research"]}, "status": {"enum": ["not_started", "running", "pending", "completed", "failed", "skipped", "cancelled"]}, "budgets": {"type": "object"}}
+    },
+    "AgentTrace": {
+      "implemented_as": "todo: only per-stage status (search/fetch/judge) is recorded",
+      "type": "object",
+      "required": ["run_id", "role", "event", "at"],
+      "properties": {"run_id": {"type": "string"}, "role": {"type": "string"}, "event": {"type": "string"}, "at": {"type": "string"}, "detail": {"type": "string"}}
+    },
+    "UserFeedback": {
+      "implemented_as": "todo (human review lives in verify/ files only)",
+      "type": "object",
+      "required": ["claim_id", "kind"],
+      "properties": {"claim_id": {"type": "string"}, "kind": {"enum": ["agree", "disagree", "challenge", "new_evidence"]}, "note": {"type": "string"}}
+    }
+  }
+}

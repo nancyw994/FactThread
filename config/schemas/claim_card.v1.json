@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "factthread.claim_card/1",
+  "title": "FactThread claim card, version 1 (implemented: pipeline/claim_card.py)",
+  "description": "Six-question card (spec section 4). Produced deterministically from a saved pipeline record. Strings are Chinese display text; kinds, levels, statuses and labels are stable codes.",
+  "type": "object",
+  "required": ["schema", "claim_id", "assessment", "q1_claimed", "q2_evidence", "q3_reliability", "q4_contradiction", "q5_uncertain", "q6_rationale"],
+  "properties": {
+    "schema": {"const": "factthread.claim_card/1"},
+    "claim_id": {"type": ["string", "null"]},
+    "assessment": {"$ref": "#/$defs/assessment"},
+    "q1_claimed": {
+      "type": "object",
+      "required": ["normalized", "original_span", "attribution", "time_place", "qualifiers", "fact_type", "context_gaps", "not_extracted"],
+      "properties": {
+        "normalized": {"type": "string"},
+        "original_span": {
+          "type": "object",
+          "required": ["text", "ranges"],
+          "properties": {
+            "text": {"type": ["string", "null"]},
+            "ranges": {"type": ["array", "null"], "items": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}}
+          }
+        },
+        "attribution": {"type": ["string", "null"], "description": "Always null today: speaker is not extracted as a field."},
+        "time_place": {"type": ["string", "null"], "description": "Always null today."},
+        "qualifiers": {"type": "array", "items": {"type": "string"}},
+        "fact_type": {"type": ["string", "null"]},
+        "context_gaps": {"type": "array", "items": {"type": "string"}},
+        "not_extracted": {"type": "array", "items": {"type": "string"}},
+        "note": {"type": "string"}
+      }
+    },
+    "q2_evidence": {
+      "type": "object",
+      "required": ["status", "items", "pages_read"],
+      "properties": {
+        "status": {"enum": ["cited", "retrieved_not_cited", "none"]},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/evidence_item"}},
+        "pages_read": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["url", "status", "role"],
+            "properties": {"url": {"type": "string"}, "status": {"type": "string"}, "role": {"type": "string"}, "detail": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "q3_reliability": {
+      "type": "object",
+      "required": ["rubric", "level", "reasons", "dimensions", "per_source"],
+      "properties": {
+        "rubric": {"const": "reliability-rubric-1"},
+        "level": {"$ref": "#/$defs/level"},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+        "dimensions": {
+          "type": "object",
+          "required": ["authority", "directness", "recency", "independence", "methodology"],
+          "additionalProperties": {"$ref": "#/$defs/dimension"}
+        },
+        "per_source": {
+          "type": "array",
+          "items": {"type": "object", "required": ["url", "role", "authority", "note"], "properties": {"url": {"type": "string"}, "role": {"type": "string"}, "authority": {"$ref": "#/$defs/level"}, "note": {"type": "string"}}}
+        }
+      }
+    },
+    "q4_contradiction": {
+      "type": "object",
+      "required": ["status", "independent_counter_search", "items", "note"],
+      "properties": {
+        "status": {"enum": ["found", "not_found_in_retrieved", "search_failed", "not_searched"]},
+        "independent_counter_search": {"type": "boolean", "description": "False until a skeptic retrieval agent exists."},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/evidence_item"}},
+        "note": {"type": "string"}
+      }
+    },
+    "q5_uncertain": {
+      "type": "array",
+      "items": {"type": "object", "required": ["kind", "text"], "properties": {"kind": {"enum": ["extraction", "retrieval", "source", "inference", "temporal"]}, "text": {"type": "string"}}}
+    },
+    "q6_rationale": {
+      "type": "object",
+      "required": ["text", "grounded_in", "note"],
+      "properties": {"text": {"type": ["string", "null"]}, "grounded_in": {"type": "array", "items": {"type": "string"}}, "note": {"type": ["string", "null"]}}
+    }
+  },
+  "$defs": {
+    "level": {"enum": ["high", "medium", "low", "unknown"]},
+    "dimension": {"type": "object", "required": ["level", "note"], "properties": {"level": {"$ref": "#/$defs/level"}, "note": {"type": "string"}}},
+    "evidence_item": {
+      "type": "object",
+      "required": ["quote", "url", "source_role", "stance", "cited"],
+      "properties": {
+        "quote": {"type": "string"},
+        "url": {"type": "string"},
+        "title": {"type": "string"},
+        "source_role": {"enum": ["input_article", "same_institution", "original", "auxiliary"]},
+        "role_label": {"type": "string"},
+        "stance": {"enum": ["supports", "refutes", "mixed", "considered"]},
+        "cited": {"type": "boolean"}
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "required": ["taxonomy_version", "label", "workflow_state", "audit_status", "rule", "evidence_ids", "as_of"],
+      "properties": {
+        "taxonomy_version": {"const": "verdict-taxonomy-1"},
+        "label": {"enum": ["supported", "partially_supported", "refuted", "misleading", "disputed", "insufficient_evidence", "outdated", "not_verifiable", null]},
+        "label_zh": {"type": ["string", "null"]},
+        "workflow_state": {"enum": ["not_started", "running", "pending", "completed", "failed", "skipped"]},
+        "workflow_zh": {"type": "string"},
+        "audit_status": {"enum": ["passed", "failed", "not_run"]},
+        "rule": {"enum": ["R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7"]},
+        "reason_code": {"type": ["string", "null"]},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "as_of": {"type": ["string", "null"]},
+        "reserved_labels_not_produced": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
