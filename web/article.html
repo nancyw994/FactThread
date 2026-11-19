@@ -57,6 +57,9 @@
     .src a { color: var(--blue); }
     .error { color: #b42318; background: #fef3f2; border-radius: 8px; padding: 0.7rem 0.9rem; }
     .extract-note { color: #475467; background: #f2f4f7; border-radius: 8px; padding: 0.7rem 0.9rem; }
+    .url-row { display: flex; gap: 0.5rem; margin-bottom: 0.6rem; }
+    .url-row input { flex: 1; padding: 0.7rem 0.8rem; border: 1px solid #d0d5dd; border-radius: 8px; }
+    .url-row button { white-space: nowrap; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -68,8 +71,11 @@
   </header>
   <main>
     <form id="form">
-      <input id="source-url" type="url" placeholder="文章来源 URL（可选）">
-      <textarea id="article" maxlength="12000" placeholder="粘贴一篇短文" required></textarea>
+      <div class="url-row">
+        <input id="source-url" type="url" placeholder="文章网址：可自动抓取正文，也可只作为来源">
+        <button id="fetch-url" type="button" class="secondary">抓取正文</button>
+      </div>
+      <textarea id="article" maxlength="12000" placeholder="粘贴一篇短文，或在上方输入网址后点“抓取正文”"></textarea>
       <div class="row">
         <span class="note">修改原文后需要重新提取。</span>
         <button id="extract" type="submit">提取</button>
@@ -131,8 +137,48 @@
     let timer = 0;
     let clock = 0;
 
+    const fetchButton = document.querySelector("#fetch-url");
+
+    function fetchArticle() {
+      const url = sourceBox.value.trim();
+      if (!url) return Promise.reject(new Error("请先输入文章网址。"));
+      errorBox.hidden = true;
+      extractNote.hidden = true;
+      fetchButton.disabled = true;
+      extractButton.disabled = true;
+      fetchButton.textContent = "抓取中…";
+      return fetch("/api/fetch-article", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      }).then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) throw new Error(payload.error || "没有抓到正文。");
+        articleBox.value = payload.text;
+        invalidateIfChanged();
+        extractNote.textContent = `已从网页抓取 ${payload.paragraph_count} 段正文` +
+          (payload.truncated ? "（超过 12000 字符，后面的段落没有放进来）" : "") +
+          "。提取前请检查内容是否完整、有没有混入无关文字。";
+        extractNote.hidden = false;
+        return payload;
+      }).finally(() => {
+        fetchButton.disabled = false;
+        extractButton.disabled = false;
+        fetchButton.textContent = "抓取正文";
+      });
+    }
+
+    fetchButton.addEventListener("click", () => {
+      fetchArticle().catch((error) => fail(error.message));
+    });
+
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      if (!articleBox.value.trim()) {
+        if (!sourceBox.value.trim()) return fail("请粘贴原文，或输入文章网址。");
+        // Fetch first; the user still sees the fetched text, then extraction starts.
+        return fetchArticle().then(() => form.requestSubmit()).catch((error) => fail(error.message));
+      }
       articleId = "";
       extractedText = "";
       extractedSourceUrl = "";

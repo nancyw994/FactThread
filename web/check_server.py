@@ -28,6 +28,7 @@ ROOT = WEB.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 
 import acquire_url  # noqa: E402
+import article_text  # noqa: E402
 import articles as article_mode  # noqa: E402
 import search_evidence  # noqa: E402
 
@@ -361,6 +362,12 @@ class App:
             rng=rng,
         )
 
+    def fetch_article(self, url: Any) -> dict[str, Any]:
+        """Fetch a user-supplied article URL and return its body text for review."""
+        if not isinstance(url, str):
+            raise ValueError("请提供文章网址。")
+        return article_text.fetch_article(url, getter=self.getter)
+
     def start(self, claim: str) -> dict[str, Any]:
         text = _claim(claim)
         with self.lock:
@@ -548,6 +555,9 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             try:
                 if path == "/api/jobs":
                     return self._send_json(202, app.start(payload.get("claim")))
+                if path == "/api/fetch-article":
+                    fetched = app.fetch_article(payload.get("url"))
+                    return self._send_json(200 if fetched.get("ok") else 422, fetched)
                 if path == "/api/articles":
                     return self._send_json(
                         202,

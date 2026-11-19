@@ -553,7 +553,7 @@ def html_to_text(raw: str) -> str:
     return cleaned.strip()
 
 
-def _http_get(url: str) -> dict[str, Any]:
+def _http_get(url: str, *, user_agent: str | None = None, http1: bool = False) -> dict[str, Any]:
     """GET through curl so TLS uses the system trust store. A failed read is returned, not raised."""
     with tempfile.TemporaryDirectory() as tmp:
         body_path = Path(tmp) / "body"
@@ -564,7 +564,8 @@ def _http_get(url: str) -> dict[str, Any]:
                 "-sS",
                 "-L",
                 "-A",
-                USER_AGENT,
+                user_agent or USER_AGENT,
+                *(["--http1.1"] if http1 else []),
                 "--max-time",
                 str(TIMEOUT),
                 "-D",
