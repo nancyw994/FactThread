@@ -175,6 +175,50 @@ def pooled_verdict_systems(datasets: list[dict[str, Any]]) -> dict[str, list[dic
 
 # ------------------------------------------------------------- live modes
 
+class Pacer:
+    """Keep live calls under the free tier's tokens-per-minute limit and back off on 429.
+
+    Groq's free tier allows roughly 8000 tokens/minute for this model, so calls are spaced
+    ``min_interval`` seconds apart and a 429 is retried after the server's Retry-After (or a
+    growing delay), up to ``max_retries`` times; then the error is raised (recorded, not hidden).
+    """
+
+    def __init__(self, min_interval: float = 15.0, max_retries: int = 6, *, sleep=time.sleep, clock=time.monotonic,
+                 is_rate_limit: Callable[[BaseException], bool] | None = None,
+                 retry_after: Callable[[BaseException], float | None] | None = None) -> None:
+        self.min_interval, self.max_retries = min_interval, max_retries
+        self._sleep, self._clock = sleep, clock
+        self._is_rate_limit, self._retry_after = is_rate_limit, retry_after
+        self._last: float | None = None
+        self.retries = 0
+
+    def _helpers(self) -> tuple[Callable[[BaseException], bool], Callable[[BaseException], float | None]]:
+        if self._is_rate_limit and self._retry_after:
+            return self._is_rate_limit, self._retry_after
+        import llm_client
+
+        return llm_client.is_rate_limit, llm_client.retry_after_seconds
+
+    def call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        is_rate_limit, retry_after = self._helpers()
+        for attempt in range(self.max_retries + 1):
+            if self._last is not None:
+                wait = self.min_interval - (self._clock() - self._last)
+                if wait > 0:
+                    self._sleep(wait)
+            try:
+                result = fn(*args, **kwargs)
+                self._last = self._clock()
+                return result
+            except RuntimeError as exc:
+                self._last = self._clock()
+                if not is_rate_limit(exc) or attempt >= self.max_retries:
+                    raise
+                self.retries += 1
+                self._sleep(max(retry_after(exc) or 0.0, 5.0 * (attempt + 1)))
+        raise AssertionError("unreachable")
+
+
 def _require_free_groq() -> Any:
     """Force the project's free-tier-only provider policy before any live call."""
     import llm_client
@@ -204,9 +248,12 @@ def run_live_judge(set_names: list[str], limit: int | None, workdir: Path) -> li
         cases = meta["cases"][:limit] if limit else meta["cases"]
         subset = workdir / f"live_{name}_subset.json"
         subset.write_text(json.dumps({**meta, "cases": cases}, ensure_ascii=False, indent=2), encoding="utf-8")
-        meter = judge_evidence.CallMeter()
+        complete, model, meter = judge_evidence._bind_judge("llm", None, None, judge_evidence.CallMeter())
+        pacer = Pacer()
+        raw_complete = complete
+        complete = lambda system, user: pacer.call(raw_complete, system, user)  # noqa: E731
         started = time.perf_counter()
-        result = judge_evidence.evaluate_expected(subset, judge="llm", model=None, meter=meter)
+        result = judge_evidence.evaluate_expected(subset, judge="llm", complete=complete, model=model, meter=meter)
         wall = time.perf_counter() - started
         summary = meter.summary()
         _check_served(summary["served_models"])
@@ -265,16 +312,20 @@ def parse_baseline_reply(text: str) -> tuple[str | None, str | None]:
     return verdict, None
 
 
-def run_direct_baseline(limit: int | None, ask: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
+def run_direct_baseline(limit: int | None, ask: Callable[..., dict[str, Any]] | None = None, pacer: Pacer | None = None) -> dict[str, Any]:
     """claim -> judge with NO retrieval (Groq free tier). ``ask`` is injectable for offline tests."""
     if ask is None:
         client = _require_free_groq()
         ask = client.ask_llm_usage
         model = client.DEFAULT_MODEL
+        pacer = pacer or Pacer()
     else:
         model = "injected"
     system = BASELINE_PROMPT.read_text(encoding="utf-8")
     cases = baseline_cases(limit)
+    if pacer is not None:
+        raw_ask = ask
+        ask = lambda *a, **k: pacer.call(raw_ask, *a, **k)  # noqa: E731
     records, served, meta = [], [], []
     for case in cases:
         started = time.perf_counter()
@@ -283,7 +334,7 @@ def run_direct_baseline(limit: int | None, ask: Callable[..., dict[str, Any]] | 
         pred = None
         try:
             result = ask({"instructions": system}, case["claim"], model=model,
-                         response_format={"type": "json_object"}, max_completion_tokens=4096)
+                         response_format={"type": "json_object"}, max_completion_tokens=1500)
             pred, problem = parse_baseline_reply(result["content"])
             usage = result.get("usage") or {}
             served.append(f"{result.get('provider')}/{result.get('model')}")
@@ -368,6 +419,7 @@ def render_report(results: dict[str, Any], manifest: dict[str, Any], paired: lis
         f"- Git: `{manifest['git_commit']}`{' (dirty)' if manifest['git_dirty'] else ''}  |  Python {manifest['python']}",
         "- Offline rows score SAVED outputs; none is a new-prompt effect. `era` is the provider recorded inside the artifact: "
         "**openrouter** rows predate the no-OpenRouter policy and cannot be reproduced under today's routing.",
+        *([f"- **LIVE ERRORS:** {'; '.join(manifest['live_errors'])}"] if manifest.get("live_errors") else []),
         "- Verbatim citation checks verify the quote is the stored text, not that it entails the verdict.",
         "",
         "## Verdict systems",
@@ -480,13 +532,17 @@ def main(argv: list[str] | None = None) -> int:
 
     datasets = loaders.load_all(ROOT)
     paired = None
+    live_errors: list[str] = []
     if args.live_judge:
         names = [item.strip() for item in args.live_judge.split(",") if item.strip()]
         unknown = [item for item in names if item not in LIVE_SETS]
         if unknown:
             parser.error(f"unknown --live-judge set(s): {unknown}")
         workdir = run_dir if not args.no_write else Path("/tmp")
-        datasets += run_live_judge(names, args.live_limit, workdir)
+        try:
+            datasets += run_live_judge(names, args.live_limit, workdir)
+        except RuntimeError as exc:  # rate limit not cleared after back-off: keep everything else, say so
+            live_errors.append(f"live judge stopped: {str(exc)[:200]}")
     if args.direct_baseline:
         baseline = run_direct_baseline(args.baseline_limit)
         datasets.append(baseline)
@@ -495,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = "offline (saved artifacts only)" if not live else "offline + LIVE (explicit flags)"
     results = evaluate(datasets, opts)
     manifest = build_manifest(args, mode, datasets)
+    manifest["live_errors"] = live_errors
     report = render_report(results, manifest, paired)
     if args.no_write:
         print(report)

@@ -184,6 +184,42 @@ class LiveGuardTests(unittest.TestCase):
         self.assertEqual(scored["n"], 3)
         self.assertEqual(scored["abstention"]["coverage"]["point"], 1 / 3)
 
+    def test_pacer_spaces_calls_and_backs_off_on_429_then_raises(self) -> None:
+        now = [0.0]
+        sleeps: list[float] = []
+
+        def sleep(seconds: float) -> None:
+            sleeps.append(seconds)
+            now[0] += seconds
+
+        class Limited(RuntimeError):
+            retry_after = 2.0
+
+        calls = {"n": 0}
+
+        def flaky() -> str:
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise Limited("429 rate limit")
+            return "ok"
+
+        pacer = eval_run.Pacer(min_interval=10, max_retries=2, sleep=sleep, clock=lambda: now[0],
+                               is_rate_limit=lambda exc: isinstance(exc, Limited), retry_after=lambda exc: exc.retry_after)
+        self.assertEqual(pacer.call(flaky), "ok")
+        self.assertEqual(sleeps, [])  # first call is not delayed
+        self.assertEqual(pacer.call(flaky), "ok")  # call 2 raises 429, then call 3 succeeds
+        self.assertEqual(pacer.retries, 1)
+        self.assertGreaterEqual(max(sleeps), 5.0)  # back-off is at least 5 s even when Retry-After is short
+        always = eval_run.Pacer(min_interval=0, max_retries=1, sleep=sleep, clock=lambda: now[0],
+                                is_rate_limit=lambda exc: True, retry_after=lambda exc: None)
+        with self.assertRaises(RuntimeError):
+            always.call(lambda: (_ for _ in ()).throw(RuntimeError("429")))
+        other = eval_run.Pacer(min_interval=0, sleep=sleep, clock=lambda: now[0],
+                               is_rate_limit=lambda exc: False, retry_after=lambda exc: None)
+        with self.assertRaises(RuntimeError):
+            other.call(lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+        self.assertEqual(other.retries, 0)  # non-429 errors are not retried
+
     def test_parse_baseline_reply(self) -> None:
         self.assertEqual(eval_run.parse_baseline_reply('noise {"verdict": "refuted"} tail')[0], "refuted")
         self.assertIsNone(eval_run.parse_baseline_reply('{"verdict": "maybe"}')[0])
