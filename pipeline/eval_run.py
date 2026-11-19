@@ -395,8 +395,22 @@ def parse_baseline_reply(text: str) -> tuple[str | None, str | None]:
     return verdict, None
 
 
-def run_direct_baseline(limit: int | None, ask: Callable[..., dict[str, Any]] | None = None, pacer: Pacer | None = None) -> dict[str, Any]:
-    """claim -> judge with NO retrieval (Groq free tier). ``ask`` is injectable for offline tests."""
+def run_direct_baseline(
+    limit: int | None,
+    ask: Callable[..., dict[str, Any]] | None = None,
+    pacer: Pacer | None = None,
+    *,
+    cases: list[dict[str, Any]] | None = None,
+    dataset_id: str = "direct_baseline_smoke",
+    role: str = "smoke",
+    note: str | None = None,
+    artifacts: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """claim -> judge with NO retrieval (Groq free tier). ``ask`` is injectable for offline tests.
+
+    With no ``cases`` this is the original <=10-claim smoke. A caller that passes its own labelled
+    ``cases`` ({id, claim, gold, origin}) is responsible for keeping the batch small.
+    """
     if ask is None:
         client = _require_free_groq()
         ask = client.ask_llm_usage
@@ -405,7 +419,7 @@ def run_direct_baseline(limit: int | None, ask: Callable[..., dict[str, Any]] | 
     else:
         model = "injected"
     system = BASELINE_PROMPT.read_text(encoding="utf-8")
-    cases = baseline_cases(limit)
+    cases = cases if cases is not None else baseline_cases(limit)
     if pacer is not None:
         raw_ask = ask
         ask = lambda *a, **k: pacer.call(raw_ask, *a, **k)  # noqa: E731
@@ -438,14 +452,15 @@ def run_direct_baseline(limit: int | None, ask: Callable[..., dict[str, Any]] | 
     if ask is not None and model != "injected":
         _check_served(served)
     return {
-        "id": "direct_baseline_smoke",
+        "id": dataset_id,
         "kind": "verdict",
-        "role": "smoke",
-        "note": f"Direct-LLM baseline: claim -> judge, NO retrieval, Groq free tier, {len(records)} claims. "
+        "role": role,
+        "note": note or f"Direct-LLM baseline: claim -> judge, NO retrieval, Groq free tier, {len(records)} claims. "
                 "Smoke check only; N is far too small to rank systems.",
-        "artifacts": [loaders.artifact(ROOT, "data/dev/eval/direct_baseline_cases.json"),
-                      loaders.artifact(ROOT, "config/prompts/direct_baseline.md"),
-                      loaders.artifact(ROOT, "data/dev/search/cases.json")],
+        "artifacts": artifacts if artifacts is not None else [
+            loaders.artifact(ROOT, "data/dev/eval/direct_baseline_cases.json"),
+            loaders.artifact(ROOT, "config/prompts/direct_baseline.md"),
+            loaders.artifact(ROOT, "data/dev/search/cases.json")],
         "systems": {"direct_llm_no_retrieval": {"era": loaders.era_of(served), "replay": False, "live": True,
                                                 "records": records, "usage": {"served_models": sorted(set(served))},
                                                 "case_meta": meta}},
