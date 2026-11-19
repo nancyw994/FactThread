@@ -12,12 +12,13 @@ Constraints that apply to every slice: free-tier Groq only, no OpenRouter/paid f
 | 1 | Single claim → real search → evidence → audited verdict → minimal chat UI | **done** for text claims (see below); PDF/image not in scope |
 | 2 | Article extraction with coverage audit, selection, six-question cards | **partial** |
 | 3 | URL ingestion with provenance and explicit failures | **partial** (HTML URL done; PDF/image todo) |
-| 4 | Passage ranking upgrade (BM25 ⊕ scorer, best passage first) | todo |
+| 4 | Passage ranking upgrade (BM25 ⊕ scorer, best passage first) | **measured, not wired** (ranking gain real, top-1 unchanged; see 4 / 4b) |
+| 4b | Send top 2–3 ranked passages per page to the judge | todo (next) |
 | 5 | Citation audit layer 2 (non-LLM entailment) | todo |
 | 6 | Skeptic retrieval arm, blind to the support verdict | todo |
 | 7 | Bounded iterative retrieval (≤2 rounds) + compound-claim policy | todo |
 | 8 | Provenance / syndication clustering | todo |
-| 9 | Abstention-aware evaluation harness | todo |
+| 9 | Abstention-aware evaluation harness | **done** for saved artifacts + guarded live mode; 9b (harder baseline set, ablation arms) todo |
 | 10 | Prompt-injection fixtures and hardening suite | todo |
 | 11 | PDF / scan / image ingestion | todo |
 | 12 | Server-side conversations, follow-ups, recheck, SSE, cancel, export | todo |
@@ -56,10 +57,16 @@ Todo (acceptance in parentheses):
 Done: URL → article body (rule-based, no model), SSRF guard, explicit failure messages, truncation notice, no third-party reader on the current path.
 Todo: robots/terms handling and paywall detection messaging; content-type allowlist; retire `pipeline/fetch_article.py` (Jina fallback, un-hopped redirects) with the legacy server; fetched-at / content-hash shown in the UI.
 
-## Slice 4 — better evidence passages — todo (research §6 #1)
+## Slice 4 — better evidence passages — **measured, not wired** (research §6 #1)
 
-Full-paragraph candidates, BM25 (`bm25s`, MIT) fused with the existing `acquire_evidence._passage_score` by reciprocal-rank fusion, best passage first in the prompt; keep the navigation-row filter.
-Acceptance: on a frozen passage-selection set (start with the BBC navigation-chrome and Reuters-401 cases from this project) recall@k and the share of `insufficient_evidence` caused by the wrong passage improve versus the current scorer with identical queries/pages (offline, from cached pages, no model calls); no regression on the existing `test_acquire_*` suites.
+Built (`pipeline/passages.py`, tests in `tests/test_passages.py`): full-paragraph candidates (sentence windows only above 1500 chars, decimal-safe, markup/number-table filter), stdlib Okapi BM25 (no new dependency; `bm25s` not needed), reciprocal-rank fusion with the legacy `_passage_score`, a minimum-overlap gate, exact-slice verification. Measured with the Slice 9 harness on a frozen, labelled set (27 claim/page pairs; `data/dev/eval/passage_gold.json`; see `docs/evaluation.md` §3A.6).
+Result: fused ranking puts the gold paragraph in the top 3 for 26/27 pairs vs 19/27 for the shipped selector (recall@3 +0.26, paired 95% CI [0.11, 0.44]; MRR +0.13 [0.02, 0.24]) but **does not improve top-1** (19/27 either way). The pipeline passes one passage per page to the judge, so the shipped selector and `PIPELINE_VERSION` (`source-selection-5`) are **unchanged**; replacing top-1 gains nothing and a "fallback only" variant gains one case (+0.04, interval touches 0) at the cost of two extra judge calls on non-hits.
+Not covered: the BBC navigation-chrome and Reuters-401 pages are not in the saved cache.
+
+## Slice 4b — send the top 2–3 ranked passages per page — todo (next)
+
+The record keeps one `passage` per fetched page (`fetches[].passage`, `record["passages"]`, resume logic, claim card, UI). Extend it to a ranked list (primary stays first, so existing consumers keep working), stay under the 12 000-char judge limit, and bump `PIPELINE_VERSION` when it ships.
+Acceptance: with the live judge on the same labelled claims and pages, `insufficient_evidence` caused by "the right paragraph was not shown" falls and false-supported does not rise (report N and CIs); token cost per claim reported; existing `test_acquire_*` / `test_search_*` suites green. Keep it only if it measurably helps; otherwise record the negative result.
 
 ## Slice 5 — two-layer citation audit — todo (research §6 #2)
 
@@ -79,9 +86,11 @@ Acceptance: A/B on the same claims, model and budgets: direct LLM vs single-agen
 
 Canonical URL + shingle similarity + wire cues so syndicated copies count once toward independence. Acceptance: labelled syndication fixtures (reposts, wire copies, paraphrases) with cluster purity/completeness; no "3 reposts = 3 sources"; card independence dimension uses clusters.
 
-## Slice 9 — evaluation harness — todo (research §6 #7)
+## Slice 9 — evaluation harness — **done** (offline + guarded live); 9b todo (research §6 #7)
 
-One command runs arms on frozen sets and writes a report: verdict macro-F1, false-supported rate, `insufficient_evidence` rate, risk–coverage, latency p50/p95, tokens, bootstrap CIs. Acceptance: reproduces the §3.2 numbers from saved outputs without model calls; refuses to run an arm without a frozen label file.
+`pipeline/eval_run.py` (+ `eval_metrics.py`, `eval_loaders.py`; tests `test_eval_metrics.py`, `test_eval_harness.py`): scores SAVED outputs offline and deterministically (macro-F1, accuracy, false-supported rate, abstention/coverage/selective risk and abstention when needed or unnecessary, risk–coverage curve where a score exists, citation-validity from saved audits plus an independent verbatim recheck where page text is saved, extraction checkpoint recall and Chan Chan claim fidelity, quote validity, passage recall@k/MRR with paired bootstrap), every row labelled with its provider era and never pooled across eras; seeded bootstrap 95% CIs plus Wilson intervals; writes `data/dev/eval/<UTC timestamp>/{results.json,records.jsonl,report.md,manifest.json}`. Live flags (`--live-judge`, `--direct-baseline` ≤10 claims) force free-tier Groq only, pace under the TPM limit, back off on 429, and refuse to record non-Groq output.
+Verified by: harness reproduces the saved artifact numbers (11/12, 11/12, 8/8, 3/2/2, 14/7/0, 16/5/0) in tests; offline path asserted network-free; one live session (judge N=12, baseline N=10). Numbers: `docs/evaluation.md` §3A.
+9b todo: a discriminating no-retrieval baseline set (recent or precise-figure claims plus refuted variants, labels frozen first); the ablation arms listed in evaluation §5 as they are built; a per-item score for the judge so a real risk–coverage curve exists; a second labeller for the passage and extraction sets.
 
 ## Slice 10 — prompt-injection suite — todo (research §6 #8)
 
@@ -105,6 +114,7 @@ Accessibility audit (WCAG checks with real tooling), auth/ownership and rate lim
 
 ## Open decisions for Nancy
 
-1. Authorise a skeptic-arm/BM25 experiment budget on the Groq free tier (each arm costs requests; 429s are not billed but slow runs).
+1. Authorise a skeptic-arm / multi-passage experiment budget on the Groq free tier (the free tier allows about 8000 tokens/minute for this model, so a 12-claim judge run takes minutes; 429s are not billed).
+   Also: the passage fixture reads real third-party pages from the local, untracked page cache (`data/dev/url/cache/pages`); decide whether to vendor a copy (copyright) or keep the passage rows local-only (current).
 2. Whether to retire the legacy first-generation server (`web/server.py`) and `fetch_article.py` (Jina fallback).
 3. Which extra held-out articles to annotate for exhaustive-recall evaluation (needed before any recall claim).

@@ -1,8 +1,8 @@
 # FactThread — Evaluation
 
-Status as of 2026-11-19. Every number below is copied from a **saved artifact in this repository** (path given) or from a command run during this session (marked *session*). Nothing here is a new benchmark result, nothing was re-run to improve a score, and no number from `research.md` is presented as a FactThread result. Spec §10 targets (≥90% extraction recall and citation-entailment precision on a small annotated set; zero fabricated citations in acceptance fixtures) are **proposals, not achieved**.
+Status as of 2026-11-19. Every number below is copied from a **saved artifact in this repository** (path given), from a command run during this session (marked *session*), or from the evaluation harness (§3A, `data/dev/eval/<timestamp>/`, reproducible with `pipeline/eval_run.py`). Nothing here is a new benchmark result, nothing was re-run to improve a score, and no number from `research.md` is presented as a FactThread result. Spec §10 targets (≥90% extraction recall and citation-entailment precision on a small annotated set; zero fabricated citations in acceptance fixtures) are **proposals, not achieved**.
 
-**Reading guide.** *Dev* = used to find or fix defects, so scores are optimistic. *Held-out* = frozen before the run and not used for fixes. *Regression* = kept to catch backsliding; not evidence of generalisation. All sets are tiny; none has confidence intervals; every model run is a single run at temperature 0, so run-to-run variance is unmeasured.
+**Reading guide.** *Dev* = used to find or fix defects, so scores are optimistic. *Held-out* = frozen before the run and not used for fixes. *Regression* = kept to catch backsliding; not evidence of generalisation. All sets are tiny; the harness (§3A) now adds bootstrap 95% CIs and sample sizes, which show how wide the uncertainty is; every model run is a single run at temperature 0, so run-to-run variance is only glimpsed (§3A.2).
 
 ---
 
@@ -14,13 +14,16 @@ Status as of 2026-11-19. Every number below is copied from a **saved artifact in
 | Article MVP regression set | `data/dev/article_mvp_regression/` (`articles.json`, `gold_cases.json`, `frozen_checkpoints_prompt_v2.json`, `before/`, `after/`, `offline_replay/`) | 4 short articles (Chan Chan, Heatwave, Lucy, Dengue); 3 manual checkpoints each; retrieval before/after runs; saved raw model replies | Regression (used to diagnose and fix defects) |
 | Held-out generalisation set | `data/dev/article_generalization/` (`articles.json`, `frozen_checkpoints_generalization.json`, `SHA256SUMS`, `runs/prompt-v2-16384/…`) | 3 new articles (NIH PFAS release, NPR first-time buyers, NPR/AP Rubio outages); **21 checkpoints frozen before the model run** (SHA256-verified) | Held-out for prompt v2 (but see §3: the rules added afterwards were informed by its findings) |
 | Extraction toy set | `data/dev/extract/` (`gold.json`, `harbor/acme_price/payments_team/clinic_policy.txt`, `error_review.md`) | 4 short synthetic passages with human claim lists | Dev |
-| Judge sets | `data/dev/judge/eval_expected.json` (12), `eval_heldout.json` (12), `eval_final.json` (8), `revisions.json` | Synthetic/fictional evidence packets with expected `supported/refuted/insufficient_evidence`; `written_before_run: true`; `final` "not used to edit the prompt or regression labels" | Dev / held-out / final (the dev set drove prompt revisions listed in `revisions.json`) |
+| Judge sets | `data/dev/judge/eval_expected.json` (12), `eval_heldout.json` (12), `eval_final.json` (8), `revisions.json` | Synthetic/fictional evidence packets with expected `supported/refuted/insufficient_evidence`; `written_before_run: true`; `final` "not used to edit the prompt or regression labels" | **Dev** (`eval_expected`, drove prompt revisions in `revisions.json`) / **regression** (`eval_heldout`: the file itself says it was held-out once, then used to review labels, so it is no longer held-out) / **final** (`eval_final`) |
 | Search → fetch → judge cases | `data/dev/search/cases.json` (3), `data/dev/url/cases.json` (4), `cases_pages.json` (3) | Live end-to-end claims with human labels | Smoke/dev |
+| Direct-baseline smoke set | `data/dev/eval/direct_baseline_cases.json` (+ the 3 claims of `search/cases.json`) | 10 claims, labels written before any model saw them; seven are well-known or deliberately unanswerable facts | Smoke (§3A.5) |
+| Passage-selection gold | `data/dev/eval/passage_gold.json` | 27 claim/page pairs (11 claims × 14 saved real pages) with 38 labelled gold paragraphs; frozen before any ranker change; one labeller; page text read from the local, untracked page cache by `page_sha256` | Regression (§3A.4) |
+| Harness runs | `data/dev/eval/<UTC timestamp>/` | `results.json`, `records.jsonl`, `report.md`, `manifest.json` (git sha, seed, artifact sha256s) | Output |
 | Source-tier policy | `config/source_tiers.yaml` | Host → tier table used by the reliability rubric | Config |
 | First-generation human gold | `verify/human_gold.json`, `verify/error_log.md`, `verify/manual_review.md` | Original essay demo: human labels vs agent verdicts (agent stamped reprints as "supported") | Historical |
 | Unit/integration tests | `tests/` | offline, stubbed hooks; labelled fixtures | CI |
 
-Not present: FEVER/AVeriTeC subsets, any direct-LLM or single-agent-RAG baseline on the same claims, PDF/screenshot/image sets, a calibrated-confidence set, latency/cost logs for the web path.
+Not present: FEVER/AVeriTeC subsets, a direct-LLM baseline beyond the 10-claim smoke (§3A.5), PDF/screenshot/image sets, a calibrated-confidence set, latency/cost logs for the web path.
 
 ## 2. Metrics (Spec §10) — definition and whether measured
 
@@ -30,12 +33,12 @@ Not present: FEVER/AVeriTeC subsets, any direct-LLM or single-agent-RAG baseline
 | Extraction precision/recall/F1 | needs exhaustive claim gold | **No** — only checkpoint coverage; `uncovered_sentences` is a review aid, not recall |
 | Qualifier / attribution preservation | checkpoint scoring + deterministic fidelity checks | Partially (checkpoint scores; replay diagnostics) |
 | Quote validation | accepted vs rejected-by-exact-span claims | **Yes** (accept/reject counts) |
-| Verdict accuracy / macro-F1 | judge vs human label | Accuracy only, on 8–12-case sets; **macro-F1 not computed** |
+| Verdict accuracy / macro-F1 | judge vs human label | **Yes, with 95% CIs** (§3A.1), on 8–12-case sets and a pooled 32 |
 | **False-supported rate** | judge says supported when label ≠ supported | **Yes**, same sets (§3.2) |
 | Citation validity | quote found verbatim in stored page at stated offsets | **Yes** (binary pass counts); *entailment and completeness of citations are not measured* |
-| Evidence recall@k, stance accuracy | needs gold evidence | **No** |
-| Abstention risk–coverage | verdict error vs coverage at varying abstention | **No** (harness planned, PLAN slice 9) |
-| Latency p50/p95, tokens/cost per checked claim | logged per run | **Partially**: token usage exists for some runs; no web-path latency distribution |
+| Evidence recall@k | needs gold evidence | **Yes for passage selection** (27 pairs, §3A.4); stance accuracy **No** |
+| Abstention risk–coverage | verdict error vs coverage at varying abstention | **Operating points yes** (coverage, selective risk, abstention when needed / unnecessary, §3A.1); **a curve only where a per-item score exists** (3 legacy items). The verdict judge publishes no numeric confidence, so its curve is one point |
+| Latency p50/p95, tokens/cost per checked claim | logged per run | **Partially**: live runs report per-call p50/p95 and tokens (§3A.3, cost "unknown": the free tier reports none); saved web-path runs carry per-claim judge latency; no whole-pipeline (search+fetch+judge) latency distribution |
 | Calibration (Brier/ECE) | needs held-out labelled scores | **No**; numeric confidence is deliberately not shown (Spec §7) |
 
 ## 3. Honest current numbers (saved artifacts only)
@@ -74,15 +77,79 @@ The one dev miss: an explicit-refutation case (`omission_other_task`) returned `
 
 ### 3.4 Tests (*session*)
 
-`env -u FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS .venv/bin/python -m unittest discover -s tests` → **242 tests, OK** (187 at the start of this slice). New: SSRF guard and no-Jina-path checks (23), verdict rules and cards (26), chat/HTTP wiring (6). They prove wiring and rules on labelled fixtures with stubbed search/fetch/judge; they do not measure answer quality.
+`env -u FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS .venv/bin/python -m unittest discover -s tests` → **302 tests, OK** (also clean with `-W error::ResourceWarning`; 187 before the first vertical slice, 242 after it). Added since: eval metrics (16), eval harness and live-mode guards (21), passage candidates / BM25 / RRF / passage harness (23); earlier: SSRF guard and no-Jina-path checks (23), verdict rules and cards (26), chat/HTTP wiring (6). They prove wiring and rules on labelled fixtures with stubbed search/fetch/judge; they do not measure answer quality.
 
 UI check (*session*, headless Chrome against the real server code with stubbed search/fetch/judge on a separate box, not the user's Mac): claim → six-question card rendered; URL → candidate list → check → cards; history persisted across reload; history search; dark mode; narrow viewport; all through `textContent`. Screenshots were not committed.
+
+## 3A. Evaluation harness results (saved artifacts + one live session)
+
+Command: `.venv/bin/python pipeline/eval_run.py` (offline, no model/search/network, deterministic for fixed artifacts and seed; code path asserted offline by tests). Results: `data/dev/eval/20261119T191536Z/` (offline, git `7bed61c`, clean tree) and `data/dev/eval/20261119T190837Z/` (same offline rows **plus** the live runs below; its manifest says dirty because it ran while this slice's files were uncommitted). Metric definitions: `pipeline/eval_metrics.py` docstring. CIs are 2000-resample percentile bootstraps over items, seed 20261119; for rates a Wilson interval is also given because the bootstrap interval of 0/n collapses to a point. **N < 10 intervals are not meaningful; N < 30 are smoke-level.** `era` is read from the provider recorded in each artifact; OpenRouter-era rows are never pooled with Groq-era rows.
+
+### 3A.1 Verdicts (saved outputs; accuracy, macro-F1 [95% CI]; false-supported k/n with Wilson 95%)
+
+| Set (role) | System · era | N | Accuracy | Macro-F1 | False-supported | Coverage / selective risk |
+|---|---|---|---|---|---|---|
+| judge packets, all three sets pooled | LLM judge · **openrouter** | 32 | 0.94 [0.84, 1.00] | 0.95 [0.86, 1.00] | **0/26** (0.00–0.13) | 0.56 [0.41, 0.72] / 0.06 [0.00, 0.19] |
+| same | fixed rules · no-model | 32 | 0.69 [0.50, 0.84] | 0.65 [0.45, 0.81] | **4/26** (0.06–0.34) | 0.44 [0.28, 0.59] / 0.29 [0.07, 0.55] |
+| dev / regression / final separately | LLM judge · openrouter | 12 / 12 / 8 | 0.92 / 0.92 / 1.00 | 0.92 / 0.94 / 1.00 | 0/9, 0/11, 0/6 | — |
+| web: search + url cases (saved Groq run) | pipeline judge · **groq** | 10 | 0.90 [0.70, 1.00] | 0.89 [0.56, 1.00] | 0/6 (0.00–0.39) | 0.80 [0.50, 1.00] / 0.12 [0.00, 0.38] |
+| essay demo vs human gold (historical, 3 of 12 gold claims reached) | qwen2.5:3b first-gen · local | 3 | 0.67 | — | 1/2 | highest-confidence verdict wrong |
+
+* **Abstention use** (pooled): when the gold label is `insufficient_evidence` the LLM judge abstains 13/14 of the time and wrongly abstains on 1/18 decisive items; fixed rules abstain 12/14 and wrongly abstain 6/18. The one real error pattern of the LLM judge is *conservative* (an explicit refutation downgraded to `insufficient_evidence`), the fixed rules' is *aggressive* (2 false-supported on the dev set).
+* **Citations**: saved audit passed for every decisive verdict (18/18 packets, 8/8 web). For the web runs an independent verbatim recheck against the cached page text also passes 8/8. The synthetic packets have no separate quote to recheck (the evidence *is* the body), so that column is 0/0 there. Verbatim ≠ entailment.
+* **Risk–coverage**: no curve exists for the judge (no per-item score). The only scored items are the 3 legacy ones: the model's most confident verdict (0.95, "supported") was the documented anecdote error. N=3, illustrative only.
+* The dev set shows a *second saved LLM run* of the same cases (`last_verdict_compare.json`) identical in score (11/12 each).
+
+### 3A.2 Same score, different errors (live Groq re-run vs saved OpenRouter-era run)
+
+Live (Groq free tier, **current** judge prompt, `eval_heldout` = now a regression set, N=12): accuracy **0.92 [0.75, 1.00]**, macro-F1 0.94 [0.73, 1.00], false-supported **0/11**, citations audit 5/5. The saved OpenRouter-era run of the same file also scored 11/12, **but the failing case differs**: saved = `held_authors_missing` (expected `insufficient_evidence`, got `refuted`), live = `held_other_task` (expected `refuted`, got `insufficient_evidence`). So equal accuracy hides different errors; neither run can be called "the" number. Two-run disagreement on 1–2 of 12 cases is the best available hint of run/provider variance and it is already as large as any difference the other tables could resolve.
+
+### 3A.3 Live cost and latency (free tier; cost reported "unknown" by the provider, not estimated)
+
+| Run | N | Latency p50 / p95 per call | Mean tokens per call (prompt+completion) |
+|---|---|---|---|
+| judge, `eval_heldout` (Groq) | 12 | 2.03 s / 2.45 s | 2307 (19 631 prompt + 8 056 completion in total) |
+| direct baseline (Groq, no retrieval) | 10 | 0.72 s / 1.11 s | 473 |
+
+Latency excludes the 15 s pacing between calls (Groq's free tier allows about 8000 tokens/minute for this model; a 429 on the first attempt confirmed it, so live mode paces and backs off). Wall-clock for the 22 calls was several minutes.
+
+### 3A.4 Extraction (human-scored checkpoints; N and CI are over checkpoints; no exhaustive claim gold exists so **no extraction precision/recall/F1** is claimed)
+
+| Set (role) | N | Strict recall (faithful) | Lenient recall (faithful + partial) | Quote validity |
+|---|---|---|---|---|
+| regression, prompt v2 | 7 | 0.43 [0.14, 0.86] | 0.71 [0.29, 1.00] | 65/66 |
+| held-out, prompt v2 | 21 | 0.67 [0.48, 0.86] | 1.00 (Wilson 0.85–1.00; 0 missing) | 95/101 |
+| held-out, deterministic rules replayed on the same saved outputs (**replay, not a new model result**) | 21 | 0.76 [0.57, 0.95] | 1.00 | 95/101 |
+| Chan Chan 29-claim baseline, claim-level human review (one reviewer) | 29 | fidelity precision, strict (no issue) **0.59 [0.41, 0.76]**; lenient (no attribution/relationship/qualifier fault) 0.62 [0.45, 0.79] | — | — |
+
+### 3A.5 Direct-LLM baseline (claim → judge, no retrieval; live, Groq)
+
+10/10 correct (accuracy 1.00; 0/6 false-supported; N=10, interval not meaningful). **This set is too easy to be informative**: seven claims are textbook facts or deliberately unanswerable, so a no-retrieval model gets them all right; the three shared with the saved retrieval pipeline (`search_cern`, `search_rfc`, `search_example`) are also all correct for both. It demonstrates that the baseline mode works and costs ~470 tokens/claim; it does **not** show whether retrieval helps. A discriminating baseline needs recent or precise-figure claims with refuted variants (PLAN slice 9b).
+
+### 3A.6 Passage selection (Slice 4 measurement; N=27 claim/page pairs, 11 claims, 14 real saved pages, one labeller)
+
+Hit = returned span overlaps a gold paragraph by ≥50% of the shorter span. `shipped hit@1` also requires the method's gate. Mean difference vs the shipped selector with paired bootstrap 95% CI.
+
+| Method | answered | shipped hit@1 | recall@1 | recall@3 | recall@5 | MRR | Δ recall@3 vs shipped | Δ MRR vs shipped |
+|---|---|---|---|---|---|---|---|---|
+| shipped selector (anchor-gated, 1 passage) | 23/27 | 19/27 = 0.70 | 0.70 | 0.70 | 0.70 | 0.70 | — | — |
+| legacy scorer on whole-paragraph units | 22/27 | 0.67 | 0.67 | 0.78 | 0.78 | 0.72 | +0.07 [−0.07, 0.22] | +0.01 [−0.09, 0.10] |
+| BM25 (stdlib) alone | 25/27 | 0.56 | 0.59 | 0.96 | 0.96 | 0.76 | +0.26 [0.11, 0.44] | +0.06 [−0.07, 0.20] |
+| **RRF (BM25 ⊕ legacy)** | 26/27 | 0.70 | 0.70 | **0.96** | **0.96** | **0.83** | **+0.26 [0.11, 0.44]** | **+0.13 [0.02, 0.24]** |
+| candidate: shipped selector, RRF only as fallback when it finds nothing | 26/27 | 20/27 = 0.74 | 0.74 | 0.74 | 0.74 | 0.74 | +0.04 [0.00, 0.11] | +0.04 [0.00, 0.11] |
+
+**Reading and decision.** Fusion ranks the right paragraph in the top 3 for 26/27 pairs versus 19/27 for the shipped selector (recall@3 +0.26, CI excludes 0), and improves MRR (+0.13). It does **not** improve the top-1 passage (19/27 hits either way, Δ 0.00 [−0.11, 0.11]). The pipeline sends exactly **one passage per page** to the judge, so the measured ranking gain cannot reach the verdict today; the fallback variant adds one hit in 27 (+0.04, interval touching 0) while sending 2 non-hit passages to the judge (extra model calls). I therefore **did not change the shipped selector and did not bump `PIPELINE_VERSION`** (nothing in the pipeline's behaviour changed). `pipeline/passages.py` (full-paragraph candidates, stdlib BM25, RRF, gate) is kept, tested and measured, and is the basis for a follow-up that sends the top 2–3 passages per page (PLAN slice 4b), whose benefit must then be measured with the live judge. Caveats: N=27 from 11 claims; one labeller who used keyword search to find paragraphs (may favour lexical rankers); gold may be incomplete (an unlabelled relevant paragraph counts as a miss); two designs (replace top-1, fallback) were tried, the second after seeing the first; the claims come from a regression set used to diagnose earlier retrieval defects; the pages live in an untracked local cache, so the passage rows exist only where that cache does (cases with a missing or changed page are skipped and listed).
 
 ## 4. How to run
 
 ```bash
 # Unit/integration (offline, no keys, ~10 s)
 env -u FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS .venv/bin/python -m unittest discover -s tests
+
+# Evaluation harness: scores SAVED outputs, no model/search/network; writes data/dev/eval/<UTC timestamp>/
+.venv/bin/python pipeline/eval_run.py
+# LIVE (explicit flags; Groq free tier only, paced, backs off on 429; --direct-baseline is capped at 10 claims)
+FACTTHREAD_OPENROUTER_FALLBACK=false FACTTHREAD_ALLOW_PAID=false .venv/bin/python pipeline/eval_run.py --live-judge heldout --live-limit 12 --direct-baseline
 
 # Offline replays on saved model outputs (no model/search calls)
 .venv/bin/python data/dev/article_mvp_regression/offline_replay/replay.py --help
@@ -101,8 +168,8 @@ Before any new online run: freeze the checkpoints/labels first, record prompt sh
 
 Same model and budget for every arm (Spec §10); report macro-F1, false-supported rate, abstention risk–coverage, latency p50/p95, tokens per checked claim, bootstrap CIs:
 
-1. direct LLM (no retrieval) → single-agent RAG (current pipeline) → + skeptic arm → + provenance dedup → + citation audit L2 → + bounded iterative retrieval;
-2. passage selection: current scorer vs BM25 ⊕ current (RRF) on the frozen passage set (the BBC navigation-chrome and Reuters-401 failures are the first fixtures);
+1. direct LLM (no retrieval) → single-agent RAG (current pipeline) → + skeptic arm → + provenance dedup → + citation audit L2 → + bounded iterative retrieval. *Status: the direct-LLM arm exists as a 10-claim smoke (§3A.5, too easy); the later arms do not exist yet;*
+2. passage selection: current scorer vs BM25 ⊕ current (RRF) on a frozen passage set. *Status: done on 27 pairs (§3A.6); the ranking gain is real but not usable until more than one passage per page reaches the judge. The BBC navigation-chrome and Reuters-401 pages are not in the saved cache and remain unmeasured;*
 3. long-document: full-context vs chunked extraction with overlap, on a frozen set with exhaustive claim annotation (needed for real P/R/F1);
 4. extraction coverage auditor on/off;
 5. FEVER / AVeriTeC subsets under their licences, with time cut-offs recorded to avoid leakage and gold-evidence vs live-web runs kept separate;

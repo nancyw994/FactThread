@@ -40,12 +40,21 @@ env -u FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS .venv/bin/python -m unittest dis
 
 All tests are offline: search, page fetch and the model are replaced by clearly labelled fixtures, so a pass means the wiring and rules work — not that live answers are accurate. See `docs/evaluation.md` for what has actually been measured.
 
+## Evaluation
+
+```bash
+.venv/bin/python pipeline/eval_run.py      # offline: scores saved outputs, writes data/dev/eval/<UTC timestamp>/
+```
+
+The harness reports macro-F1, false-supported rate, abstention/coverage, citation validity, extraction checkpoint recall and passage-selection recall with bootstrap 95% confidence intervals and sample sizes, each row labelled with the provider that produced the saved output. Live flags (`--live-judge`, `--direct-baseline`) are opt-in, free-tier Groq only. Read `docs/evaluation.md` §3A before quoting any number: every set is tiny.
+
 ## What is where
 
 ```text
 web/        check_server.py (HTTP + job registry), articles.py (article mode), chat.html, check.html, article.html
 pipeline/   safe_fetch.py (SSRF guard), article_text.py, extract_claims.py, search_evidence.py,
-            acquire_url.py, acquire_evidence.py, judge_evidence.py, verdicts.py, claim_card.py
+            acquire_url.py, acquire_evidence.py, judge_evidence.py, verdicts.py, claim_card.py,
+            passages.py (BM25/RRF candidates, evaluated not wired), eval_run.py / eval_metrics.py / eval_loaders.py (harness)
 config/     prompts, schemas (claim_card.v1.json, contracts.v1.json), source_tiers.yaml
 data/dev/   frozen baselines, regression and held-out sets, fixtures (never rewritten by the app)
 data/web/   saved jobs and articles from the local server (gitignored)
