@@ -34,6 +34,7 @@ cited page has high authority and the citation audit passed; otherwise medium.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -56,25 +57,35 @@ _REASON_ZH = {
     "citation_audit_failed": "引用校验未通过，模型结论未发布。",
 }
 
-_policy: Any = False  # False = not loaded yet, None = unavailable
+_TIERS_PATH = Path(__file__).resolve().parents[1] / "config" / "source_tiers.yaml"
+_tiers: Any = False  # False = not loaded yet, None = unavailable
+
+
+def _load_tiers() -> dict[int, dict[str, Any]] | None:
+    """Read config/source_tiers.yaml directly (source_verification needs bs4, which is optional)."""
+    global _tiers
+    if _tiers is False:
+        try:
+            import yaml
+
+            raw = yaml.safe_load(_TIERS_PATH.read_text(encoding="utf-8")) or {}
+            _tiers = {int(key): value for key, value in (raw.get("tiers") or {}).items()}
+        except Exception:  # noqa: BLE001 - optional config; authority falls back to "unknown"
+            _tiers = None
+    return _tiers
 
 
 def _tier(url: str) -> tuple[int | None, str | None]:
-    global _policy
-    if _policy is False:
-        try:
-            from source_verification import SourcePolicy
-
-            _policy = SourcePolicy()
-        except Exception:  # noqa: BLE001 - optional dependency (yaml/tldextract/requests)
-            _policy = None
-    if _policy is None:
+    tiers = _load_tiers()
+    if not tiers:
         return None, None
-    try:
-        tier, _can_support, name = _policy.classify(url)
-    except Exception:  # noqa: BLE001
-        return None, None
-    return tier, name
+    host = (urlsplit(url or "").hostname or "").lower().removeprefix("www.")
+    for tier, definition in sorted(tiers.items()):
+        for pattern in (definition.get("match") or {}).get("hosts") or []:
+            pattern = str(pattern).lower()
+            if (pattern.startswith(".") and host.endswith(pattern)) or host == pattern or host.endswith("." + pattern):
+                return tier, str(definition.get("name") or "unknown")
+    return 5, str((tiers.get(5) or {}).get("name") or "other")
 
 
 def _authority(role: str, url: str) -> tuple[str, str]:

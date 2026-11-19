@@ -225,6 +225,21 @@ class CardTests(unittest.TestCase):
         self.assertIn("source", {item["kind"] for item in card["q5_uncertain"]})
         self.assertValid(card)
 
+    def test_tier_table_is_read_without_the_optional_bs4_dependency(self) -> None:
+        self.assertEqual(claim_card._tier("https://www.nih.gov/news")[0], 1)
+        self.assertEqual(claim_card._tier("https://random-blog.example/x")[0], 5)
+        official = "https://www.nih.gov/news/release"
+        rec = record(
+            fetches=[{"url": official, "final_url": official, "fetch_status": "ok"}],
+            sources=[{"source_id": "src_1", "url": official}],
+            passages=[{"source_id": "src_1", "url": official, "quote": QUOTE}],
+            evidence_refs=[{"source_id": "src_1", "url": official, "quote": QUOTE}],
+            named_sources=[],
+        )
+        card = self.card(rec)
+        self.assertEqual(card["q3_reliability"]["per_source"][0]["authority"], "high")
+        self.assertEqual(card["q3_reliability"]["level"], "high")
+
     def test_unrecognised_external_page_does_not_get_credit_it_has_not_earned(self) -> None:
         url = "https://blog.example.net/post"
         rec = record(
