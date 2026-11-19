@@ -1,0 +1,50 @@
+{
+  "written_before_run": true,
+  "written_at": "2026-11-19",
+  "role": "smoke",
+  "note": "Tiny labelled smoke set for the direct-LLM (no retrieval) baseline. Labels and bases were written before any model saw these claims. Seven claims are listed here; the three claims in data/dev/search/cases.json are added by the harness, for 10 in total. This set measures nothing beyond a smoke check: N is far too small for any accuracy claim.",
+  "cases": [
+    {
+      "id": "direct_python_list_sort",
+      "claim": "In Python, the list method list.sort() sorts the list in place and returns None.",
+      "human_label": "supported",
+      "human_basis": "Python documentation: list.sort() modifies the list in place and returns None."
+    },
+    {
+      "id": "direct_python_sorted",
+      "claim": "In Python, the built-in function sorted() sorts its argument in place and returns None.",
+      "human_label": "refuted",
+      "human_basis": "sorted() returns a new sorted list and leaves its argument unchanged."
+    },
+    {
+      "id": "direct_http_404",
+      "claim": "The HTTP status code 404 means that the requested resource was not found.",
+      "human_label": "supported",
+      "human_basis": "RFC 9110 defines 404 Not Found."
+    },
+    {
+      "id": "direct_http_500",
+      "claim": "The HTTP status code 404 means that the server encountered an unexpected internal error.",
+      "human_label": "refuted",
+      "human_basis": "That is the meaning of 500 Internal Server Error; 404 is Not Found."
+    },
+    {
+      "id": "direct_private_lunches",
+      "claim": "The staff cafeteria at CERN served exactly 412 lunches on 14 March 2019.",
+      "human_label": "insufficient_evidence",
+      "human_basis": "A specific operational figure with no public source known to the author; a no-retrieval system cannot check it."
+    },
+    {
+      "id": "direct_fictional_report",
+      "claim": "Harbor Lab posted its Harbor-Math report on March 4, 2025.",
+      "human_label": "insufficient_evidence",
+      "human_basis": "Harbor Lab is a fictional organisation used in this repository's test fixtures; nothing public can confirm or refute the date."
+    },
+    {
+      "id": "direct_local_meeting",
+      "claim": "The Brookside neighborhood association voted 7 to 2 last Thursday to approve the new parking rules.",
+      "human_label": "insufficient_evidence",
+      "human_basis": "A local event with no named public source; cannot be checked from general knowledge."
+    }
+  ]
+}
