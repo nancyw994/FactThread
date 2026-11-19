@@ -1,0 +1,542 @@
+{
+ "schema": "factthread.passage_gold/1",
+ "written_before_ranker_change": true,
+ "written_at": "2026-11-19",
+ "labelled_by": "executor agent (engineer) reading the saved page text; not a domain expert, single labeller, no second pass",
+ "definition": "gold = paragraph(s) of the saved page that state the claim's fact or a conflicting value for it, i.e. what a judge should be shown. A hit needs the returned span to overlap a gold span (see eval_run.passage overlap rule).",
+ "claims": "11 of the 12 human-selected checkpoints in data/dev/article_mvp_regression/gold_cases.json (a regression set that was used to diagnose retrieval defects, so this is not an independent held-out set). chan_chan_c3 is omitted: no saved page states its fact.",
+ "pages": "Page text lives in the local page cache data/dev/url/cache/pages (untracked, not redistributed); each case pins page_sha256 and the harness skips a case whose page is absent or changed.",
+ "limitations": [
+  "N is small (27 claim/page pairs from 11 claims and 14 pages)",
+  "one labeller; labels were found with the help of keyword search, which may favour lexical rankers",
+  "paragraph split follows acquire_url._paragraphs when labelling; spans are stored as offsets+quote so later splitter changes do not move the gold",
+  "gold may be incomplete: a retrieved paragraph that also bears on the claim but is not labelled counts as a miss"
+ ],
+ "cases": [
+  {
+   "id": "lucy_c1@science_nasa_gov_missions_lucy",
+   "claim_id": "lucy_c1",
+   "claim": "Lucy passed about 650 miles from Donaldjohanson on April 20, 2025.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c1",
+   "page_url": "https://science.nasa.gov/missions/lucy/nasas-lucy-reveals-wobbling-peanut-shaped-asteroid/",
+   "page_sha256": "2cf73dc716483a6115929f6dc3029306c81f9e0c7185131e93aa0a167eecced7",
+   "page_chars": 16178,
+   "gold": [
+    {
+     "start": 6911,
+     "end": 7410,
+     "quote": "Zooming through the main asteroid belt toward one of the Jupiter Trojan asteroid groups, the Lucy spacecraft collected the first close-up images and other data at Donaldjohanson on April 20, 2025, as it passed 650 miles away from the asteroid. The data revealed that, instead of spinning simply around one axis like most other asteroids and planets, Donaldjohanson has a more complicated two-axis rotation. Scientists also saw Donaldjohanson’s peanut shape and the craters and ridges on its surface.",
+     "label_anchor": "it passed 650 miles away"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c1@nasaspacenews_com",
+   "claim_id": "lucy_c1",
+   "claim": "Lucy passed about 650 miles from Donaldjohanson on April 20, 2025.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c1",
+   "page_url": "https://nasaspacenews.com/2026/06/lucy-uncovers-ancient-water/",
+   "page_sha256": "b3907965ec47b9f5315eef976709572d6b3a96d4c7801429db7b4434762afa35",
+   "page_chars": 9593,
+   "gold": [
+    {
+     "start": 3643,
+     "end": 3873,
+     "quote": "ADVERTISEMENT\n Lucy’s L’LORRI instrument captured detailed imagery of the wobbling, bilobate rock from a distance of only 650 miles. These measurements confirm the object completes a complex, end-over-end rotation every 10.5 days.",
+     "label_anchor": "from a distance of only 650 miles"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c1@earthsky_org",
+   "claim_id": "lucy_c1",
+   "claim": "Lucy passed about 650 miles from Donaldjohanson on April 20, 2025.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c1",
+   "page_url": "https://earthsky.org/space/asteroid-wobbles-in-space-donaldjohanson-lucy/",
+   "page_sha256": "34fcf6c894c453455ccb81bb0a5db4bd5a18be9d2c46747fd1c55450be800d8e",
+   "page_chars": 8730,
+   "gold": [
+    {
+     "start": 1242,
+     "end": 1603,
+     "quote": "This is asteroid Donaldjohanson , as seen by NASA’s Lucy spacecraft during a flyby on April 20, 2025. Its apparent rotation here is due to the spacecraft’s motion as it flew by Donaldjohanson at a distance of 1,000 to 660 miles (1,600 to 1,060 km). But Lucy did find that this little asteroid wobbles in space. Image via NASA / Goddard/ SwRI/ Johns Hopkins APL.",
+     "label_anchor": "at a distance of 1,000 to 660 miles"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c2@science_nasa_gov_missions_lucy",
+   "claim_id": "lucy_c2",
+   "claim": "Donaldjohanson rotates end-over-end once every 10.5 Earth days and wobbles around its long axis every 26.5 days.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c2",
+   "page_url": "https://science.nasa.gov/missions/lucy/nasas-lucy-reveals-wobbling-peanut-shaped-asteroid/",
+   "page_sha256": "2cf73dc716483a6115929f6dc3029306c81f9e0c7185131e93aa0a167eecced7",
+   "page_chars": 16178,
+   "gold": [
+    {
+     "start": 8838,
+     "end": 9297,
+     "quote": "With Earth-based telescopes, observers saw fluctuations in the light Donaldjohanson reflects, regular patterns of peaks and valleys, typical of an elongated object rotating once every 10.5 Earth days. But Lucy’s data revealed another pattern: Donaldjohanson appears to be rotating like a wobbly top. Paper authors reported that the asteroid rotates end-over-end once every 10.5 Earth days, and wobbles back and forth around its long axis once every 26.5 days.",
+     "label_anchor": "wobbles back and forth around its long axis once every 26.5 days"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c2@phys_org",
+   "claim_id": "lucy_c2",
+   "claim": "Donaldjohanson rotates end-over-end once every 10.5 Earth days and wobbles around its long axis every 26.5 days.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c2",
+   "page_url": "https://phys.org/news/2026-06-asteroid-donaldjohanson-rotates-lucy-flyby.html",
+   "page_sha256": "4e4683470ff282df8c14abe9dd9cd38e9820bb531be4790bcb16a89815199a16",
+   "page_chars": 11202,
+   "gold": [
+    {
+     "start": 1518,
+     "end": 1904,
+     "quote": "Southwest Research Institute (SwRI) scientists studying the inner main-belt asteroid Donaldjohanson have found that its rotation wobbles. Rather than rolling through space in a steady pattern, Donaldjohanson turns on two axes, rotating end over end once every 10.5 Earth days while wobbling around its horizontal axis every 26.5 days. The findings are published in the journal Science .",
+     "label_anchor": "rotating end over end once every 10.5 Earth days while wobbling"
+    },
+    {
+     "start": 8211,
+     "end": 8624,
+     "quote": "Asteroid Donaldjohanson exhibits complex rotation, tumbling end over end every 10.5 days with an additional wobble every 26.5 days. Lucy flyby data show a small (~0.8 km), bilobed “peanut-shaped” body containing iron-rich clay minerals indicative of past liquid water. The composition and structure are consistent with origin as a fragment of a larger carbon- and water-rich parent asteroid disrupted ~155 Ma ago.",
+     "label_anchor": "tumbling end over end every 10.5 days with an additional wobble every 26.5 days"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c2@earthsky_org",
+   "claim_id": "lucy_c2",
+   "claim": "Donaldjohanson rotates end-over-end once every 10.5 Earth days and wobbles around its long axis every 26.5 days.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c2",
+   "page_url": "https://earthsky.org/space/asteroid-wobbles-in-space-donaldjohanson-lucy/",
+   "page_sha256": "34fcf6c894c453455ccb81bb0a5db4bd5a18be9d2c46747fd1c55450be800d8e",
+   "page_chars": 8730,
+   "gold": [
+    {
+     "start": 2418,
+     "end": 2643,
+     "quote": "Researchers with the Southwest Research Institute (SwRI) said on June 18, 2026, that the asteroid wobbles during its rotation. It rotates end-over-end every 10.5 Earth days, and wobbles on its horizontal axis every 26.5 days.",
+     "label_anchor": "It rotates end-over-end every 10.5 Earth days, and wobbles on its horizontal axis"
+    },
+    {
+     "start": 3414,
+     "end": 3608,
+     "quote": "Donaldjohanson does not spin steadily. Lucy observations show the 0.8-kilometer asteroid turns end over end every 10.5 days and wobbles around its horizontal axis every 26.5 days. doi.org/hb77fc",
+     "label_anchor": "turns end over end every 10.5 days and wobbles around its horizontal axis every 26.5 days"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c2@wikipedia_org_wiki_52246",
+   "claim_id": "lucy_c2",
+   "claim": "Donaldjohanson rotates end-over-end once every 10.5 Earth days and wobbles around its long axis every 26.5 days.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c2",
+   "page_url": "https://en.wikipedia.org/wiki/52246_Donaldjohanson",
+   "page_sha256": "bb8be581c89c980cf110d111d3908316a829a92d739aa28b2ef66d1001e4ee35",
+   "page_chars": 64845,
+   "gold": [
+    {
+     "start": 9462,
+     "end": 10151,
+     "quote": "Instead of rotating around a single axis , Donaldjohanson wobbles chaotically. It slowly rotates end-over-end once every 253 hours (10.5 days) , and wobbles back and forth around its long axis once every 637 hours (26.5 days) . The slow, tumbling rotation is believed to have been caused by the YORP effect , which is a gradual torque exerted by sunlight. Donaldjohanson is a member of the Erigone family , a collisional family of asteroids with physical and orbital properties similar to 163 Erigone . Donaldjohanson and the Erigone family are believed to have formed within the last 270 million years, in the aftermath of a catastrophic collision between two once-larger asteroids. [ 2 ]",
+     "label_anchor": "slowly rotates end-over-end once every 253 hours (10.5 days)"
+    },
+    {
+     "start": 22115,
+     "end": 22994,
+     "quote": "Donaldjohanson exhibits a very slow, tumbling rotation, known as non-principal axis rotation. [ 8 ] Instead of rotating about a fixed axis , it wobbles chaotically without ever exactly repeating its orientation. [ 6 ] The asteroid wobbles around its long axis with a roll precession period of 637.0 hours (26.54 days) [ 8 ] and wobbles around its angular momentum vector with a yaw precession period of 180.7 hours (7.53 days) . [ 6 ] The asteroid's short axis is not aligned with the angular momentum vector and can stray as far as 40° away from it. [ 6 ] These two precession periods make Donaldjohanson rotate end-over-end with a primary period of 252.6   ±   0.4 hours (10.525   ±   0.017 days) . [ b ] Observations by the Lucy spacecraft indicate that Donaldjohanson also displays a secondary rotation period of 455.2   ±   0.9 hours (18.967   ±   0.038 days) . [ 2 ] [ 40 ]",
+     "label_anchor": "roll precession period of 637.0 hours (26.54 days)"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c2@svs_gsfc_nasa_gov",
+   "claim_id": "lucy_c2",
+   "claim": "Donaldjohanson rotates end-over-end once every 10.5 Earth days and wobbles around its long axis every 26.5 days.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c2",
+   "page_url": "https://svs.gsfc.nasa.gov/5628",
+   "page_sha256": "b2347f71b8866013eb617d73cd813a90a6d3add76ee76c56d985068517df65fe",
+   "page_chars": 7613,
+   "gold": [
+    {
+     "start": 1066,
+     "end": 1372,
+     "quote": "One of the more unusual aspects of Donaldjohanson is its rotation. Instead of spinning around a single axis, it is in a tumbling, non-principal axis rotation. It completes one rotation roughly every 10.5 days while rotating around another axis approximately every 26.4 days, creating a slow, uneven wobble.",
+     "label_anchor": "rotating around another axis approximately every 26.4 days"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c3@science_nasa_gov_missions_lucy",
+   "claim_id": "lucy_c3",
+   "claim": "Iron-rich clays on Donaldjohanson indicate that liquid water was present briefly in the distant past.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c3",
+   "page_url": "https://science.nasa.gov/missions/lucy/nasas-lucy-reveals-wobbling-peanut-shaped-asteroid/",
+   "page_sha256": "2cf73dc716483a6115929f6dc3029306c81f9e0c7185131e93aa0a167eecced7",
+   "page_chars": 16178,
+   "gold": [
+    {
+     "start": 11327,
+     "end": 11696,
+     "quote": "As it passed by Donaldjohanson at 30,000 mph, Lucy recorded the signatures of iron-rich clay minerals on the surface. These clays must have formed in the distant past with the help of liquid water. However, the exposure must have been brief, Lucy scientists concluded, because iron in clays tends to be replaced with other elements, such as magnesium, as water lingers.",
+     "label_anchor": "recorded the signatures of iron-rich clay minerals"
+    },
+    {
+     "start": 12783,
+     "end": 13178,
+     "quote": "During its April 20, 2025, encounter with the main-belt asteroid Donaldjohanson, NASA’s Lucy spacecraft discovered evidence for iron-rich clays on the surface using its infrared spectrometer. These clays, which are similar to those found in carbon-rich meteorites such as QUE 97990, indicate that water was briefly present in the asteroid during the distant past. NASA/Goddard/SwRI/Dan Gallagher",
+     "label_anchor": "indicate that water was briefly present"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c3@phys_org",
+   "claim_id": "lucy_c3",
+   "claim": "Iron-rich clays on Donaldjohanson indicate that liquid water was present briefly in the distant past.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c3",
+   "page_url": "https://phys.org/news/2026-06-asteroid-donaldjohanson-rotates-lucy-flyby.html",
+   "page_sha256": "4e4683470ff282df8c14abe9dd9cd38e9820bb531be4790bcb16a89815199a16",
+   "page_chars": 11202,
+   "gold": [
+    {
+     "start": 2410,
+     "end": 2752,
+     "quote": "The spacecraft also detected iron-rich clay minerals , formed long ago from the presence of liquid water. These findings indicate that the asteroid likely formed from fragments of a larger, carbon- and water-rich asteroid that broke apart 155 million years ago after a collision in the main asteroid belt, the region between Mars and Jupiter.",
+     "label_anchor": "also detected iron-rich clay minerals , formed long ago from the presence of liquid water"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c3@earthsky_org",
+   "claim_id": "lucy_c3",
+   "claim": "Iron-rich clays on Donaldjohanson indicate that liquid water was present briefly in the distant past.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c3",
+   "page_url": "https://earthsky.org/space/asteroid-wobbles-in-space-donaldjohanson-lucy/",
+   "page_sha256": "34fcf6c894c453455ccb81bb0a5db4bd5a18be9d2c46747fd1c55450be800d8e",
+   "page_chars": 8730,
+   "gold": [
+    {
+     "start": 4597,
+     "end": 4882,
+     "quote": "In addition, Lucy discovered clay minerals on Donaldjohanson. Clay minerals require liquid water to form. So scientists say that the asteroid likely formed from the fragments of a larger asteroid that broke apart about 155 million years ago. That asteroid was rich in water and carbon.",
+     "label_anchor": "Lucy discovered clay minerals on Donaldjohanson. Clay minerals require liquid water to form"
+    }
+   ]
+  },
+  {
+   "id": "lucy_c3@nasaspacenews_com",
+   "claim_id": "lucy_c3",
+   "claim": "Iron-rich clays on Donaldjohanson indicate that liquid water was present briefly in the distant past.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#lucy_c3",
+   "page_url": "https://nasaspacenews.com/2026/06/lucy-uncovers-ancient-water/",
+   "page_sha256": "b3907965ec47b9f5315eef976709572d6b3a96d4c7801429db7b4434762afa35",
+   "page_chars": 9593,
+   "gold": [
+    {
+     "start": 3106,
+     "end": 3408,
+     "quote": "NASA’s Lucy Uncovers Ancient Water Clues by identifying iron-rich clays on asteroid Donaldjohanson during an April 2025 flyby. These specific minerals confirm liquid water briefly existed on the object’s parent body, revealing a complex evolutionary history for this primitive inner main belt fragment.",
+     "label_anchor": "These specific minerals confirm liquid water briefly existed"
+    },
+    {
+     "start": 3411,
+     "end": 3640,
+     "quote": "Iron-rich clay minerals typically form when liquid water interacts with rocks over short durations. This finding helps researchers map the chemical diversity and origins of various asteroid families within the early solar system.",
+     "label_anchor": "Iron-rich clay minerals typically form when liquid water interacts"
+    },
+    {
+     "start": 2502,
+     "end": 2729,
+     "quote": "Infrared spectrometer data detected iron-rich clays, suggesting water was present on the original parent body. This brief moisture exposure contrasts sharply with the magnesium-rich minerals found on older asteroids like Bennu.",
+     "label_anchor": "Infrared spectrometer data detected iron-rich clays"
+    }
+   ]
+  },
+  {
+   "id": "heatwave_c1@psl_noaa_gov_news",
+   "claim_id": "heatwave_c1",
+   "claim": "The researchers’ CS-LIM used 64 years of real-world sea-surface temperature and height data.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#heatwave_c1",
+   "page_url": "https://psl.noaa.gov/news/2026/nepmarineheatwaves.html",
+   "page_sha256": "e5db86cb9fcfebd01d9bda55663e8e1d79e50ae5bc201a5276f7cad4475d89a7",
+   "page_chars": 13578,
+   "gold": [
+    {
+     "start": 3885,
+     "end": 4963,
+     "quote": "The historical record itself has provided relatively few marine heatwaves. To discover how marine heatwaves\n behave in\n different seasons, the team needed more marine heatwaves to study. The authors turned to an emulator based\n on a Cyclostationary\n Linear Inverse Model (CS-LIM) to generate hypothetical marine heatwaves.\n A CS-LIM is a data-driven model that uses real-world observations to simulate global conditions over\n different time periods. In this case, the researchers’ CS-LIM used 64 years of real-world sea surface\n temperature and height data.\n Using their specific CS-LIM, the researchers generated thousands of “synthetic” marine heatwaves, creating a\n large sample by which they could better analyze how marine heatwaves starting in one season evolve\n differently than those starting in another, and what potentially influenced them.\n The CS-LIM generated simulations spanning the Pacific Ocean so that researchers could analyze ENSO while\n also looking\n at the Northeast Pacific local patterns that would indicate the presence of processes such as reemergence.",
+     "label_anchor": "used 64 years of real-world sea surface"
+    }
+   ]
+  },
+  {
+   "id": "heatwave_c1@s43247_026_03442",
+   "claim_id": "heatwave_c1",
+   "claim": "The researchers’ CS-LIM used 64 years of real-world sea-surface temperature and height data.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#heatwave_c1",
+   "page_url": "https://www.nature.com/articles/s43247-026-03442-x?error=cookies_not_supported&code=fa35583b-4b07-4ce2-9741-cb0df4870520",
+   "page_sha256": "410bd011a1a0415749fb9656100f6a18692cb9225b93233f5d069c49300dc051",
+   "page_chars": 93534,
+   "gold": [
+    {
+     "start": 1516,
+     "end": 2677,
+     "quote": "Northeast Pacific marine heatwaves occur year-round but are shaped by seasonally-varying dynamics including El Niño-Southern Oscillation (ENSO) and North Pacific atmosphere-ocean interactions. Using a data-driven cyclostationary linear inverse model constructed from 64 years of monthly sea surface temperature and height reanalyses, we demonstrate that longer-lived marine heatwaves preferentially begin in winter, when ENSO teleconnections and oceanic memory most strongly influence event amplification. Springtime subsurface storage and subsequent fall/winter reemergence of thermal anomalies drive extended persistence through wintertime re-intensification. While intense events can also begin in summer, without strong ENSO and reemergence dynamics they rarely persist. The relative importance of tropical forcing versus North Pacific upper-ocean dynamics varies by region and season, producing distinct marine heatwave “flavors” linked to different ENSO types or to internal North Pacific processes alone. These findings reveal how seasonal phase-locking drives marine heatwave evolution, with implications for predictability and marine ecosystem impacts.",
+     "label_anchor": "constructed from 64 years of monthly sea surface"
+    }
+   ]
+  },
+  {
+   "id": "heatwave_c2@psl_noaa_gov_news",
+   "claim_id": "heatwave_c2",
+   "claim": "Winter-starting Northeast Pacific marine heatwaves last longer because of ENSO impacts and ocean reemergence.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#heatwave_c2",
+   "page_url": "https://psl.noaa.gov/news/2026/nepmarineheatwaves.html",
+   "page_sha256": "e5db86cb9fcfebd01d9bda55663e8e1d79e50ae5bc201a5276f7cad4475d89a7",
+   "page_chars": 13578,
+   "gold": [
+    {
+     "start": 8187,
+     "end": 8511,
+     "quote": "Seasonality of Northeast Pacific Marine Heatwaves (Bottom Left): A graph compares ENSO amplitude and\n marine heatwave persistence. Winter and Spring have high persistence due to a favorable ENSO state and\n surface warming reemergence. Summer and Fall have lower persistence, characterized by short-lived but\n intense events.",
+     "label_anchor": "Winter and Spring have high persistence due to a favorable ENSO state"
+    },
+    {
+     "start": 8514,
+     "end": 8745,
+     "quote": "Takeaways (Bottom Right): Marine heatwaves occur year-round, but persistence depends on seasons.\n Different flavors of heatwaves link to different ENSO flavors. Winter persistence reflects both ENSO and\n North Pacific ocean memory.",
+     "label_anchor": "Winter persistence reflects both ENSO and"
+    },
+    {
+     "start": 8761,
+     "end": 9683,
+     "quote": "The study highlighted the importance of the season and the heat hiding below the surface when predicting\n marine heatwaves. Is it starting in the summer? If so, there is a good chance it will be hotter but fade\n quickly. Starting in the winter? Then it won’t be as intense, but it could last awhile, even over years,\n similar to “The Blob.”\n The study results advance the knowledge and understanding of marine heatwave seasonal dynamics in the hotbed\n region of the Northeast Pacific. The methods used in this study could potentially be applied elsewhere to\n better understand the dynamics in other regions.\n With improved understanding of the seasonal heatwave drivers in the Northeast Pacific from this and future\n studies, prediction of marine heatwaves through improved models and tools can give communities and\n industries more time to prepare for these extreme events, potentially reducing the amount of harm caused.",
+     "label_anchor": "Starting in the winter? Then it won’t be as intense"
+    }
+   ]
+  },
+  {
+   "id": "heatwave_c2@communities_springernature_com",
+   "claim_id": "heatwave_c2",
+   "claim": "Winter-starting Northeast Pacific marine heatwaves last longer because of ENSO impacts and ocean reemergence.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#heatwave_c2",
+   "page_url": "https://communities.springernature.com/posts/northeast-pacific-marine-heatwaves-why-do-we-care-and-what-did-we-find",
+   "page_sha256": "981d9747e0769d1e47d30054a0b3be90b23338cda2731a65ace83e568992b752",
+   "page_chars": 10740,
+   "gold": [
+    {
+     "start": 5865,
+     "end": 6543,
+     "quote": "The combined influence from these seasonal dynamics results in Northeast Pacific marine heatwaves also varying seasonally. Unlike ENSO, which peaks in the winter, marine heatwaves aren’t as strictly tied to the calendar. They can and do occur year-round, partly because different seasonal drivers compensate for one another across the year. Even so, their characteristics change with season: winter events tend to be more persistent, when the tropical Pacific is in a favorable ENSO state and substantial thermal anomalies from the previous year “reemerge” to strengthen the surface warming. In contrast, summer events are often more intense, but they don’t last nearly as long.",
+     "label_anchor": "winter events tend to be more persistent"
+    },
+    {
+     "start": 943,
+     "end": 1175,
+     "quote": "Persistent marine heatwave events in the Northeast Pacific preferentially begin in winter, with El Niño-Southern Oscillation and re-emergence influencing duration, according to empirical dynamical modelling of the Northeast Pacific.",
+     "label_anchor": "preferentially begin in winter, with El Niño-Southern Oscillation and re-emergence influencing duration"
+    }
+   ]
+  },
+  {
+   "id": "heatwave_c3@psl_noaa_gov_news",
+   "claim_id": "heatwave_c3",
+   "claim": "Summer-starting marine heatwaves can be more intense but generally end quickly.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#heatwave_c3",
+   "page_url": "https://psl.noaa.gov/news/2026/nepmarineheatwaves.html",
+   "page_sha256": "e5db86cb9fcfebd01d9bda55663e8e1d79e50ae5bc201a5276f7cad4475d89a7",
+   "page_chars": 13578,
+   "gold": [
+    {
+     "start": 8187,
+     "end": 8511,
+     "quote": "Seasonality of Northeast Pacific Marine Heatwaves (Bottom Left): A graph compares ENSO amplitude and\n marine heatwave persistence. Winter and Spring have high persistence due to a favorable ENSO state and\n surface warming reemergence. Summer and Fall have lower persistence, characterized by short-lived but\n intense events.",
+     "label_anchor": "Summer and Fall have lower persistence, characterized by short-lived"
+    },
+    {
+     "start": 8761,
+     "end": 9683,
+     "quote": "The study highlighted the importance of the season and the heat hiding below the surface when predicting\n marine heatwaves. Is it starting in the summer? If so, there is a good chance it will be hotter but fade\n quickly. Starting in the winter? Then it won’t be as intense, but it could last awhile, even over years,\n similar to “The Blob.”\n The study results advance the knowledge and understanding of marine heatwave seasonal dynamics in the hotbed\n region of the Northeast Pacific. The methods used in this study could potentially be applied elsewhere to\n better understand the dynamics in other regions.\n With improved understanding of the seasonal heatwave drivers in the Northeast Pacific from this and future\n studies, prediction of marine heatwaves through improved models and tools can give communities and\n industries more time to prepare for these extreme events, potentially reducing the amount of harm caused.",
+     "label_anchor": "Is it starting in the summer? If so, there is a good chance it will be hotter but fade"
+    }
+   ]
+  },
+  {
+   "id": "heatwave_c3@communities_springernature_com",
+   "claim_id": "heatwave_c3",
+   "claim": "Summer-starting marine heatwaves can be more intense but generally end quickly.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#heatwave_c3",
+   "page_url": "https://communities.springernature.com/posts/northeast-pacific-marine-heatwaves-why-do-we-care-and-what-did-we-find",
+   "page_sha256": "981d9747e0769d1e47d30054a0b3be90b23338cda2731a65ace83e568992b752",
+   "page_chars": 10740,
+   "gold": [
+    {
+     "start": 5865,
+     "end": 6543,
+     "quote": "The combined influence from these seasonal dynamics results in Northeast Pacific marine heatwaves also varying seasonally. Unlike ENSO, which peaks in the winter, marine heatwaves aren’t as strictly tied to the calendar. They can and do occur year-round, partly because different seasonal drivers compensate for one another across the year. Even so, their characteristics change with season: winter events tend to be more persistent, when the tropical Pacific is in a favorable ENSO state and substantial thermal anomalies from the previous year “reemerge” to strengthen the surface warming. In contrast, summer events are often more intense, but they don’t last nearly as long.",
+     "label_anchor": "summer events are often more intense, but they don’t last nearly as long"
+    }
+   ]
+  },
+  {
+   "id": "dengue_c1@han00523",
+   "claim_id": "dengue_c1",
+   "claim": "The Americas reported 4.6 million dengue cases and 2,400 deaths in 2023, followed by 13 million cases and 8,200 deaths in 2024.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#dengue_c1",
+   "page_url": "https://www.cdc.gov/han/php/notices/han00523.html",
+   "page_sha256": "2f92167e08820246efe6ecbf689e5c24914bd26e3d698eead147564768282e60",
+   "page_chars": 17010,
+   "gold": [
+    {
+     "start": 3914,
+     "end": 4658,
+     "quote": "Globally, dengue cases have increased substantially in the last 5 years , with the most pronounced increases occurring in the Americas. In the Americas region , 4.6 million cases and 2,400 deaths were reported in 2023, followed by 13 million cases and 8,200 deaths in 2024. As of March 6, more than 760,000 dengue cases have been reported in 2025, which is a 15% increase compared to the previous 5-year average. Epidemics in the Americas region are expected to increase both travel-associated cases and the possibility of local transmission in the continental United States in areas with competent mosquito vectors. Spring and summer travel in the United States overlaps with the months of increased seasonal dengue activity in many countries.",
+     "label_anchor": "4.6 million cases and 2,400 deaths were reported in 2023"
+    }
+   ]
+  },
+  {
+   "id": "dengue_c1@mm7405a1_htm",
+   "claim_id": "dengue_c1",
+   "claim": "The Americas reported 4.6 million dengue cases and 2,400 deaths in 2023, followed by 13 million cases and 8,200 deaths in 2024.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#dengue_c1",
+   "page_url": "https://www.cdc.gov/mmwr/volumes/74/wr/mm7405a1.htm",
+   "page_sha256": "2a12eb80abd343019a2799c72303689a073dfe29b23e81ec598f2baffc656d4f",
+   "page_chars": 28956,
+   "gold": [
+    {
+     "start": 5469,
+     "end": 6043,
+     "quote": "Approximately 13 million dengue cases were reported to the Pan American Health Organization from North, Central, and South America in 2024 ( 3 ). DENV transmission is frequent in Puerto Rico, with seasonal peaks occurring July–November and outbreaks every 3–7 years ( 4 ). The dengue outbreak in 2024 marks Puerto Rico’s first since 2013, denoting an unusually long 11-year gap. This extended interval was likely influenced by temporary cross-protective immunity to dengue after the Zika outbreak in 2016 followed by reduced travel and exposure during the COVID-19 pandemic.",
+     "label_anchor": "Approximately 13 million dengue cases were reported to the Pan American Health Organization"
+    }
+   ]
+  },
+  {
+   "id": "dengue_c1@dengue_com_dengue_cases",
+   "claim_id": "dengue_c1",
+   "claim": "The Americas reported 4.6 million dengue cases and 2,400 deaths in 2023, followed by 13 million cases and 8,200 deaths in 2024.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#dengue_c1",
+   "page_url": "https://www.dengue.com/dengue-cases-soared-record-highs-americas-region-during-2024",
+   "page_sha256": "a80a651d924a144eaa7343d157ad8e2c0155c360762812b241b5a4f66cb0d08b",
+   "page_chars": 18105,
+   "gold": [
+    {
+     "start": 1315,
+     "end": 1634,
+     "quote": "Dengue cases in the Americas skyrocketed to over 11 million by August of 2024, more than doubling the 4.6 million cases reported during the whole of 2023. 1,2 This unprecedented surge prompted Pan American Health Organization (PAHO) Director Jarbas Barbosa to declare that \"an emergency situation\" had been reached. 2,3",
+     "label_anchor": "more than doubling the 4.6 million cases reported during the whole of 2023"
+    }
+   ]
+  },
+  {
+   "id": "dengue_c2@han00523",
+   "claim_id": "dengue_c2",
+   "claim": "As of March 6, 2025, more than 760,000 dengue cases had been reported in the Americas, 15 percent above the previous five-year average.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#dengue_c2",
+   "page_url": "https://www.cdc.gov/han/php/notices/han00523.html",
+   "page_sha256": "2f92167e08820246efe6ecbf689e5c24914bd26e3d698eead147564768282e60",
+   "page_chars": 17010,
+   "gold": [
+    {
+     "start": 3914,
+     "end": 4658,
+     "quote": "Globally, dengue cases have increased substantially in the last 5 years , with the most pronounced increases occurring in the Americas. In the Americas region , 4.6 million cases and 2,400 deaths were reported in 2023, followed by 13 million cases and 8,200 deaths in 2024. As of March 6, more than 760,000 dengue cases have been reported in 2025, which is a 15% increase compared to the previous 5-year average. Epidemics in the Americas region are expected to increase both travel-associated cases and the possibility of local transmission in the continental United States in areas with competent mosquito vectors. Spring and summer travel in the United States overlaps with the months of increased seasonal dengue activity in many countries.",
+     "label_anchor": "As of March 6, more than 7"
+    }
+   ]
+  },
+  {
+   "id": "dengue_c3@han00523",
+   "claim_id": "dengue_c3",
+   "claim": "Puerto Rico reported 6,291 dengue cases in 2024; 3,292 required hospitalization and 13 people died.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#dengue_c3",
+   "page_url": "https://www.cdc.gov/han/php/notices/han00523.html",
+   "page_sha256": "2f92167e08820246efe6ecbf689e5c24914bd26e3d698eead147564768282e60",
+   "page_chars": 17010,
+   "gold": [
+    {
+     "start": 5361,
+     "end": 5765,
+     "quote": "In Puerto Rico, reported dengue cases have remained above the outbreak threshold since February 2024. A public health emergency was declared in March 2024 and remains in effect. In 2024, 6,291 cases were reported , more than 52% (3,292) required hospitalization and there were 13 deaths. As of March 7, 2025, 936 cases have been reported, representing a 113% increase compared to the same period in 2024.",
+     "label_anchor": "In 2024, 6,291 cases were reported"
+    }
+   ]
+  },
+  {
+   "id": "dengue_c3@mm7405a1_htm",
+   "claim_id": "dengue_c3",
+   "claim": "Puerto Rico reported 6,291 dengue cases in 2024; 3,292 required hospitalization and 13 people died.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#dengue_c3",
+   "page_url": "https://www.cdc.gov/mmwr/volumes/74/wr/mm7405a1.htm",
+   "page_sha256": "2a12eb80abd343019a2799c72303689a073dfe29b23e81ec598f2baffc656d4f",
+   "page_chars": 28956,
+   "gold": [
+    {
+     "start": 1826,
+     "end": 2162,
+     "quote": "During 2024, Puerto Rico reported 6,291 dengue cases and surpassed the epidemic threshold, prompting declaration of a local public health emergency. Approximately one half of patients (52.3%) were hospitalized, 264 (4.2%) had severe dengue cases, and 11 (0.2%) persons died. Persons aged 10–19 years accounted for 28.4% of severe cases.",
+     "label_anchor": "During 2024, Puerto Rico reported 6,291 dengue cases and surpassed the epidemic threshold"
+    }
+   ]
+  },
+  {
+   "id": "chan_chan_c1@ancient_origins",
+   "claim_id": "chan_chan_c1",
+   "claim": "Archaeologists found the remains of at least 38 people in a mausoleum at Chan Chan.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#chan_chan_c1",
+   "page_url": "https://www.ancient-origins.net/news-history-archaeology/chimu-burial-chan-chan-00103169",
+   "page_sha256": "839ffe0fdf2310d587eaf94d4ff27ab944a716ae618b503099d512d55b5c3302",
+   "page_chars": 9495,
+   "gold": [
+    {
+     "start": 1300,
+     "end": 1910,
+     "quote": "Getting your audio player ready... The remains of 38 prominent individuals have been discovered thanks to a perfectly preserved grave site at Chan Chan in northern Peru. Many antiquities that were used in rituals have also been uncovered. According to the Peruvian Ministry of Culture , the site was kept hidden for thousands years in the eastern section of the great Chimú Palace called Utzh An. The archaeological finds in this site are highly important as they have been left untouched by looting, and can provide information on how bodies and offerings were originally arranged in tombs of the Chimú elite.",
+     "label_anchor": "The remains of 38 prominent individuals have been discovered"
+    }
+   ]
+  },
+  {
+   "id": "chan_chan_c1@heritagedaily",
+   "claim_id": "chan_chan_c1",
+   "claim": "Archaeologists found the remains of at least 38 people in a mausoleum at Chan Chan.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#chan_chan_c1",
+   "page_url": "https://www.heritagedaily.com/2026/09/excavations-reveal-elite-chan-chan-funerary-platform/159207",
+   "page_sha256": "2d3f332af5f27d01ccaa99be5b8ce39d25ca712c4e2378bb074f81616f996f35",
+   "page_chars": 11005,
+   "gold": [
+    {
+     "start": 1954,
+     "end": 2238,
+     "quote": "Archaeologists at Peru’s ancient city of Chan Chan have discovered a remarkably intact funerary platform containing the remains of 38 people and an array of high-status grave goods, offering a rare glimpse into the burial practices of the powerful Chimú elite more than 600 years ago.",
+     "label_anchor": "remains of 38 people and an array of high-status grave goods"
+    },
+    {
+     "start": 3783,
+     "end": 3928,
+     "quote": "Together with another 18 people found elsewhere on the funerary platform, the discoveries bring the total number of identified individuals to 38.",
+     "label_anchor": "bring the total number of identified individuals to 38"
+    }
+   ]
+  },
+  {
+   "id": "chan_chan_c2@heritagedaily",
+   "claim_id": "chan_chan_c2",
+   "claim": "The tomb’s central chamber was about 4 feet wide and 16 feet deep.",
+   "claim_origin": "data/dev/article_mvp_regression/gold_cases.json#chan_chan_c2",
+   "page_url": "https://www.heritagedaily.com/2026/09/excavations-reveal-elite-chan-chan-funerary-platform/159207",
+   "page_sha256": "2d3f332af5f27d01ccaa99be5b8ce39d25ca712c4e2378bb074f81616f996f35",
+   "page_chars": 11005,
+   "gold": [
+    {
+     "start": 3154,
+     "end": 3342,
+     "quote": "The central chamber measures approximately 1.2 metres wide and five metres deep. An entrance leads to a staircase descending about 2.5 metres into the chamber, which also contains a niche.",
+     "label_anchor": "The central chamber measures approximately 1.2 metres wide and five metres deep"
+    }
+   ]
+  }
+ ]
+}
