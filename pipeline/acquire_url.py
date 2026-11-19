@@ -690,6 +690,12 @@ def _is_boilerplate(paragraph: str) -> bool:
 
 
 def _best_paragraph(claim: str, source_id: str, body: str) -> dict[str, Any] | None:
+    """The selector the pipeline ships. Today it is the original one; passages.py ranks are evaluated, not wired."""
+    return _best_paragraph_legacy(claim, source_id, body)
+
+
+def _best_paragraph_legacy(claim: str, source_id: str, body: str) -> dict[str, Any] | None:
+    """Original selector (anchor-gated overlap, one passage). Kept as the evaluation baseline."""
     claim_row = {"source_quote": claim, "normalized_claim": claim}
     paragraphs = [item for item in _paragraphs(body) if not _is_boilerplate(item[2])]
     best: dict[str, Any] | None = None

@@ -424,11 +424,42 @@ def load_chan_chan_review(root: Path = ROOT) -> dict[str, Any]:
     }
 
 
+def load_passage_gold(root: Path = ROOT) -> dict[str, Any] | None:
+    """Frozen passage-selection fixture. Page text comes from the local page cache; a case whose page is
+    absent or whose sha256 differs is skipped (and counted), never silently kept. None if no case is usable."""
+    rel = "data/dev/eval/passage_gold.json"
+    gold = read_json(root / rel)
+    cache = _cache_pages(root)
+    cases, skipped = [], []
+    for case in gold["cases"]:
+        body = cache.get(case["page_sha256"])
+        if body is None or any(body[g["start"]:g["end"]] != g["quote"] for g in case["gold"]):
+            skipped.append(case["id"])
+            continue
+        cases.append({**case, "body": body})
+    if not cases:
+        return None
+    return {
+        "id": "passage_selection_gold",
+        "kind": "passages",
+        "role": "regression",
+        "note": gold["definition"] + " " + gold["claims"] + (f" SKIPPED (page missing/changed): {skipped}" if skipped else ""),
+        "artifacts": [artifact(root, rel)],
+        "cases": cases,
+        "skipped": skipped,
+        "systems": {},
+    }
+
+
 def load_all(root: Path = ROOT) -> list[dict[str, Any]]:
-    return [
+    out = [
         *load_judge_packets(root),
         *load_web_cases(root),
         load_human_gold(root),
         *load_extraction(root),
         load_chan_chan_review(root),
     ]
+    passages = load_passage_gold(root)
+    if passages:
+        out.append(passages)
+    return out

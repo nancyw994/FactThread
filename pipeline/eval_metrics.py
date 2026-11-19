@@ -218,6 +218,14 @@ def bootstrap_ci(
     return {"point": point, "lo": lo, "hi": hi, "n": size, "n_boot_valid": len(draws), "ci_note": ci_note(size)}
 
 
+def paired_diff_ci(
+    a: Sequence[float], b: Sequence[float], *, n_boot: int = DEFAULT_BOOT, seed: int = DEFAULT_SEED, alpha: float = 0.05
+) -> dict[str, Any]:
+    """Bootstrap CI of mean(a) - mean(b) over paired per-item values (resampling items, not values)."""
+    pairs = list(zip(a, b))
+    return bootstrap_ci(pairs, lambda s: sum(x - y for x, y in s) / len(s), n_boot=n_boot, seed=seed, alpha=alpha)
+
+
 def wilson_ci(k: int, n: int, z: float = 1.96) -> dict[str, Any]:
     if n <= 0:
         return {"point": None, "lo": None, "hi": None, "n": 0}

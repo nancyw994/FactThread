@@ -173,6 +173,89 @@ def pooled_verdict_systems(datasets: list[dict[str, Any]]) -> dict[str, list[dic
     return {key: records for key, records in pools.items() if len(seen[key]) > 1}
 
 
+# ------------------------------------------------------- passage selection
+
+PASSAGE_BASELINE = "production_legacy"
+PASSAGE_METHODS = (PASSAGE_BASELINE, "production_current", "legacy_on_units", "bm25", "rrf", "candidate_legacy_then_rrf")
+PASSAGE_K = (1, 3, 5)
+
+
+def span_hits_gold(span: tuple[int, int], gold: list[dict[str, Any]]) -> bool:
+    """A returned span hits when it overlaps a gold span by at least half of the shorter of the two."""
+    for g in gold:
+        inter = min(span[1], g["end"]) - max(span[0], g["start"])
+        if inter > 0 and inter >= 0.5 * min(span[1] - span[0], g["end"] - g["start"]):
+            return True
+    return False
+
+
+def passage_candidates(case: dict[str, Any], method: str) -> tuple[list[tuple[int, int]], bool]:
+    """(ranked spans, top-1 passes the shipping gate). Production methods return at most one passage."""
+    import acquire_url
+    import passages
+
+    body, claim = case["body"], case["claim"]
+    if method in (PASSAGE_BASELINE, "production_current"):
+        fn = acquire_url._best_paragraph_legacy if method == PASSAGE_BASELINE else acquire_url._best_paragraph
+        found = fn(claim, "s1", body)
+        return ([(found["start"], found["end"])] if found else []), bool(found)
+    if method == "candidate_legacy_then_rrf":  # NOT shipped: legacy selector, fused ranking only when it finds nothing
+        found = acquire_url._best_paragraph_legacy(claim, "s1", body)
+        if found:
+            return [(found["start"], found["end"])], True
+        fallback = passages.select(claim, "s1", body, k=1, method="rrf")
+        return ([(fallback[0]["start"], fallback[0]["end"])] if fallback else []), bool(fallback)
+    ranked = passages.rank(claim, body, {"legacy_on_units": "legacy", "bm25": "bm25", "rrf": "rrf"}[method])
+    spans = [(r["start"], r["end"]) for r in ranked[:10]]
+    return spans, bool(ranked) and passages.passes_gate(claim, ranked[0]["text"])
+
+
+def score_passages(dataset: dict[str, Any], opts: dict[str, Any]) -> dict[str, Any]:
+    systems: dict[str, Any] = {}
+    per_case: dict[str, list[dict[str, Any]]] = {}
+    for method in PASSAGE_METHODS:
+        rows = []
+        for case in dataset["cases"]:
+            spans, gated = passage_candidates(case, method)
+            hits = [span_hits_gold(span, case["gold"]) for span in spans]
+            first = next((i + 1 for i, hit in enumerate(hits) if hit), None)
+            rows.append({
+                "id": case["id"], "answered": gated, "returned": len(spans),
+                **{f"hit@{k}": any(hits[:k]) for k in PASSAGE_K},
+                "shipped_hit@1": bool(gated and hits and hits[0]),
+                "rr": (1 / first) if first else 0.0,
+                "top1_chars": (spans[0][1] - spans[0][0]) if spans else None,
+            })
+        per_case[method] = rows
+
+        def rate(key: str, rows=rows) -> dict[str, Any]:
+            flags = [1.0 if r[key] else 0.0 for r in rows]
+            return {"k": int(sum(flags)), "n": len(flags), "wilson": m.wilson_ci(int(sum(flags)), len(flags)),
+                    "bootstrap": m.bootstrap_ci(flags, lambda x: sum(x) / len(x), n_boot=opts["n_boot"], seed=opts["seed"])}
+
+        top1 = [r["top1_chars"] for r in rows if r["top1_chars"]]
+        systems[method] = {
+            "n": len(rows),
+            "answered": rate("answered"),
+            "shipped_hit@1": rate("shipped_hit@1"),
+            **{f"recall@{k}": rate(f"hit@{k}") for k in PASSAGE_K},
+            "mrr": m.bootstrap_ci([r["rr"] for r in rows], lambda x: sum(x) / len(x), n_boot=opts["n_boot"], seed=opts["seed"]),
+            "median_top1_chars": m.percentile(top1, 50),
+            "ranking_note": "production_* return one passage, so recall@3/@5 equal recall@1 for them",
+        }
+    base = {r["id"]: r for r in per_case[PASSAGE_BASELINE]}
+    for method in PASSAGE_METHODS:
+        if method == PASSAGE_BASELINE:
+            continue
+        diffs = {}
+        for key in ("shipped_hit@1", "hit@1", "hit@3", "hit@5", "rr"):
+            a = [float(r[key]) for r in per_case[method]]
+            b = [float(base[r["id"]][key]) for r in per_case[method]]
+            diffs[key] = m.paired_diff_ci(a, b, n_boot=opts["n_boot"], seed=opts["seed"])
+        systems[method]["vs_" + PASSAGE_BASELINE] = diffs
+    return {"systems": systems, "skipped": dataset.get("skipped", []), "cases": per_case}
+
+
 # ------------------------------------------------------------- live modes
 
 class Pacer:
@@ -387,6 +470,10 @@ def evaluate(datasets: list[dict[str, Any]], opts: dict[str, Any]) -> dict[str, 
         entry: dict[str, Any] = {
             "kind": dataset["kind"], "role": dataset["role"], "note": dataset["note"], "artifacts": dataset["artifacts"], "systems": {},
         }
+        if dataset["kind"] == "passages":
+            entry["passages"] = score_passages(dataset, opts)
+            results["datasets"][dataset["id"]] = entry
+            continue
         for name, system in dataset["systems"].items():
             if dataset["kind"] == "verdict":
                 scored = score_verdicts(system["records"], opts)
@@ -469,6 +556,30 @@ def render_report(results: dict[str, Any], manifest: dict[str, Any], paired: lis
                     f"| {dataset_id} | {d['role']} | {s['era']} | {x['n']} | {m.fmt_ci(x['checkpoint_recall_strict']['bootstrap'])} | "
                     f"{m.fmt_ci(x['checkpoint_recall_lenient']['bootstrap'])} | {q['k']}/{q['n']} | {flag} {x['counts']} |"
                 )
+        lines.append("")
+    for dataset_id, d in results["datasets"].items():
+        if "passages" not in d:
+            continue
+        ps = d["passages"]
+        lines += [f"## Passage selection ({dataset_id}, N={next(iter(ps['systems'].values()))['n']} claim/page pairs)", "",
+                  "Hit = returned span overlaps a labelled gold paragraph by >=50% of the shorter span. "
+                  "`shipped hit@1` counts a case only if the method also passes the shipping gate. recall@k is ranking only.", "",
+                  "| method | answered | shipped hit@1 [95% CI] | recall@1 | recall@3 | recall@5 | MRR [95% CI] | median top-1 chars |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for method, s in ps["systems"].items():
+            lines.append(
+                f"| {method} | {s['answered']['k']}/{s['answered']['n']} | {m.fmt_ci(s['shipped_hit@1']['bootstrap'])} | "
+                f"{m.fmt_ci(s['recall@1']['bootstrap'])} | {m.fmt_ci(s['recall@3']['bootstrap'])} | {m.fmt_ci(s['recall@5']['bootstrap'])} | "
+                f"{m.fmt_ci(s['mrr'])} | {m.fmt(s['median_top1_chars'], 0)} |")
+        lines += ["", f"Paired difference vs `{PASSAGE_BASELINE}` (same cases; mean difference [95% bootstrap CI]):", "",
+                  "| method | shipped hit@1 | recall@1 | recall@3 | recall@5 | MRR |", "|---|---|---|---|---|---|"]
+        for method, s in ps["systems"].items():
+            diff = s.get("vs_" + PASSAGE_BASELINE)
+            if diff:
+                lines.append(f"| {method} | {m.fmt_ci(diff['shipped_hit@1'])} | {m.fmt_ci(diff['hit@1'])} | {m.fmt_ci(diff['hit@3'])} | "
+                             f"{m.fmt_ci(diff['hit@5'])} | {m.fmt_ci(diff['rr'])} |")
+        if ps["skipped"]:
+            lines += ["", f"Skipped (page absent or changed): {ps['skipped']}"]
         lines.append("")
     live = [(i, s) for i, d in results["datasets"].items() for s in d["systems"].values() if s["live"]]
     if live:
