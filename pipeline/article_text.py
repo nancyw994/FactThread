@@ -237,6 +237,9 @@ def fetch_article(url: str, *, getter: Callable[[str], dict[str, Any]] | None = 
         return {"ok": False, "url": original, "error": f"抓取失败：{type(exc).__name__}"}
     status = response.get("http_status")
     final_url = str(response.get("final_url") or original)
+    if response.get("blocked"):
+        return {"ok": False, "url": original, "final_url": final_url, "http_status": None,
+                "blocked": True, "error": "这个网址被安全策略拒绝（内网、本机或保留地址，或不允许的协议/端口）。"}
     if response.get("error") or (isinstance(status, int) and status >= 400):
         detail = response.get("error") or f"HTTP {status}"
         return {"ok": False, "url": original, "final_url": final_url, "http_status": status,

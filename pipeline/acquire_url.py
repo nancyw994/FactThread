@@ -26,15 +26,14 @@ import html
 import json
 import random
 import re
-import subprocess
 import sys
-import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 import acquire_evidence
+import safe_fetch
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "dev" / "url" / "last_url.json"
@@ -554,53 +553,11 @@ def html_to_text(raw: str) -> str:
 
 
 def _http_get(url: str, *, user_agent: str | None = None, http1: bool = False) -> dict[str, Any]:
-    """GET through curl so TLS uses the system trust store. A failed read is returned, not raised."""
-    with tempfile.TemporaryDirectory() as tmp:
-        body_path = Path(tmp) / "body"
-        header_path = Path(tmp) / "headers"
-        result = subprocess.run(
-            [
-                "curl",
-                "-sS",
-                "-L",
-                "-A",
-                user_agent or USER_AGENT,
-                *(["--http1.1"] if http1 else []),
-                "--max-time",
-                str(TIMEOUT),
-                "-D",
-                str(header_path),
-                "-o",
-                str(body_path),
-                "-w",
-                "%{http_code}\t%{url_effective}",
-                url,
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            message = (result.stderr or "curl failed").strip()
-            return {"http_status": None, "final_url": url, "raw": "", "truncated": False, "error": message}
-        code_text, _, final = result.stdout.strip().partition("\t")
-        try:
-            status = int(code_text or "0")
-        except ValueError:
-            status = 0
-        raw_bytes = body_path.read_bytes() if body_path.is_file() else b""
-        header_text = header_path.read_text(encoding="utf-8", errors="replace") if header_path.is_file() else ""
-        charset, declared = _final_headers(header_text)
-        truncated = declared is not None and declared > len(raw_bytes)
-        if status >= 400:
-            return {"http_status": status, "final_url": final or url, "raw": "", "truncated": truncated, "error": f"HTTP {status}"}
-        return {
-            "http_status": status,
-            "final_url": final or url,
-            "raw": raw_bytes.decode(charset, errors="replace"),
-            "truncated": truncated,
-            "error": None,
-        }
+    """GET through curl (system trust store) with SSRF checks on every hop. See safe_fetch.py.
+
+    A failed or refused read is returned, not raised.
+    """
+    return safe_fetch.fetch(url, user_agent=user_agent or USER_AGENT, http1=http1, timeout=TIMEOUT)
 
 
 def _final_headers(text: str) -> tuple[str, int | None]:

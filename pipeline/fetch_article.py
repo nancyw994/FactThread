@@ -10,6 +10,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
 
+import safe_fetch
+
 MIN_CHARS = 200
 TIMEOUT = 40
 USER_AGENT = "Mozilla/5.0 (compatible; TAPIAClaimChecker/1.0; +https://localhost)"
@@ -81,6 +83,7 @@ def _curl(url: str) -> tuple[int, str]:
 def fetch_url_markdown(url: str) -> tuple[str, str]:
     """Return (markdown_body, canonical_url)."""
     canonical = normalize_url(url)
+    safe_fetch.validate_url(canonical)  # SSRF pre-check; raises UnsafeUrl (a ValueError)
     tried: list[str] = []
 
     def accept(label: str, status: int, raw: str, *, jina: bool) -> str | None:
