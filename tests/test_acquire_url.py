@@ -408,3 +408,31 @@ class UrlEvidenceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PassageSelectionTests(unittest.TestCase):
+    NAV = ("Skip to content Watch Live Home News Sport Business Technology Health Culture Arts "
+           "Travel Earth Audio Video Live Documentaries Site search Weather Newsletters "
+           "Leaders release 'peace declaration' after historic meeting")
+    BODY = (NAV + "\n\n"
+            'Leaders A, B and C have issued a "joint declaration of peace" following historic trilateral talks.\n\n'
+            "The three leaders met for 90 minutes in the southern city of Port Town, on the sidelines of a summit.\n\n"
+            "Unrelated paragraph about weather in another region entirely.")
+    CLAIM = 'Leaders A, B and C met in Port Town, releasing a "peace declaration" following the talks.'
+
+    def test_navigation_row_is_never_the_passage(self) -> None:
+        passage = acquire_url._best_paragraph(self.CLAIM, "s1", self.BODY)
+        self.assertIsNotNone(passage)
+        self.assertNotIn("Skip to content", passage["quote"])
+
+    def test_paraphrased_quote_and_adjacent_detail_are_kept(self) -> None:
+        passage = acquire_url._best_paragraph(self.CLAIM, "s1", self.BODY)
+        self.assertIn("joint declaration of peace", passage["quote"])
+        self.assertIn("Port Town", passage["quote"])
+        self.assertNotIn("weather", passage["quote"])
+        self.assertEqual(self.BODY[passage["start"]:passage["end"]], passage["quote"])
+
+    def test_verbatim_quote_still_wins(self) -> None:
+        body = self.BODY + '\n\nOfficials called it a "peace declaration" signed by A, B and C after talks.'
+        passage = acquire_url._best_paragraph(self.CLAIM, "s1", body)
+        self.assertIn('"peace declaration"', passage["quote"])

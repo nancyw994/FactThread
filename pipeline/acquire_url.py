@@ -722,17 +722,96 @@ def _omission_row(
     return row
 
 
+PASSAGE_WINDOW = 900
+_SENTENCE_END = re.compile(r"[.!?。！？][\"'”’)\]]*(?:\s|$)")
+
+
+def _is_boilerplate(paragraph: str) -> bool:
+    """Navigation menus and link rows: many words, no sentence punctuation."""
+    return len(paragraph.split()) >= 20 and not _SENTENCE_END.search(paragraph)
+
+
 def _best_paragraph(claim: str, source_id: str, body: str) -> dict[str, Any] | None:
     claim_row = {"source_quote": claim, "normalized_claim": claim}
+    paragraphs = [item for item in _paragraphs(body) if not _is_boilerplate(item[2])]
     best: dict[str, Any] | None = None
     best_score = -1
-    for start, end, paragraph in _paragraphs(body):
+    best_index = -1
+    for index, (start, end, paragraph) in enumerate(paragraphs):
         candidate, score = _scored_span(claim_row, source_id, body, start, end, paragraph)
         if candidate is None or score <= best_score:
             continue
-        best = candidate
-        best_score = score
-    return best
+        best, best_score, best_index = candidate, score, index
+    if best is None:
+        # Quoted phrases in a user's claim are often paraphrases of the source
+        # ("peace declaration" vs "joint declaration of peace"). Accept a
+        # paragraph holding every word of each quoted phrase, ranked below
+        # verbatim matches because this pass only runs when none exist.
+        for index, (start, end, paragraph) in enumerate(paragraphs):
+            if len(paragraph) > 800:
+                continue
+            score = _loose_anchor_score(claim_row, paragraph)
+            if score is None or score <= best_score:
+                continue
+            if acquire_evidence.quote_matches(body, paragraph, start, end):
+                best = {"source_id": source_id, "quote": paragraph, "start": start, "end": end}
+                best_score, best_index = score, index
+    if best is None:
+        return None
+    return _with_neighbours(claim_row, body, paragraphs, best, best_index)
+
+
+def _loose_anchor_score(claim_row: dict[str, Any], paragraph: str) -> int | None:
+    anchors = acquire_evidence._anchors(claim_row)
+    if not anchors:
+        return None
+    words = set(acquire_evidence._content_tokens(paragraph))
+    for anchor in anchors:
+        if acquire_evidence._contains(paragraph, anchor):
+            continue
+        needed = acquire_evidence._content_tokens(anchor)
+        if len(needed) < 2 or not all(token in words for token in needed):
+            return None
+    claim_tokens = acquire_evidence._content_tokens(claim_row["normalized_claim"])
+    overlap = sum(1 for token in claim_tokens if token in words)
+    return overlap if overlap >= 3 else None
+
+
+def _with_neighbours(
+    claim_row: dict[str, Any],
+    body: str,
+    paragraphs: list[tuple[int, int, str]],
+    passage: dict[str, Any],
+    index: int,
+) -> dict[str, Any]:
+    """Extend to adjacent paragraphs that add claim words, within one exact slice."""
+    if index < 0 or passage["start"] != paragraphs[index][0] or passage["end"] != paragraphs[index][1]:
+        return passage  # a sentence cut from a long paragraph stays as is
+    claim_tokens = set(acquire_evidence._content_tokens(claim_row["normalized_claim"]))
+    covered = claim_tokens & set(acquire_evidence._content_tokens(passage["quote"]))
+    low = high = index
+    changed = True
+    while changed:
+        changed = False
+        for step in (high + 1, low - 1):
+            if not 0 <= step < len(paragraphs):
+                continue
+            new_low, new_high = min(low, step), max(high, step)
+            if paragraphs[new_high][1] - paragraphs[new_low][0] > PASSAGE_WINDOW:
+                continue
+            adds = (claim_tokens & set(acquire_evidence._content_tokens(paragraphs[step][2]))) - covered
+            if not adds:
+                continue
+            covered |= adds
+            low, high = new_low, new_high
+            changed = True
+    if (low, high) == (index, index):
+        return passage
+    start, end = paragraphs[low][0], paragraphs[high][1]
+    quote = body[start:end]
+    if not acquire_evidence.quote_matches(body, quote, start, end):
+        return passage
+    return {**passage, "quote": quote, "start": start, "end": end}
 
 
 def _scored_span(
