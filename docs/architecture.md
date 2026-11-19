@@ -1,0 +1,198 @@
+# FactThread — Architecture
+
+Status as of 2026-11-19, HEAD after the "chat + claim card + SSRF" slice. Spec references (§n) are to `docs/FactThread_Master_Spec.md`.
+Sibling docs: [`research.md`](research.md) (literature and tool review), [`skill_registry.md`](skill_registry.md), [`competitive_analysis.md`](competitive_analysis.md), [`evaluation.md`](evaluation.md), [`../PLAN.md`](../PLAN.md).
+
+Principles that constrain every decision below: evidence first; never fabricate a citation, a coverage claim or a test result; abstain instead of forcing a verdict; stdlib-first Python (no new service, no heavy dependency); free-tier models only (Groq `openai/gpt-oss-120b`), no OpenRouter, no paid fallback; saved baselines and labels are never edited to fit outputs.
+
+---
+
+## 1. Current architecture (as built)
+
+```text
+Browser pages                web/ (stdlib ThreadingHTTPServer, 127.0.0.1)
+  /chat      (new)  ─┐        check_server.py  routes, job registry, public_view()
+  /check            ├─ JSON ─▶ articles.py      ArticleBook: extract → select → check, persisted
+  /article          ┘                    │
+                                          ▼
+ pipeline/  (pure functions + hooks, every network/model call injectable for tests)
+   article_text.py      URL → article body (rule-based, no model)            ──┐
+   extract_claims.py    article → candidate claims, exact spans, fidelity rules  │ safe_fetch.py
+   search_evidence.py   claim → queries (ddgs) → candidate pages → passages     │ (SSRF guard,
+   acquire_url.py       page fetch, page cache, passage selection              ──┘  every hop)
+   acquire_evidence.py  passage scoring, omission/document handling
+   judge_evidence.py    LLM judge (Groq) + code-side quote/offset validation
+   verdicts.py   (new)  taxonomy + decision rules → assessment
+   claim_card.py (new)  six-question card from a saved record
+   scripts/llm_client.py provider routing (Groq first; paid/OpenRouter gated off)
+ data/   saved runs, baselines, regressions, fixtures (never rewritten by the app)
+```
+
+Legacy first-generation pipeline (`pipeline/01_extract … 05_annotate`, `steps.py`, `run.py`, `web/server.py`, `web/index.html`, `verify/`) still exists for the original essay demo and is not on the current request path.
+
+### 1.1 Request flows
+
+1. **Single claim** — `POST /api/jobs {claim}` → `App.start` → background thread → `search_evidence.investigate`: plan queries, DuckDuckGo search (`ddgs`), pick pages (named sources first), fetch through `safe_fetch`, select passages, ask the judge, validate quotes against the stored page text → record. `GET /api/jobs/<id>` returns `public_view(record)`.
+2. **Article** — `POST /api/fetch-article {url}` (optional) → body text; `POST /api/articles {text, article_source_url}` → extraction (Groq) with exact-span validation and deterministic normalization-fidelity rules; user selects ≤5 claims; `POST /api/articles/<id>/check`; same investigation per claim. Articles persist under `data/web/articles/` and survive restarts; single-claim jobs are in memory plus a checkpoint.
+3. **Chat page** — a thin client over flows 1 and 2 (see §1.4).
+
+### 1.2 What a saved record contains
+
+`queries[]`, `candidates[]`, `selected[]`, `fetches[]` (url, final_url, status, `content_sha256`, `fetched_at`, cache state), `passages[]` and `sources[]` (stable `source_id` from URL+body hash), `evidence_refs[]` (`source_id`, exact `quote`, `start`/`end`, `url`), `verdict`, `explanation`, `citation_passed`, `judge_status`, `limitations[]`, `pipeline_version`, provider/model. Human labels exist only for evaluation and are stripped from every public view.
+
+### 1.3 Verdicts and workflow state (new, `pipeline/verdicts.py`)
+
+Two axes, never mixed (§7): `label` (what the evidence says) and `workflow_state` (where the run is). `assess(record, candidate)` is pure and deterministic; it only re-expresses the judge's output, gates it with the citation audit, or refuses to publish.
+
+| Label | Meaning (Spec §7) | Produced today? |
+|---|---|---|
+| `supported` | direct, relevant, sufficient evidence supports all material parts | yes (judge) |
+| `refuted` | direct, relevant, sufficient evidence conflicts with a material part | yes (judge) |
+| `insufficient_evidence` | unresolved or inaccessible evidence; search found nothing; evidence not decisive; citation audit failed | yes (judge, R2, R3, R8) |
+| `disputed` | mixed credible evidence | only if a judge returns `conflicting_evidence` (`assess_given.py` does; the web path does not) |
+| `not_verifiable` | opinion / prediction / intention | yes, from extraction `fact_type` (R1), never from the judge |
+| `partially_supported` | residual composite claim cannot be split cleanly | **reserved** — no producer; accepted only from a future judge + passed audit (R6) |
+| `misleading` | literally accurate, material context omitted | **reserved** (as above) |
+| `outdated` | historical/current mismatch | **reserved** (as above) |
+
+Workflow states: `not_started`, `running`, `pending` (rate-limited, will resume), `completed`, `failed`, `skipped`.
+
+Decision rules, in order (the id is stored in every assessment):
+
+| Rule | Condition | Result |
+|---|---|---|
+| R0 | judge not completed (not run / running / rate-limited / failed) | no label; workflow state explains |
+| R1 | extraction type opinion / prediction / intention and no completed judgment | `not_verifiable`, workflow `skipped` |
+| R2 | `citation_passed` is False | downgrade to `insufficient_evidence` (`citation_audit_failed`); the model's rationale is not shown |
+| R3 | judge said supported/refuted but `sufficient_evidence_found` is False | `insufficient_evidence` |
+| R4 | judge label supported / refuted / insufficient | same label (`insufficient` carries a reason code) |
+| R5 | judge label `conflicting_evidence` | `disputed` |
+| R6 | judge label in {partially_supported, misleading, outdated} and audit passed | that label |
+| R7 | any other judge label | no label, workflow `failed` — never guess |
+| R8 | judge never ran; search finished and found no source | `insufficient_evidence` / `no_source_found`, workflow `completed` |
+| R9 | judge never ran; search unavailable or every selected page failed to read | no label, workflow `failed` / `retrieval_failed` — a failed search is not a finding |
+
+`insufficient_evidence` reason codes: `retrieval_failed`, `no_source_found`, `evidence_not_decisive`, `citation_audit_failed`. Legacy first-generation badges map via `verdicts.from_legacy` (`contradicted→refuted`, `unverifiable→insufficient_evidence`, `opinion→not_verifiable`). **Backward compatibility:** `public_view` keeps `verdict`, `verdict_label`, `stages`, `citations` etc. exactly as before and only *adds* `assessment` and `card`; saved records without `citation_passed` keep their label with `audit_status: not_run`.
+
+### 1.4 Six-question claim card (new, `pipeline/claim_card.py`; schema `config/schemas/claim_card.v1.json`)
+
+Built deterministically from a saved record plus the extraction candidate; nothing is invented, and gaps are stated rather than left blank.
+
+| Q (Spec §4) | Source in the record | Honest limits recorded in the card |
+|---|---|---|
+| 1 What is claimed | normalized claim, exact original span + character ranges, fact type, `missing_context` | speaker/attribution, time/place and qualifiers are **not extracted as fields yet** → `not_extracted` lists them |
+| 2 Evidence | cited `evidence_refs` with real URL, exact quote, role, stance; pages read with status | `stance` is `considered` unless a label was published |
+| 3 Reliability | rubric `reliability-rubric-1`: authority, directness, recency, independence, methodology → high/medium/low/unknown with reasons | recency and methodology are always `unknown`; independence never exceeds `medium` (syndication not analysed); no numeric score |
+| 4 Contradiction | `found` / `not_found_in_retrieved` / `search_failed` / `not_searched` | `independent_counter_search` is **false** until a skeptic arm exists; "not found" is never worded as "does not exist" |
+| 5 Uncertainty | typed items: extraction, retrieval, source, inference, temporal | states that the code verifies quotes verbatim, **not** entailment |
+| 6 Rationale | the validated explanation, `grounded_in` evidence ids | hidden when the audit failed or no label was published |
+
+`public_view` attaches `assessment` and `card`; article snapshots pass the stored candidate so Q1 carries the original span. Other entities from §8 are in `config/schemas/contracts.v1.json`, each with an `implemented_as` note saying exactly how much exists (most are partial or todo).
+
+### 1.5 Chat page (new, `web/chat.html`, route `/chat`)
+
+Sidebar (new check, history search, delete), conversation, composer (Enter sends; type = auto / claim / article), light/dark, keyboard and screen-reader friendly (`aria-live`, labelled controls), responsive. Inputs: one claim → `/api/jobs`; a URL-only message → `/api/fetch-article` → `/api/articles`; long text → `/api/articles`. Progress is the server's real stage status (no fake progress). Results are expandable six-question cards with JSON export. **History lives in the browser's `localStorage` only** (no server-side Conversation entity yet), and all untrusted text reaches the DOM via `textContent` (a test forbids `innerHTML`). PDFs and images are not supported yet and the UI says so. The existing `/check` and `/article` pages are unchanged.
+
+---
+
+## 2. Mapping runtime roles (Spec §6) to modules
+
+| Spec role | Today | Gap / target module |
+|---|---|---|
+| Orchestrator | `App._run`, `ArticleBook._check`, `search_evidence.investigate` (sequential per claim; cooldown/resume on 429; checkpoints) | DAG with budgets, cancellation and per-claim parallelism with concurrency limits → `pipeline/orchestrator.py` |
+| Ingestion | `article_text.py` (HTML), `safe_fetch.py` | PDF/OCR/image ingestion with provenance and explicit parse failures → `pipeline/ingest/` |
+| Claim extractor | `extract_claims.py` (exact spans, fidelity rules) | attribution/qualifier/temporal fields; compound-claim policy |
+| Coverage auditor | `uncovered_sentences` diagnostic (approximate; not a recall metric) | independent second pass over segments |
+| Query planner | query construction in `search_evidence.py` (claim context kept) | entity/time-aware, neutral + adversarial queries |
+| Supporting evidence agent | `search_evidence` + `acquire_url` (named sources first) | BM25+RRF passage ranking (PLAN slice 5) |
+| Skeptic agent | **none** | blind counter-retrieval arm (PLAN slice 6) |
+| Provenance agent | host/role heuristics only (`input_article`, `same_institution`) | syndication clustering (PLAN slice 8) |
+| Reliability agent | `claim_card.reliability` rubric + `config/source_tiers.yaml` | publish dates, methodology flags |
+| Adjudicator | `judge_evidence.py` (single LLM call + repair) + `verdicts.assess` | evidence-ID-grounded adjudication over audited evidence; disagreement → targeted retrieval, not majority vote |
+| Citation auditor | exact-quote/offset check in `judge_evidence` (layer 1) | layer 2: non-LLM entailment cross-check; fabricated-URL blocking audited on all verdicts |
+| Report composer | `claim_card.build_card` (no new facts) | report header (claims detected/checked/skipped/failed), Markdown export |
+
+Runtime roles are task roles inside one process today; "multi-agent" is a hypothesis to be measured against the single-agent baseline (Spec §6, §10), not a given. Development used separate research and engineering workstreams; those were not independent runtime agents.
+
+---
+
+## 3. Target architecture (adapted to the existing stack)
+
+Keep Python stdlib + the current modules; add only what a slice needs.
+
+```text
+Input (text | URL | PDF | image) ─▶ ingest ─▶ Document(content_hash, segments, parse_status)
+   ─▶ extract ─▶ coverage audit ─▶ prioritise ─▶ per-claim DAG (bounded concurrency, budgets, cancel)
+        ├─ query plan ─▶ support retrieval ─┐          (neither arm sees the other's verdict)
+        └─ query plan ─▶ skeptic retrieval ─┤
+                                           ▼
+        dedupe + provenance clusters ─▶ passage ranking (BM25 ⊕ current scorer, RRF)
+        ─▶ stance + reliability ─▶ adjudicate ─▶ citation audit (L1 verbatim, L2 entailment)
+        ─▶ Verdict(label, evidence_ids, rationale, uncertainty, audit_status, as_of, version) ─▶ ClaimCard ─▶ report
+   Conversation/Message/VerificationRun/AgentTrace persisted server-side (SQLite, stdlib) — SSE for progress
+```
+
+* **Persistence:** artifacts keyed by immutable id + content hash + analysis version (already true for pages and articles). When server-side conversations are needed, use stdlib `sqlite3` (single file, no service); PostgreSQL/Redis/pgvector from Spec §5 are *not* adopted — no workload requires them (documented decision).
+* **Progress:** replace polling with SSE (`GET /api/runs/<id>/events`) once runs are unified; polling is correct but chatty.
+* **Endpoints:** Spec §8's `POST /runs`, `GET /runs/{id}`, `/events`, `/cancel`, `/claims/{id}/reverify`, `/conversations`, `/export` map onto today's `/api/jobs`, `/api/articles` family; introduce `/api/runs` as a facade when the second input type (PDF) lands, not before.
+* **Libraries decided in `research.md` §6 / `skill_registry.md`:** adopt `pypdf` (BSD-3), `pdfplumber`/`pdfminer.six` (MIT), optional `tesseract` subprocess, `bm25s` (MIT); reject PyMuPDF (AGPL). None is installed yet; each is added in the slice that needs it, pinned, with a fallback that reports "not supported" rather than guessing.
+* **Models:** one provider configured (Groq free tier). Provider adapters stay behind `scripts/llm_client.py`; a Grok/OpenAI adapter would be added only with explicit authorization (no paid switch).
+
+---
+
+## 4. Data contracts (Spec §8)
+
+Versioned JSON Schemas in `config/schemas/`:
+
+* `claim_card.v1.json` (`factthread.claim_card/1`) — **enforced**: `tests/test_verdicts_and_cards.py` and `tests/test_chat_page.py` validate every generated card with `tests/schema_lite.py` (a stdlib subset validator; `jsonschema` is not installed). It embeds the `assessment` ( = Spec `Verdict`) schema.
+* `contracts.v1.json` (`factthread.contracts/1`) — target shapes for Document, Claim, Source, Evidence, Verdict, Conversation, Message, VerificationRun, AgentTrace, UserFeedback. Each has an `implemented_as` field (implemented / partial / browser-only / todo). These are **not** enforced yet, and the file says so.
+* Existing: `config/schemas/assessment_response.json`, `evidence_given_input.json` (evidence-given slice), `config/claim.schema.json` (legacy).
+
+Versioning rule: breaking change → new file `*.v2.json` + new `schema` const; the card carries its schema id, the assessment carries `taxonomy_version`, records carry `pipeline_version` and article extraction carries `extraction_fingerprint`.
+
+---
+
+## 5. Security, privacy and quality (Spec §9)
+
+### 5.1 URL fetching / SSRF (implemented: `pipeline/safe_fetch.py`, `tests/test_safe_fetch.py`)
+
+Applied to **every** page the current server fetches: user article URLs (`article_text`) and evidence pages (`acquire_url.fetch_page`, which `search_evidence` uses).
+
+| Control | Implementation |
+|---|---|
+| Scheme allowlist | `http`, `https` only; `file:`, `ftp:`, `gopher:`, `javascript:`, scheme-relative URLs refused |
+| Ports | 80, 443, 8080, 8443 only |
+| Credentials in URL | refused |
+| Private networks | host resolved by us; **every** returned address must be globally routable (rejects loopback, RFC1918, link-local incl. `169.254.169.254`, CGNAT, multicast, reserved, unspecified, IPv4-mapped/6to4 of those). Decimal/hex/short IPv4 spellings are caught because the check runs on the resolved address |
+| DNS rebinding | the validated address is pinned with `curl --resolve host:port:ip`, so a second DNS answer cannot redirect the connection |
+| Redirects | curl never follows redirects (`-L` not used, `--proto-redir =http,https`); this module follows ≤5 hops and re-validates each hop |
+| Time / size | `--max-time` 30 s per hop; body streamed and cut at 5 MB (marked `truncated`); article text further capped at 12,000 chars at a paragraph boundary |
+| Failure handling | refusals and errors are returned as statuses (`blocked: …`), never raised, never turned into a verdict |
+
+Verified offline with faked DNS/curl (21+ cases) and live against `example.com`, `iana.org` (real redirect), `127.0.0.1`, `localhost`. **Known limits:** (a) if a process-level HTTP proxy is configured, curl delegates name resolution to the proxy and the pin is bypassed — do not run against untrusted URLs behind a proxy you do not control; (b) no `robots.txt` handling and no content-type allowlist yet; (c) the legacy path below.
+
+### 5.2 Third-party reader fallback (`r.jina.ai`) — verified isolated
+
+`pipeline/fetch_article.py` still defines `JINA_PREFIX = "https://r.jina.ai/"` and, when a direct GET fails, sends the user's URL to that third-party service. **It is reachable only from the legacy `web/server.py` (port 8000 demo).** The current path (`check_server.py` → `article_text.py` / `acquire_url.py` / `safe_fetch.py`) never imports it, contains no reference to it, and issues requests only to the validated target; `tests/test_safe_fetch.py::NoThirdPartyReaderTests` asserts both. The legacy fetcher received only a pre-check (`safe_fetch.validate_url`); its `requests.get(..., allow_redirects=True)` still follows redirects without per-hop validation, and the Jina fallback is a privacy leak for private URLs. **Recommendation:** do not run the legacy server on untrusted input; remove the fallback when the legacy demo is retired (PLAN, hardening slice).
+
+### 5.3 Other controls — status
+
+| Control | Status |
+|---|---|
+| Secrets | keys only in gitignored `.env`/process env, read server-side; cards contain no provider fields (a test greps the serialized card for key-like strings); `_safe_error` redacts key-like text. `.env.example` has placeholders only |
+| Prompt injection | judge prompt treats evidence as data; output is schema-validated and quotes are checked against stored text; page text cannot trigger actions. Dedicated adversarial fixtures: **todo** (PLAN slice 10) |
+| XSS | chat page uses `textContent` only; links limited to `http(s)`; `rel="noopener noreferrer"` |
+| File upload / PDF / image parsing | **not implemented** (no upload endpoint exists, so no new attack surface); requirements for the future slice: magic-byte/MIME check, size and page caps, subprocess sandbox, no script execution, OCR resource limits |
+| Privacy | the server binds to 127.0.0.1; no accounts; chat history is browser-local; saved articles/jobs are under gitignored `data/web/`; retrieval queries go to DuckDuckGo and passages to Groq — stated in the README. Deletion of server-side data: manual (delete files) — **todo** |
+| Rate limits / auth | single local user; no auth or ownership model; **todo** before any multi-user deployment |
+| Image authenticity | out of scope; OCR/visible-text checking does not establish manipulation (to be stated in the UI when images land) |
+
+---
+
+## 6. Decisions worth knowing
+
+1. **Stay on the stdlib stack** (no Next.js/FastAPI/Postgres/Redis) — allowed by Spec §5 ("prefer current repo stack"); revisit only when a measured need appears.
+2. **Reserved labels are not heuristically inferred.** `misleading`, `outdated`, `partially_supported` stay unproduced until a judge change is evaluated; inventing them from keywords would violate "no forced verdicts".
+3. **A failed search is never a label** (R9); a finished empty search is `insufficient_evidence` (R8) with the reason kept.
+4. **Reliability is a transparent rubric**, not a score; `high` is assigned only with a high-authority source *and* a passed audit.
+5. **Prompts were not touched** in this slice; every new behaviour is deterministic code over saved fields, so existing baselines and the judge/extraction evaluations remain comparable.
