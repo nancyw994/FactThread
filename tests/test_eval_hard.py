@@ -193,6 +193,47 @@ class PipelineRunTests(unittest.TestCase):
             self.assertEqual(second["claims"][0]["verdict"], "supported")
             self.assertEqual(second["seeded_from"], str(base / "pipeline_shipped.json"))
 
+    def test_resume_checkpoint_skips_finished_claims_and_never_scores_a_pause_as_abstention(self) -> None:
+        cases = [
+            {**self.cases[0], "id": "hard_a", "claim": "Spain beat Argentina 1-0 in the final, with Ferran Torres scoring in the 106th minute."},
+            {**self.cases[0], "id": "hard_b", "claim": "Spain beat Argentina 1-0 in the final, with Ferran Torres scoring in the 106th minute of play."},
+            {**self.cases[0], "id": "hard_c", "claim": "Spain beat Argentina 1-0 in the final, with Ferran Torres scoring in the 106th minute, said officials."},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out = base / "pipeline_shipped.json"
+            eval_hard.run_pipeline(cases, name="shipped", out_path=out, search=self._search, getter=self._getter,
+                                   complete=self._complete, cache_dir=base / "cache")
+            saved = json.loads(out.read_text(encoding="utf-8"))
+            by_id = {c["id"]: c for c in saved["claims"]}
+            # simulate an interrupted run: a: finished, b: provider pause (not run), c: reply failed validation
+            by_id["hard_b"].update({"verdict": None, "judge_status": "not_run", "validation_status": None, "citation_passed": None})
+            by_id["hard_c"].update({"verdict": None, "judge_status": "validation_failed", "validation_status": "validation_failed", "citation_passed": False})
+            out.write_text(json.dumps(saved), encoding="utf-8")
+            judged: list[str] = []
+
+            def counting_complete(system: str, user: str) -> str:
+                judged.append(user)
+                return self._complete(system, user)
+
+            searched: list[str] = []
+            result = eval_hard.run_pipeline(
+                cases, name="shipped", out_path=out,
+                search=lambda q, n: (searched.append(q), self._search(q, n))[1],
+                getter=self._getter, complete=counting_complete, cache_dir=base / "cache")
+            self.assertEqual(searched, [], "finished retrieval is not repeated on resume")
+            self.assertEqual(len(judged), 1, "only the paused claim is judged; the finished and the failed-validation ones are kept")
+            rows = {c["id"]: c for c in result["claims"]}
+            self.assertEqual(rows["hard_a"]["verdict"], "supported")
+            self.assertEqual(rows["hard_b"]["verdict"], "supported")
+            self.assertEqual(rows["hard_c"]["judge_status"], "validation_failed")
+            # an unfinished claim scores as "no verdict", never as insufficient_evidence
+            rows["hard_b"].update({"verdict": None, "judge_status": "rate_limited"})
+            recs = {r["id"]: r for r in eval_hard.pipeline_records(result, cases)}
+            self.assertIsNone(recs["hard_b"]["pred"])
+            self.assertIsNone(recs["hard_c"]["pred"])
+            self.assertEqual(recs["hard_a"]["pred"], "supported")
+
     def test_run_dir_scoring_pairs_direct_with_pipeline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

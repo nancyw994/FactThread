@@ -249,8 +249,12 @@ def investigate(
     progress: Callable[[str, dict[str, Any]], None] | None = None,
     input_source_url: str | None = None,
     skeptic: bool = False,
+    retry_validation_failed: bool = True,
 ) -> dict[str, Any]:
     """Search, fetch, and judge. A saved run is reused and only unfinished stages run again.
+
+    ``retry_validation_failed=False`` keeps a judge reply that already failed citation validation as the
+    final outcome of that claim (an evaluation must not re-roll a model answer it did not like).
 
     ``skeptic`` adds the independent counter-search arm and adjudication (Slice 6, off by default).
     """
@@ -310,7 +314,7 @@ def investigate(
                 record["judge_status"] = "not_run"
                 _note(record, "The model was not called because the provider rate limit continued. Saved evidence is kept. The claim is not treated as false.")
             continue
-        if not _needs_judge(record, judge):
+        if not _needs_judge(record, judge, retry_validation_failed=retry_validation_failed):
             continue
         provider, model_name = _model_identity(model)
         record["provider"] = provider
@@ -913,12 +917,14 @@ def _mark_evidence(record: dict[str, Any]) -> None:
     record["evidence_found"] = bool(record.get("passages"))
 
 
-def _needs_judge(record: dict[str, Any], judge: str) -> bool:
+def _needs_judge(record: dict[str, Any], judge: str, *, retry_validation_failed: bool = True) -> bool:
     if judge == "none" or not record.get("evidence_found"):
         return False
     if record.get("judge_status") == "completed" and record.get("verdict") in VERDICTS:
         return False
     if record.get("judge_status") == "failed":
+        return False
+    if not retry_validation_failed and record.get("judge_status") == "validation_failed":
         return False
     return True
 

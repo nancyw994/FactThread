@@ -180,6 +180,7 @@ def run_pipeline(
                 allow_openrouter_fallback=False, allow_paid=False,
                 complete=complete, previous=previous, checkpoint=out_path, cache_dir=cache_dir, progress=progress,
                 sleeper=sleep, skeptic=name in SKEPTIC_VARIANTS,
+                retry_validation_failed=False,  # a model reply that failed validation is that run's outcome, not re-rolled
             )
             previous = result
             waiting = [c for c in result["claims"] if c.get("judge_status") == "rate_limited" or c.get("search_status") == "search_unavailable"
