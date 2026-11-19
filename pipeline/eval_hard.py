@@ -96,8 +96,21 @@ def _tag_calls(meter: Any, pacer: eval_run.Pacer, live: Callable[[str, str], str
     return complete
 
 
+@contextlib.contextmanager
+def _passages_per_page(k: int):
+    import acquire_url
+
+    old = acquire_url.PASSAGES_PER_PAGE
+    acquire_url.PASSAGES_PER_PAGE = k
+    try:
+        yield
+    finally:
+        acquire_url.PASSAGES_PER_PAGE = old
+
+
 VARIANTS: dict[str, Callable[[], contextlib.AbstractContextManager]] = {
     "shipped": contextlib.nullcontext,
+    "multi_passage": lambda: _passages_per_page(3),  # Slice 4b: primary + next-ranked passages, same retrieval
 }
 
 

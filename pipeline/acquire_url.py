@@ -109,11 +109,16 @@ def evidence_for_claim(
     if page.get("truncated"):
         return _undecided(row, "truncated", "The page content was truncated before a passage could be checked.")
     passage = _best_paragraph(claim, page["source_id"], body)
+    extras: list[dict[str, Any]] = []
+    if PASSAGES_PER_PAGE > 1:
+        passage, extras = _ranked_passages(claim, page["source_id"], body, passage, PASSAGES_PER_PAGE)
     if passage is None:
         return _undecided(row, "passage_not_found", "The page was read, but no paragraph contained this claim's anchors.")
     acquire_evidence._require_match(body, passage)
+    for extra in extras:
+        acquire_evidence._require_match(body, extra)
     row["status"] = "ready"
-    row["passages"] = [passage]
+    row["passages"] = [passage, *extras]
     row["reason"] = "The cited paragraph is an exact slice of the fetched text. The page is not marked as a complete document."
     return row
 
@@ -681,6 +686,41 @@ def _omission_row(
 
 
 PASSAGE_WINDOW = 900
+# Slice 4b. How many passages one page may contribute to the judge. 1 = the shipped behaviour
+# (the single best paragraph). >1 adds the next-ranked passages (BM25 fused with the existing
+# scorer, see pipeline/passages.py) AFTER the primary one, which stays first. Off by default.
+PASSAGES_PER_PAGE = 1
+
+
+def _overlaps(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    return a["start"] < b["end"] and b["start"] < a["end"]
+
+
+def _ranked_passages(
+    claim: str, source_id: str, body: str, primary: dict[str, Any] | None, k: int
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """(primary, extras): the shipped selector's passage stays first; ranked extras never overlap it.
+
+    When the shipped selector finds nothing, the top gated fused-rank passage becomes the primary
+    (marked ``selector: rrf_fallback``). Every passage is an exact slice of ``body``.
+    """
+    import passages as ranked
+
+    picked = ranked.select(claim, source_id, body, k=k + 1, method="rrf")
+    kept: list[dict[str, Any]] = []
+    for item in picked:
+        passage = {"source_id": source_id, "quote": item["quote"], "start": item["start"], "end": item["end"]}
+        if primary is not None and _overlaps(primary, passage):
+            continue
+        if any(_overlaps(other, passage) for other in kept):
+            continue
+        kept.append(passage)
+    if primary is None:
+        if not kept:
+            return None, []
+        first = {**kept[0], "selector": "rrf_fallback"}
+        return first, kept[1:k]
+    return primary, kept[: k - 1]
 _SENTENCE_END = re.compile(r"[.!?。！？][\"'”’)\]]*(?:\s|$)")
 
 

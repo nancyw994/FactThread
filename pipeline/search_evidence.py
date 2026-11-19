@@ -37,6 +37,7 @@ OUT = ROOT / "data" / "dev" / "search" / "last_search.json"
 MAX_QUERIES = 2
 MAX_CANDIDATES = 5
 MAX_PAGES = 3
+EXTRA_MARGIN = 1500  # context kept free when ranked extra passages are added (Slice 4b)
 PIPELINE_VERSION = "source-selection-5"
 CACHE_VERSION = "page-body-v1"
 DEFAULT_PROVIDER = "groq"
@@ -778,6 +779,18 @@ def _fetch_view(record: dict[str, Any], item: dict[str, str], page: dict[str, An
             "end": passage.get("end"),
             "quote": passage.get("quote"),
         }
+        extras = [
+            {
+                "source_id": extra.get("source_id"),
+                "url": page.get("final_url") or item["url"],
+                "start": extra.get("start"),
+                "end": extra.get("end"),
+                "quote": extra.get("quote"),
+            }
+            for extra in (row.get("passages") or [])[1:]
+        ] if row.get("status") == "ready" else []
+        if extras:
+            fetched["extra_passages"] = extras
     return fetched
 
 
@@ -898,6 +911,7 @@ def _judge_record(
 ) -> None:
     pages: list[dict[str, Any]] = []
     passages: list[dict[str, Any]] = []
+    extras: list[dict[str, Any]] = []
     sources: list[dict[str, Any]] = []
     by_url = {item["url"]: item for item in record.get("selected") or []}
     for fetched in record.get("fetches") or []:
@@ -920,6 +934,14 @@ def _judge_record(
             passage["source_role"] = "input_article"
             passage["independent"] = False
         passages.append(passage)
+        if row.get("status") == "ready":
+            for extra in (row.get("passages") or [])[1:]:
+                extra = dict(extra)
+                extra["url"] = passage["url"]
+                if is_input:
+                    extra["source_role"] = "input_article"
+                    extra["independent"] = False
+                extras.append(extra)
         pages.append(page)
         sources.append(
             {
@@ -936,6 +958,16 @@ def _judge_record(
             "end": passage.get("end"),
             "quote": passage.get("quote"),
         }
+    # Slice 4b: ranked extras follow every page's primary passage and are dropped (lowest rank first)
+    # when the packet would not fit the judge's context. Primaries are never dropped here.
+    if extras and passages:
+        room = acquire_url.CONTEXT_LIMIT - EXTRA_MARGIN - sum(len(str(p.get("quote") or "")) for p in passages)
+        for extra in extras:
+            size = len(str(extra.get("quote") or ""))
+            if size <= room:
+                passages.append(extra)
+                room -= size
+        record["passages_per_page"] = acquire_url.PASSAGES_PER_PAGE
     record["passages"] = [
         {"source_id": item.get("source_id"), "url": item.get("url"), "start": item.get("start"), "end": item.get("end"), "quote": item.get("quote")}
         for item in passages
