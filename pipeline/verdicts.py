@@ -50,7 +50,9 @@ R9  The judge never ran because retrieval *failed* (search unavailable, or every
 
 ``insufficient_evidence`` carries a ``reason_code`` so a failed search is not
 confused with an empty one: retrieval_failed / no_source_found /
-evidence_not_decisive / citation_audit_failed.
+evidence_not_decisive / citation_audit_failed / unresolved_conflict (two independent
+retrieval arms found credible, conflicting evidence that targeted rounds did not resolve; the
+conflict stays on the card).
 """
 
 from __future__ import annotations
@@ -131,6 +133,8 @@ def workflow_state(record: dict[str, Any], *, active: str | None = None) -> str:
 
 def insufficient_reason(record: dict[str, Any]) -> str:
     search = record.get("search_status")
+    if (record.get("adjudication") or {}).get("reason_code") == "unresolved_conflict":
+        return "unresolved_conflict"
     if record.get("citation_passed") is False:
         return "citation_audit_failed"
     if search in {"search_unavailable", "search_rate_limited"}:

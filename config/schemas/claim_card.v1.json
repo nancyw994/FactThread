@@ -69,8 +69,19 @@
       "type": "object",
       "required": ["status", "independent_counter_search", "items", "note"],
       "properties": {
-        "status": {"enum": ["found", "not_found_in_retrieved", "search_failed", "not_searched"]},
-        "independent_counter_search": {"type": "boolean", "description": "False until a skeptic retrieval agent exists."},
+        "status": {"enum": ["found", "not_found_in_retrieved", "search_failed", "not_searched", "conflict_resolved", "conflict_unresolved"]},
+        "independent_counter_search": {"type": "boolean", "description": "True only when the independent counter-search arm ran (found something or found nothing); false when it was off or failed."},
+        "counter_search": {
+          "type": "object",
+          "required": ["status"],
+          "properties": {
+            "status": {"enum": ["ran", "failed", "none_found", "not_run"]},
+            "reason": {"type": ["string", "null"]},
+            "queries": {"type": "array", "items": {"type": ["string", "null"]}},
+            "verdict": {"type": ["string", "null"]},
+            "adjudication": {"type": "object"}
+          }
+        },
         "items": {"type": "array", "items": {"$ref": "#/$defs/evidence_item"}},
         "note": {"type": "string"}
       }

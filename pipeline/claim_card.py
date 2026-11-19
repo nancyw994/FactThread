@@ -55,6 +55,7 @@ _REASON_ZH = {
     "no_source_found": "没有找到可读取的来源。",
     "evidence_not_decisive": "读到了相关页面，但证据不足以支持或反驳。",
     "citation_audit_failed": "引用校验未通过，模型结论未发布。",
+    "unresolved_conflict": "两路独立检索发现了可信但相互冲突的证据，定向复核后仍无法解决，因此不发布结论。",
 }
 
 _TIERS_PATH = Path(__file__).resolve().parents[1] / "config" / "source_tiers.yaml"
@@ -244,7 +245,51 @@ def _q1(record: dict[str, Any], candidate: dict[str, Any] | None) -> dict[str, A
     }
 
 
+def _counter_items(refs: list[dict[str, Any]], stance: str) -> list[dict[str, Any]]:
+    return [
+        {"quote": r.get("quote") or "", "url": r.get("url") or "", "title": "", "source_role": "auxiliary", "stance": stance, "cited": True}
+        for r in refs or []
+        if r.get("quote")
+    ]
+
+
 def _q4(record: dict[str, Any], assessment: dict[str, Any], items: list[dict[str, Any]], pages: list[dict[str, Any]]) -> dict[str, Any]:
+    out = _q4_base(record, assessment, items, pages)
+    counter = record.get("counter_search")
+    if not counter:
+        return out
+    status = counter.get("status") or "not_run"
+    adj = record.get("adjudication") or {}
+    out["independent_counter_search"] = status in {"ran", "none_found"}
+    out["counter_search"] = {
+        "status": status,
+        "reason": counter.get("reason"),
+        "queries": [q.get("query") for q in counter.get("queries") or []],
+        "verdict": counter.get("verdict"),
+        "adjudication": {k: adj.get(k) for k in ("rule", "state", "reason_code", "final_verdict") if k in adj} | {"rounds": len(adj.get("rounds") or [])},
+    }
+    if adj.get("conflict"):
+        primary = record.get("primary_outcome") or {}
+        sides = _counter_items(primary.get("evidence_refs") or [], {"supported": "supports", "refuted": "refutes"}.get(primary.get("verdict") or "", "considered"))
+        sides += _counter_items((counter.get("arm") or {}).get("evidence_refs") or [], {"supported": "supports", "refuted": "refutes"}.get(counter.get("verdict") or "", "considered"))
+        if adj.get("state") == "resolved":
+            out.update(status="conflict_resolved", items=out["items"] or sides,
+                       note="两路独立检索一度冲突，经定向复核后得出结论；冲突的两侧证据都保留在记录里。")
+        else:
+            out.update(status="conflict_unresolved", items=sides,
+                       note="两路独立检索发现了可信但冲突的证据，定向复核后仍无法解决，所以弃权；这不是“没有反证”。")
+    elif status == "failed":
+        out["note"] = "独立反证检索没有完成（" + str(counter.get("reason") or "原因未记录") + "），所以不能断定没有反证。"
+        if out["status"] == "not_found_in_retrieved":
+            out["status"] = "search_failed"
+    elif status == "none_found":
+        out["note"] = "独立反证检索已运行，没有找到新的可读相关页面；这不等于反证不存在。"
+    elif status == "ran" and out["status"] == "not_found_in_retrieved":
+        out["note"] = "独立反证检索已运行，没有发现与结论冲突的可信证据；这不等于反证不存在。"
+    return out
+
+
+def _q4_base(record: dict[str, Any], assessment: dict[str, Any], items: list[dict[str, Any]], pages: list[dict[str, Any]]) -> dict[str, Any]:
     label = assessment.get("label")
     search = record.get("search_status") or "not_run"
     base = {"independent_counter_search": False}

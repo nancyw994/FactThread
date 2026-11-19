@@ -76,10 +76,14 @@ def _strip_judgement(record: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def seed_from(path: Path, current_version: str) -> dict[str, Any]:
-    """Reuse search results and fetched pages of a saved run; drop every judgement. Recorded in the manifest."""
+def seed_from(path: Path, current_version: str, *, keep_judgement: bool = False) -> dict[str, Any]:
+    """Reuse search results and fetched pages of a saved run; drop every judgement unless ``keep_judgement``.
+
+    ``keep_judgement`` is for the skeptic arm, which is layered ON the saved primary judgement so the
+    comparison isolates the arm. Both are recorded in the run file (``seeded_from``).
+    """
     saved = loaders.read_json(path)
-    claims = [_strip_judgement(row) for row in saved["claims"]]
+    claims = [copy.deepcopy(row) if keep_judgement else _strip_judgement(row) for row in saved["claims"]]
     for row in claims:
         row["pipeline_version"] = current_version  # retrieval is deliberately carried over from the seed run
     return {"claims": claims}
@@ -111,7 +115,11 @@ def _passages_per_page(k: int):
 VARIANTS: dict[str, Callable[[], contextlib.AbstractContextManager]] = {
     "shipped": contextlib.nullcontext,
     "multi_passage": lambda: _passages_per_page(3),  # Slice 4b: primary + next-ranked passages, same retrieval
+    "skeptic": contextlib.nullcontext,                 # Slice 6: shipped primary result + counter-search arm
 }
+SKEPTIC_VARIANTS = frozenset({"skeptic"})
+KEEP_JUDGEMENT = frozenset({"skeptic"})
+DEFAULT_SEED_FILE = {"multi_passage": "pipeline_shipped.json", "skeptic": "pipeline_shipped.json"}
 
 
 def run_pipeline(
@@ -128,6 +136,7 @@ def run_pipeline(
     max_rounds: int = 6,
     sleep: Callable[[float], None] = time.sleep,
     resume_wait_s: float = 90.0,
+    pipeline_version: str | None = None,
 ) -> dict[str, Any]:
     """Run search -> fetch -> judge for ``cases`` under a variant; resumes a partial ``out_path``.
 
@@ -153,7 +162,7 @@ def run_pipeline(
         previous = loaders.read_json(out_path)
         calls_by_id.update(previous.get("live_calls") or {})
     elif seed is not None:
-        previous = seed_from(seed, search_evidence.PIPELINE_VERSION)
+        previous = seed_from(seed, search_evidence.PIPELINE_VERSION, keep_judgement=name in KEEP_JUDGEMENT)
     variant = VARIANTS[name]
 
     def progress(stage: str, record: dict[str, Any]) -> None:
@@ -170,10 +179,11 @@ def run_pipeline(
                 search=search, getter=getter, judge="llm", model=model if live else "stub-model",
                 allow_openrouter_fallback=False, allow_paid=False,
                 complete=complete, previous=previous, checkpoint=out_path, cache_dir=cache_dir, progress=progress,
-                sleeper=sleep,
+                sleeper=sleep, skeptic=name in SKEPTIC_VARIANTS,
             )
             previous = result
-            waiting = [c for c in result["claims"] if c.get("judge_status") == "rate_limited" or c.get("search_status") == "search_unavailable"]
+            waiting = [c for c in result["claims"] if c.get("judge_status") == "rate_limited" or c.get("search_status") == "search_unavailable"
+                       or (name in SKEPTIC_VARIANTS and c.get("judge_status") == "completed" and not c.get("adjudication"))]
             if not waiting or not live:
                 break
             sleep(resume_wait_s)
@@ -254,6 +264,42 @@ def score_system(records: list[dict[str, Any]], cases: list[dict[str, Any]], opt
     return scored
 
 
+def skeptic_summary(data: dict[str, Any]) -> dict[str, Any]:
+    """Counts of counter-search outcomes and adjudication states, plus the extra model cost of the arm."""
+    claims = data["claims"]
+    counter = [c.get("counter_search") or {} for c in claims]
+    adj = [c.get("adjudication") or {} for c in claims]
+    usage = [c.get("call_usage") or {} for c in claims if c.get("counter_search")]
+    tokens = [int(u.get("prompt_tokens") or 0) + int(u.get("completion_tokens") or 0) for u in usage]
+    calls = [int(u.get("calls") or 0) for u in usage]
+    elapsed = [float(u.get("elapsed_s") or 0) for u in usage]
+    count = lambda items: {k: items.count(k) for k in sorted(set(items))}  # noqa: E731
+    return {
+        "claims_with_arm": sum(1 for c in counter if c),
+        "counter_status": count([c.get("status") for c in counter if c]),
+        "adjudication_rule": count([a.get("rule") for a in adj if a]),
+        "adjudication_state": count([a.get("state") for a in adj if a]),
+        "conflicts": sum(1 for a in adj if a.get("conflict")),
+        "rounds_run": sum(len(a.get("rounds") or []) for a in adj),
+        "verdict_changed": sum(1 for c in claims if c.get("adjudication") and c.get("primary_outcome") and c.get("verdict") != c["primary_outcome"].get("verdict")),
+        "rescue_would_change": sum(1 for a in adj if a.get("rescue_verdict")),
+        "extra_model_calls": sum(calls), "extra_tokens_total": sum(tokens),
+        "extra_tokens_per_claim_mean": (sum(tokens) / len(tokens)) if tokens else None,
+        "extra_model_seconds_per_claim_p50": m.percentile(elapsed, 50) if elapsed else None,
+        "extra_model_seconds_per_claim_p95": m.percentile(elapsed, 95) if elapsed else None,
+    }
+
+
+def rescue_records(records: list[dict[str, Any]], data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Optional S5 policy: adopt a decisive, cited counter verdict when the primary was not decisive."""
+    rescue = {c["id"]: (c.get("adjudication") or {}).get("rescue_verdict") for c in data["claims"]}
+    out = []
+    for rec in records:
+        verdict = rescue.get(rec["id"])
+        out.append({**rec, "pred": verdict, "pred_raw": verdict, "citation_saved_passed": True, "citation_recheck": None} if verdict else dict(rec))
+    return out
+
+
 def paired(a: list[dict[str, Any]], b: list[dict[str, Any]], opts: dict[str, Any]) -> dict[str, Any]:
     """System a minus system b on the same items: accuracy and false-supported (per-item indicators)."""
     idx = {r["id"]: r for r in b}
@@ -279,16 +325,24 @@ def evaluate_run_dir(run_dir: Path, opts: dict[str, Any], cases: list[dict[str, 
             data = loaders.read_json(path)
             records = pipeline_records(data, cases)
             served = sorted({n for c in data["claims"] for n in (c.get("call_usage") or {}).get("served_models") or []})
-            systems[path.stem.removeprefix("pipeline_")] = {
+            name = path.stem.removeprefix("pipeline_")
+            systems[name] = {
                 "era": loaders.era_of(served, fallback="no-model"), "records": records,
                 "usage": {"served_models": served}, "file": path.name,
-                "pipeline_version": data.get("pipeline_version"), "seeded_from": data.get("seeded_from")}
+                "pipeline_version": data.get("pipeline_version"), "seeded_from": data.get("seeded_from"),
+                "arm": skeptic_summary(data) if name in SKEPTIC_VARIANTS else None}
+            if name in SKEPTIC_VARIANTS:  # same saved arm outputs, optional rescue policy applied offline
+                systems[name + "_rescue"] = {
+                    "era": systems[name]["era"], "records": rescue_records(records, data), "usage": {"served_models": served},
+                    "file": path.name + " (rescue policy applied offline)", "pipeline_version": data.get("pipeline_version"),
+                    "seeded_from": data.get("seeded_from"), "arm": None}
     out: dict[str, Any] = {"n_claims": len(cases), "systems": {}, "paired_vs_direct": {}, "paired_vs_shipped": {}}
     for name, system in systems.items():
         wanted = {c["id"] for c in cases}
         records = [r for r in system["records"] if r["id"] in wanted]
         out["systems"][name] = {"era": system["era"], "file": system["file"], "pipeline_version": system.get("pipeline_version"),
-                                "seeded_from": system.get("seeded_from"), "metrics": score_system(records, cases, opts)}
+                                "seeded_from": system.get("seeded_from"), "arm": system.get("arm"),
+                                "metrics": score_system(records, cases, opts)}
         system["records"] = records
     for name in systems:
         if name != "direct" and "direct" in systems:
@@ -336,6 +390,15 @@ def render(results: dict[str, Any]) -> str:
               "| variant | accuracy diff | false-supported diff (n items) | only variant correct | only shipped correct |", "|---|---|---|---|---|"]
         for name, d in results["paired_vs_shipped"].items():
             L.append(f"| {name} | {m.fmt_ci(d['accuracy_diff'])} | {m.fmt_ci(d['false_supported_diff'])} ({d['false_supported_diff']['n_items']}) | {d['a_only_correct']} | {d['b_only_correct']} |")
+    for name, system in results["systems"].items():
+        arm = system.get("arm")
+        if arm:
+            L += ["", f"Skeptic arm ({name}) on {arm['claims_with_arm']} claims with a completed primary judgement: counter-search status {arm['counter_status']}; "
+                  f"adjudication rule {arm['adjudication_rule']}, state {arm['adjudication_state']}; conflicts {arm['conflicts']}, targeted rounds run {arm['rounds_run']}, "
+                  f"published verdict changed on {arm['verdict_changed']} claims; the optional rescue policy would change {arm['rescue_would_change']}. "
+                  f"EXTRA model cost over the shipped pipeline: {arm['extra_model_calls']} calls, {arm['extra_tokens_total']} tokens "
+                  f"({m.fmt(arm['extra_tokens_per_claim_mean'], 0)} per claim), "
+                  f"{m.fmt(arm['extra_model_seconds_per_claim_p50'], 1)} s p50 / {m.fmt(arm['extra_model_seconds_per_claim_p95'], 1)} s p95 of model time per claim (search and fetch time not included)."]
     L += ["", "Weak labels: 3 of 5 unverifiable items are `search-negative` (no source found as of 2026-11-19); `primary-source` accuracy is reported in results.json (`primary_source_only`).", ""]
     return "\n".join(L)
 
@@ -378,7 +441,8 @@ def main(argv: list[str] | None = None) -> int:
             if name == "direct":
                 run_direct(doc, run_dir / "direct.json")
             elif name in VARIANTS:
-                run_pipeline(doc["cases"], name=name, out_path=run_dir / f"pipeline_{name}.json", seed=args.seed_retrieval)
+                seed_path = args.seed_retrieval or ((run_dir / DEFAULT_SEED_FILE[name]) if name in DEFAULT_SEED_FILE else None)
+                run_pipeline(doc["cases"], name=name, out_path=run_dir / f"pipeline_{name}.json", seed=seed_path)
             else:
                 parser.error(f"unknown system {name!r}; known: direct, {', '.join(VARIANTS)}")
     results = evaluate_run_dir(run_dir, opts, doc["cases"])

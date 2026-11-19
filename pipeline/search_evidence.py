@@ -248,8 +248,12 @@ def investigate(
     only: set[str] | None = None,
     progress: Callable[[str, dict[str, Any]], None] | None = None,
     input_source_url: str | None = None,
+    skeptic: bool = False,
 ) -> dict[str, Any]:
-    """Search, fetch, and judge. A saved run is reused and only unfinished stages run again."""
+    """Search, fetch, and judge. A saved run is reused and only unfinished stages run again.
+
+    ``skeptic`` adds the independent counter-search arm and adjudication (Slice 6, off by default).
+    """
     search = search or configured_search
     saved = {str(item.get("id")): item for item in (previous or {}).get("claims") or []}
     claims: list[dict[str, Any]] = []
@@ -345,6 +349,24 @@ def investigate(
         _checkpoint(checkpoint, claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback)
         if record["judge_status"] == "rate_limited":
             judge_paused = True
+    if skeptic:
+        import skeptic as skeptic_arm
+
+        skeptic_arm.apply(
+            claims,
+            only=only,
+            search=search,
+            getter=getter,
+            complete=complete,
+            model=model,
+            cache_dir=store,
+            sleeper=sleeper,
+            rng=rng,
+            allow_openrouter_fallback=allow_openrouter_fallback,
+            allow_paid=allow_paid,
+            progress=progress,
+            checkpoint=lambda: _checkpoint(checkpoint, claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback),
+        )
     return _payload(claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback)
 
 
@@ -395,7 +417,7 @@ def _adopt(case: dict[str, Any], index: int, old: dict[str, Any] | None) -> dict
     record["fetches"] = list(saved.get("fetches") or [])
     record["passages"] = list(saved.get("passages") or [])
     record["sources"] = list(saved.get("sources") or [])
-    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found"):
+    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page"):
         if field in saved:
             record[field] = saved[field]
     record["human_label"] = case.get("human_label", saved.get("human_label"))
@@ -488,14 +510,20 @@ def _continue_search(
     sleeper: Callable[[float], None],
     rng: Callable[[], float],
     tries: int,
+    queries: list[str] | None = None,
+    exclude: set[str] | None = None,
 ) -> tuple[bool, int]:
-    """Run queries that are not already saved. Returns whether search must pause, and the try count."""
+    """Run queries that are not already saved. Returns whether search must pause, and the try count.
+
+    ``queries`` replaces the claim-derived queries and ``exclude`` holds URL keys that must not be
+    returned again; both are used only by the skeptic arm (pipeline/skeptic.py).
+    """
     done = {item["query"] for item in record["queries"] if item.get("status") == "ok"}
-    seen = {_url_key(item["url"]) for item in record["candidates"]}
+    seen = {_url_key(item["url"]) for item in record["candidates"]} | set(exclude or ())
     paused = False
     errors: list[str] = []
     record["queries"] = [item for item in record["queries"] if item.get("status") == "ok"]
-    for query in build_queries(record["claim"]):
+    for query in (queries if queries is not None else build_queries(record["claim"])):
         if len(record["candidates"]) >= MAX_CANDIDATES or query in done:
             continue
         hits, error, paused, tries = _search_once(search, query, sleeper=sleeper, rng=rng, tries=tries)

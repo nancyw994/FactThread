@@ -83,7 +83,7 @@ Built deterministically from a saved record plus the extraction candidate; nothi
 | 1 What is claimed | normalized claim, exact original span + character ranges, fact type, `missing_context` | speaker/attribution, time/place and qualifiers are **not extracted as fields yet** → `not_extracted` lists them |
 | 2 Evidence | cited `evidence_refs` with real URL, exact quote, role, stance; pages read with status | `stance` is `considered` unless a label was published |
 | 3 Reliability | rubric `reliability-rubric-1`: authority, directness, recency, independence, methodology → high/medium/low/unknown with reasons | recency and methodology are always `unknown`; independence never exceeds `medium` (syndication not analysed); no numeric score |
-| 4 Contradiction | `found` / `not_found_in_retrieved` / `search_failed` / `not_searched` | `independent_counter_search` is **false** until a skeptic arm exists; "not found" is never worded as "does not exist" |
+| 4 Contradiction | `found` / `not_found_in_retrieved` / `search_failed` / `not_searched` / `conflict_resolved` / `conflict_unresolved`, plus a `counter_search` block (`ran` / `failed` / `none_found` / `not_run`, its queries and verdict, the adjudication rule and rounds) | `independent_counter_search` is **true** only when the skeptic arm (`pipeline/skeptic.py`, opt-in) ran; "not found" is never worded as "does not exist"; a failed counter-search is `failed`, not `none_found` |
 | 5 Uncertainty | typed items: extraction, retrieval, source, inference, temporal | states that the code verifies quotes verbatim, **not** entailment |
 | 6 Rationale | the validated explanation, `grounded_in` evidence ids | hidden when the audit failed or no label was published |
 
