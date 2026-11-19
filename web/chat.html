@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FactThread · 对话式核查</title>
+  <style>
+    :root {
+      --bg: #f8f6f1; --panel: #ffffff; --ink: #101828; --muted: #667085; --line: #eaecf0;
+      --accent: #155eef; --accent-ink: #ffffff; --side: #101828; --side-ink: #ffffffd9;
+      --ok: #0f7b4c; --bad: #b42318; --warn: #b54708; --soft: #f2f4f7;
+    }
+    :root[data-theme="dark"] {
+      --bg: #0b0f17; --panel: #161c28; --ink: #e8ecf4; --muted: #9aa4b5; --line: #263041;
+      --accent: #6b9bff; --accent-ink: #0b0f17; --side: #070a10; --side-ink: #e8ecf4d9;
+      --ok: #4cc38a; --bad: #ff8a80; --warn: #f5b25c; --soft: #1d2533;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-family: ui-sans-serif, system-ui, sans-serif; display: flex; }
+    button, textarea, select, input { font: inherit; color: inherit; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    a { color: var(--accent); }
+    [hidden] { display: none !important; }
+    #side { width: 270px; background: var(--side); color: var(--side-ink); display: flex; flex-direction: column; padding: 0.8rem; gap: 0.6rem; flex: none; }
+    #side h1 { margin: 0.2rem 0.2rem 0; font-family: Georgia, "Times New Roman", serif; font-size: 1.15rem; color: #fff; }
+    #side .tag { margin: 0 0.2rem; font-size: 0.75rem; opacity: 0.7; }
+    #side button.new { background: transparent; border: 1px solid #ffffff44; color: inherit; border-radius: 8px; padding: 0.55rem; cursor: pointer; text-align: left; }
+    #side button.new:hover { background: #ffffff14; }
+    #side input[type=search] { background: #ffffff14; border: 1px solid #ffffff22; border-radius: 8px; padding: 0.45rem 0.6rem; color: inherit; width: 100%; }
+    #history { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+    #history li { display: flex; align-items: center; gap: 0.2rem; border-radius: 8px; }
+    #history li.active { background: #ffffff22; }
+    #history li button.open { flex: 1; text-align: left; background: none; border: 0; color: inherit; padding: 0.5rem 0.55rem; cursor: pointer; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #history li button.del { background: none; border: 0; color: inherit; opacity: 0.55; cursor: pointer; padding: 0.4rem; border-radius: 6px; }
+    #history li button.del:hover { opacity: 1; background: #ffffff22; }
+    #side .foot { font-size: 0.72rem; opacity: 0.65; line-height: 1.4; }
+    #side .foot a { color: inherit; }
+    #app { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
+    #bar { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 1rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+    #bar .grow { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #bar button { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.7rem; cursor: pointer; }
+    #menu { display: none; }
+    #thread { flex: 1; overflow-y: auto; padding: 1.2rem 1rem 2rem; }
+    .col { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 1rem; }
+    .empty { color: var(--muted); text-align: center; margin-top: 12vh; line-height: 1.7; }
+    .empty h2 { color: var(--ink); font-family: Georgia, serif; margin-bottom: 0.3rem; }
+    .msg.user { align-self: flex-end; max-width: 85%; background: var(--accent); color: var(--accent-ink); padding: 0.6rem 0.85rem; border-radius: 14px 14px 4px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .msg.assistant { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 0.9rem 1rem; }
+    .msg .note { color: var(--muted); font-size: 0.9rem; line-height: 1.5; }
+    .msg .err { color: var(--bad); }
+    .stages { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0.3rem 0 0.5rem; }
+    .chip { border-radius: 999px; padding: 0.15rem 0.65rem; font-size: 0.8rem; background: var(--soft); color: var(--muted); border: 1px solid var(--line); }
+    .chip.running { color: var(--accent); border-color: var(--accent); }
+    .chip.done, .chip.ok, .chip.completed { color: var(--ok); }
+    .chip.wait, .chip.rate_limited, .chip.pending { color: var(--warn); }
+    .pill { display: inline-block; border-radius: 999px; padding: 0.15rem 0.7rem; font-size: 0.85rem; font-weight: 700; color: #fff; background: #667085; }
+    .pill.supported { background: #0f7b4c; } .pill.refuted { background: #b42318; }
+    .pill.disputed, .pill.misleading, .pill.partially_supported, .pill.outdated { background: #b54708; }
+    .pill.insufficient_evidence, .pill.not_verifiable { background: #667085; }
+    .pill.workflow { background: transparent; color: var(--muted); border: 1px dashed var(--muted); }
+    .card { border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 0.9rem; margin-top: 0.7rem; background: var(--panel); }
+    .card > header { display: flex; gap: 0.6rem; align-items: flex-start; justify-content: space-between; }
+    .card h3 { margin: 0; font-size: 1rem; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
+    .card details { border-top: 1px solid var(--line); margin-top: 0.6rem; padding-top: 0.5rem; }
+    .card summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; }
+    .card summary .q { color: var(--muted); font-weight: 500; margin-right: 0.35rem; }
+    .card .body { margin: 0.5rem 0 0.2rem; font-size: 0.92rem; line-height: 1.55; }
+    .card blockquote { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border-left: 4px solid var(--accent); background: var(--soft); border-radius: 0 8px 8px 0; overflow-wrap: anywhere; }
+    .card blockquote cite { display: block; font-style: normal; font-size: 0.8rem; color: var(--muted); margin-top: 0.3rem; }
+    .card ul { margin: 0.3rem 0; padding-left: 1.2rem; }
+    .kind { font-size: 0.72rem; font-weight: 700; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 0.3rem; margin-right: 0.35rem; }
+    .dims { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.4rem; margin-top: 0.4rem; }
+    .dim { background: var(--soft); border-radius: 8px; padding: 0.35rem 0.5rem; font-size: 0.82rem; }
+    .dim b { display: block; }
+    .lvl-high { color: var(--ok); } .lvl-low { color: var(--bad); } .lvl-medium { color: var(--warn); } .lvl-unknown { color: var(--muted); }
+    .actions { display: flex; gap: 0.5rem; margin-top: 0.7rem; flex-wrap: wrap; }
+    .actions button, button.btn { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.75rem; cursor: pointer; }
+    button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .cands { list-style: none; margin: 0.5rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+    .cands li { display: flex; gap: 0.5rem; align-items: flex-start; padding: 0.4rem 0.5rem; background: var(--soft); border-radius: 8px; font-size: 0.9rem; }
+    .cands li.skip { opacity: 0.65; }
+    .cands .why { display: block; font-size: 0.78rem; color: var(--muted); }
+    .summary { font-size: 0.88rem; color: var(--muted); margin: 0.4rem 0; }
+    #composer { border-top: 1px solid var(--line); background: var(--panel); padding: 0.7rem 1rem 0.9rem; }
+    #composer form { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 0.4rem; }
+    #composer textarea { width: 100%; min-height: 3.2rem; max-height: 14rem; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 0.65rem 0.8rem; }
+    #composer .row { display: flex; gap: 0.5rem; align-items: center; }
+    #composer .row .hint { flex: 1; color: var(--muted); font-size: 0.78rem; }
+    #composer select { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.5rem; }
+    @media (max-width: 760px) {
+      #side { position: fixed; z-index: 10; inset: 0 auto 0 0; transform: translateX(-100%); transition: transform 0.15s; }
+      body.open #side { transform: none; }
+      #menu { display: inline-block; }
+    }
+  </style>
+</head>
+<body>
+  <nav id="side" aria-label="历史记录">
+    <h1>FactThread</h1>
+    <div class="tag">Question anything. Verify everything.</div>
+    <button class="new" id="new" type="button">＋ 新的核查</button>
+    <input type="search" id="find" placeholder="搜索历史" aria-label="搜索历史">
+    <ul id="history"></ul>
+    <div class="foot">历史只保存在这个浏览器里，不会上传。<br>其他页面：<a href="/check">单条核查</a> · <a href="/article">文章核查</a></div>
+  </nav>
+  <div id="app">
+    <div id="bar">
+      <button id="menu" type="button" aria-label="打开历史">☰</button>
+      <div class="grow" id="title">新的核查</div>
+      <button id="theme" type="button" aria-label="切换明暗主题">◐</button>
+    </div>
+    <main id="thread" aria-live="polite" aria-label="对话"><div class="col" id="col"></div></main>
+    <div id="composer">
+      <form id="form">
+        <textarea id="input" rows="2" maxlength="12000" placeholder="输入一条声明、粘贴一段文章，或粘贴一个网址" aria-label="要核查的内容" required></textarea>
+        <div class="row">
+          <label for="mode" class="hint" style="flex:none">类型</label>
+          <select id="mode" aria-label="输入类型">
+            <option value="auto">自动判断</option>
+            <option value="claim">单条声明</option>
+            <option value="article">文章</option>
+          </select>
+          <span class="hint">Enter 发送 · Shift+Enter 换行。PDF / 图片暂不支持。</span>
+          <button class="primary btn" id="send" type="submit">核查</button>
+        </div>
+      </form>
+    </div>
+  </div>
+<script>
+(() => {
+  "use strict";
+  const KEY = "factthread.chat.v1";
+  const $ = (id) => document.getElementById(id);
+  const VERDICT_ZH = { supported: "支持", partially_supported: "部分支持", refuted: "反驳", misleading: "具误导性", disputed: "存在争议", insufficient_evidence: "证据不足", outdated: "已过时", not_verifiable: "无法核查" };
+  const KIND_ZH = { extraction: "提取", retrieval: "检索", source: "来源", inference: "推理", temporal: "时间" };
+  const LEVEL_ZH = { high: "高", medium: "中", low: "低", unknown: "未知" };
+  const DIM_ZH = { authority: "权威性", directness: "直接性", recency: "时效", independence: "独立性", methodology: "方法质量" };
+  const CONTRA_ZH = { found: "发现相反证据", not_found_in_retrieved: "已读段落中未发现", search_failed: "检索失败（不能断定没有）", not_searched: "尚未检索" };
+  const STAGE_ZH = { search: "搜索", fetch: "读取来源", judge: "判断" };
+  const NOT_CHECKED = new Set(["opinion", "prediction", "intention"]);
+
+  let state = load();
+  let current = null;
+  const pollers = new Map();
+
+  function load() {
+    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.conversations)) return s; } catch (e) { /* fall through */ }
+    return { conversations: [], theme: null };
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage full or blocked */ } }
+  const uid = () => Math.random().toString(16).slice(2, 10) + Date.now().toString(16);
+
+  function el(tag, props, ...kids) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else if (v !== null && v !== undefined && v !== false) node.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined) node.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    return node;
+  }
+  const safeUrl = (u) => /^https?:\/\//i.test(u || "");
+  const link = (u, text) => safeUrl(u) ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: text || u }) : el("span", { text: text || u || "" });
+
+  async function api(path, body) {
+    const res = await fetch(path, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* non-JSON error body */ }
+    if (!res.ok) { const err = new Error(data.error || data.message || ("HTTP " + res.status)); err.status = res.status; err.data = data; throw err; }
+    return data;
+  }
+
+  /* ---------- conversations ---------- */
+  function newConversation() {
+    current = { id: uid(), title: "新的核查", created: new Date().toISOString(), messages: [] };
+    state.conversations.unshift(current);
+    renderAll();
+    $("input").focus();
+  }
+  function open(id) {
+    const c = state.conversations.find((x) => x.id === id);
+    if (!c) return;
+    current = c;
+    document.body.classList.remove("open");
+    renderAll();
+    resumeIfNeeded();
+  }
+  function remove(id) {
+    state.conversations = state.conversations.filter((x) => x.id !== id);
+    save();
+    if (current && current.id === id) current = state.conversations[0] || null;
+    if (!current) return newConversation();
+    renderAll();
+  }
+  function renderHistory() {
+    const q = $("find").value.trim().toLowerCase();
+    const list = $("history");
+    list.replaceChildren();
+    for (const c of state.conversations) {
+      const hay = (c.title + " " + c.messages.map((m) => m.text || "").join(" ")).toLowerCase();
+      if (q && !hay.includes(q)) continue;
+      list.append(el("li", { class: current && c.id === current.id ? "active" : "" },
+        el("button", { class: "open", type: "button", title: c.title, text: c.title, onclick: () => open(c.id) }),
+        el("button", { class: "del", type: "button", "aria-label": "删除对话：" + c.title, text: "✕", onclick: () => remove(c.id) })));
+    }
+  }
+
+  /* ---------- rendering ---------- */
+  function renderAll() {
+    renderHistory();
+    $("title").textContent = current ? current.title : "新的核查";
+    const col = $("col");
+    col.replaceChildren();
+    if (!current || !current.messages.length) {
+      col.append(el("div", { class: "empty" },
+        el("h2", { text: "把要核查的内容交给我" }),
+        el("div", { text: "一条声明、一段文章或一个文章网址。每条声明都会回答六个问题：说了什么、证据是什么、证据可靠吗、有没有反证、还有什么不确定、为什么可信。" }),
+        el("div", { text: "只显示真实检索到的页面和引文；检索失败会如实说明，不会编造引用。" })));
+    }
+    for (const m of (current ? current.messages : [])) col.append(renderMessage(m));
+    $("thread").scrollTop = $("thread").scrollHeight;
+  }
+  function renderMessage(m) {
+    const box = el("div", { class: "msg " + (m.role === "user" ? "user" : "assistant"), "data-mid": m.id });
+    if (m.role === "user") { box.textContent = m.text; return box; }
+    fill(box, m);
+    return box;
+  }
+  function fill(box, m) {
+    box.replaceChildren();
+    if (m.kind === "job") renderJob(box, m);
+    else if (m.kind === "article") renderArticle(box, m);
+    else box.append(el("div", { class: "note" + (m.error ? " err" : ""), text: m.text || "" }));
+  }
+  function refresh(m) {
+    const box = document.querySelector(`[data-mid="${m.id}"]`);
+    if (box) fill(box, m);
+    save();
+  }
+
+  function stagesRow(stages) {
+    const row = el("div", { class: "stages" });
+    for (const k of ["search", "fetch", "judge"]) {
+      const s = (stages || {})[k] || { status: "not_run", label: "未开始" };
+      row.append(el("span", { class: "chip " + s.status, text: STAGE_ZH[k] + "：" + s.label }));
+    }
+    return row;
+  }
+
+  function renderCard(view) {
+    const card = view.card;
+    if (!card) return el("div", { class: "note", text: "这条记录没有六问卡片。" });
+    const a = card.assessment || {};
+    const head = el("header", {},
+      el("h3", { text: (card.q1_claimed && card.q1_claimed.normalized) || view.claim || "" }),
+      a.label ? el("span", { class: "pill " + a.label, text: VERDICT_ZH[a.label] || a.label })
+              : el("span", { class: "pill workflow", text: a.workflow_zh || "未完成" }));
+    const out = el("div", { class: "card" }, head);
+    const sec = (n, title, ...body) => out.append(el("details", n <= 2 || n === 6 ? { open: true } : {}, el("summary", {}, el("span", { class: "q", text: n + "." }), title), el("div", { class: "body" }, ...body)));
+
+    const q1 = card.q1_claimed || {};
+    const q1b = [];
+    if (q1.original_span && q1.original_span.text) q1b.push(el("div", { class: "note", text: "原文：" }), el("blockquote", { text: q1.original_span.text }));
+    if (q1.fact_type) q1b.push(el("div", { text: "类型：" + q1.fact_type }));
+    for (const g of q1.context_gaps || []) q1b.push(el("div", { class: "note", text: "⚠ 缺少上下文：" + g }));
+    if ((q1.not_extracted || []).length) q1b.push(el("div", { class: "note", text: q1.note || "" }));
+    sec(1, "这条声明说了什么？", ...q1b);
+
+    const q2 = card.q2_evidence || { items: [], pages_read: [] };
+    const q2b = [];
+    if (q2.status === "retrieved_not_cited") q2b.push(el("div", { class: "note", text: "以下是读取到的段落，尚未形成已引用的结论。" }));
+    for (const it of q2.items || []) q2b.push(el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · 已引用" : "")));
+    if (!(q2.items || []).length) q2b.push(el("div", { class: "note", text: "没有可展示的证据段落。" }));
+    const reads = (q2.pages_read || []).map((p) => el("li", {}, link(p.url), "：" + (p.detail || p.status)));
+    if (reads.length) q2b.push(el("details", {}, el("summary", { text: "读取过的页面（" + reads.length + "）" }), el("ul", {}, reads)));
+    sec(2, "证据是什么？", ...q2b);
+
+    const q3 = card.q3_reliability || {};
+    const dims = el("div", { class: "dims" });
+    for (const [k, v] of Object.entries(q3.dimensions || {})) dims.append(el("div", { class: "dim", title: v.note }, el("b", { text: DIM_ZH[k] || k }), el("span", { class: "lvl-" + v.level, text: LEVEL_ZH[v.level] || v.level })));
+    sec(3, "证据有多可靠？", el("div", {}, "整体：", el("b", { class: "lvl-" + q3.level, text: LEVEL_ZH[q3.level] || "未知" }), el("span", { class: "note", text: "（定性评级，不是真实性概率）" })), el("ul", {}, (q3.reasons || []).map((r) => el("li", { text: r }))), dims);
+
+    const q4 = card.q4_contradiction || {};
+    sec(4, "有没有相反的证据？", el("div", {}, el("b", { text: CONTRA_ZH[q4.status] || q4.status })), el("div", { class: "note", text: q4.note || "" }),
+      ...(q4.items || []).map((it) => el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url)))));
+
+    sec(5, "还有什么不确定？", el("ul", {}, (card.q5_uncertain || []).map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
+
+    const q6 = card.q6_rationale || {};
+    sec(6, "为什么可以相信这个结论？", el("div", { text: q6.text || "（没有可发布的理由）" }), el("div", { class: "note", text: q6.note || "" }));
+
+    const meta = el("div", { class: "note", text: "规则 " + (a.rule || "-") + " · 引用校验 " + ({ passed: "通过", failed: "未通过", not_run: "未运行" }[a.audit_status] || a.audit_status) + (a.as_of ? " · 证据读取于 " + a.as_of : "") });
+    const actions = el("div", { class: "actions" },
+      el("button", { type: "button", text: "导出 JSON", onclick: () => download(card, "claim-card-" + (card.claim_id || "x") + ".json") }));
+    out.append(meta, actions);
+    return out;
+  }
+  function download(obj, name) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }));
+    const a = el("a", { href: url, download: name });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function renderJob(box, m) {
+    const v = m.view;
+    if (!v) { box.append(el("div", { class: "note", text: "正在提交核查…" })); return; }
+    if (m.error) { box.append(el("div", { class: "note err", text: m.error })); return; }
+    const running = v.status === "running";
+    if (running || (v.assessment && v.assessment.workflow_state !== "completed")) box.append(stagesRow(v.stages));
+    if (running) box.append(el("div", { class: "note", text: "进行中——以下进度来自服务器的真实状态。" }));
+    if (v.error) box.append(el("div", { class: "note err", text: v.error }));
+    if (!running || (v.card && v.card.q2_evidence && v.card.q2_evidence.items.length)) box.append(renderCard(v));
+    if (v.can_continue && !running) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "继续（接着上次限流处）", onclick: () => continueJob(m) })));
+    else if (v.retry_at && !running) box.append(el("div", { class: "note", text: "模型限流冷却中，预计 " + v.retry_at + " 之后可继续。" }));
+  }
+
+  function renderArticle(box, m) {
+    const v = m.view;
+    if (m.error) { box.append(el("div", { class: "note err", text: m.error })); return; }
+    if (!v) { box.append(el("div", { class: "note", text: "正在提交文章…" })); return; }
+    if (m.source) box.append(el("div", { class: "note" }, "来源：", link(m.source)));
+    if (v.status === "running" && v.phase === "extract") { box.append(el("div", { class: "note", text: "正在提取可核查的声明…" })); return; }
+    if (v.status === "error") { box.append(el("div", { class: "note err", text: v.error || "提取失败。" })); return; }
+    const cands = v.candidates || [];
+    const checked = new Map((v.claims || []).map((c) => [c.candidate_id, c]));
+    const counts = {};
+    for (const c of checked.values()) { const k = (c.assessment && c.assessment.label) || (c.assessment && c.assessment.workflow_state) || "none"; counts[k] = (counts[k] || 0) + 1; }
+    const countText = Object.entries(counts).map(([k, n]) => (VERDICT_ZH[k] || k) + " " + n).join("，");
+    box.append(el("div", { class: "summary", text: "检测到 " + cands.length + " 条声明；已选核查 " + checked.size + " 条；未核查 " + (cands.length - checked.size) + " 条（未核查的不代表正确或错误）" + (countText ? "。结果：" + countText : "") + "。" }));
+    if (v.extraction_status && v.extraction_status !== "completed") box.append(el("div", { class: "note err", text: "提取状态：" + v.extraction_status + "（结果可能不完整）" }));
+    const max = v.max_select || 5;
+    const busy = v.status === "running";
+    const sel = m.selected || (m.selected = cands.filter((c) => c.default_selected).slice(0, max).map((c) => c.id));
+    const list = el("ul", { class: "cands" });
+    const button = el("button", { type: "button", class: "primary btn", text: "核查所选", onclick: () => checkSelected(m) });
+    const updateButton = () => { button.disabled = busy || !m.selected.length; button.textContent = "核查所选（" + m.selected.length + "/" + max + "）"; };
+    for (const c of cands) {
+      const skip = NOT_CHECKED.has(c.fact_type);
+      const box2 = el("input", { type: "checkbox", id: m.id + "-" + c.id, disabled: skip || busy, checked: sel.includes(c.id) });
+      box2.addEventListener("change", () => {
+        if (box2.checked && m.selected.length >= max) { box2.checked = false; return; }
+        m.selected = box2.checked ? [...m.selected, c.id] : m.selected.filter((x) => x !== c.id);
+        updateButton(); save();
+      });
+      const state = checked.has(c.id) ? " · 已核查" : skip ? " · 不作事实核查（" + (c.fact_type_label || c.fact_type) + "）" : " · 未核查";
+      list.append(el("li", { class: skip ? "skip" : "" }, box2, el("label", { for: m.id + "-" + c.id }, c.normalized_claim || c.source_quote, el("span", { class: "why", text: (c.fact_type_label || c.fact_type) + state + ((c.missing_context || []).length ? " · ⚠ " + c.missing_context.join("；") : "") }))));
+    }
+    box.append(list);
+    updateButton();
+    box.append(el("div", { class: "actions" }, button));
+    if (busy) box.append(el("div", { class: "note", text: "核查进行中…" }));
+    for (const c of checked.values()) box.append(renderCard(c));
+    if (v.can_continue && !busy) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "继续未完成的核查", onclick: () => continueArticle(m) })));
+  }
+
+  /* ---------- actions ---------- */
+  function addMessage(msg) { msg.id = uid(); current.messages.push(msg); save(); $("col").querySelector(".empty")?.remove(); $("col").append(renderMessage(msg)); $("thread").scrollTop = $("thread").scrollHeight; return msg; }
+  function setTitle(text) {
+    if (current.title === "新的核查") { current.title = text.replace(/\s+/g, " ").slice(0, 40); $("title").textContent = current.title; renderHistory(); save(); }
+  }
+  const looksLikeUrl = (t) => /^https?:\/\/\S+$/i.test(t);
+  function decide(text, mode) {
+    if (mode === "claim") return "claim";
+    if (mode === "article") return looksLikeUrl(text) ? "url" : "article";
+    if (looksLikeUrl(text)) return "url";
+    return text.length > 400 || /\n\s*\n/.test(text) ? "article" : "claim";
+  }
+
+  async function submit(text, mode) {
+    if (!current) newConversation();
+    const kind = decide(text, mode);
+    setTitle(text);
+    addMessage({ role: "user", kind: "text", text });
+    $("send").disabled = true;
+    try {
+      if (kind === "claim") {
+        const m = addMessage({ role: "assistant", kind: "job", ref: null, claim: text });
+        try { const view = await api("/api/jobs", { claim: text }); m.ref = view.id; m.view = view; refresh(m); pollJob(m); }
+        catch (e) { m.error = e.message; refresh(m); }
+      } else {
+        const m = addMessage({ role: "assistant", kind: "article", ref: null, source: null });
+        let body = text, source = null;
+        if (kind === "url") {
+          m.pending = "fetch"; refresh(m);
+          let fetched;
+          try { fetched = await api("/api/fetch-article", { url: text }); }
+          catch (e) { m.error = "没有抓到正文：" + ((e.data && e.data.error) || e.message); refresh(m); return; }
+          body = fetched.text; source = fetched.final_url || text;
+          m.source = source;
+          const note = addMessage({ role: "assistant", kind: "note", text: "已抓取《" + (fetched.title || "无标题") + "》，" + fetched.paragraph_count + " 段" + (fetched.truncated ? "（过长，已在段落边界截断）" : "") + "。正文原样提取，没有改写。" });
+          current.messages.splice(current.messages.indexOf(note), 1); current.messages.splice(current.messages.indexOf(m), 0, note);
+        }
+        try {
+          const view = await api("/api/articles", source ? { text: body, article_source_url: source } : { text: body });
+          m.ref = view.id; m.view = view; renderAll(); pollArticle(m);
+        } catch (e) { m.error = e.message; refresh(m); }
+      }
+    } finally { $("send").disabled = false; }
+  }
+
+  function pollJob(m) {
+    stop(m);
+    const tick = async () => {
+      try {
+        const view = await api("/api/jobs/" + m.ref);
+        m.view = view; refresh(m);
+        if (view.status === "running") pollers.set(m.id, setTimeout(tick, 1000));
+      } catch (e) { m.error = e.status === 404 ? "服务器已不再保存这项核查（可能重启过）。下方是上次保存的结果。" : e.message; if (e.status !== 404) m.view = m.view; refresh(m); }
+    };
+    tick();
+  }
+  async function continueJob(m) { try { m.view = await api("/api/jobs/" + m.ref + "/continue", {}); refresh(m); pollJob(m); } catch (e) { m.error = e.message; refresh(m); } }
+  function pollArticle(m) {
+    stop(m);
+    const tick = async () => {
+      try {
+        const view = await api("/api/articles/" + m.ref);
+        m.view = view; refresh(m);
+        if (view.status === "running") pollers.set(m.id, setTimeout(tick, 800));
+      } catch (e) { m.error = e.status === 404 ? "服务器没有找到这篇文章。" : e.message; refresh(m); }
+    };
+    tick();
+  }
+  async function checkSelected(m) {
+    try { m.view = await api("/api/articles/" + m.ref + "/check", { ids: m.selected }); refresh(m); pollArticle(m); }
+    catch (e) { m.error = e.message; refresh(m); }
+  }
+  async function continueArticle(m) { try { m.view = await api("/api/articles/" + m.ref + "/continue", {}); refresh(m); pollArticle(m); } catch (e) { m.error = e.message; refresh(m); } }
+  function stop(m) { clearTimeout(pollers.get(m.id)); pollers.delete(m.id); }
+  function resumeIfNeeded() {
+    for (const m of current.messages) {
+      if (m.kind === "job" && m.ref && m.view && m.view.status === "running") pollJob(m);
+      if (m.kind === "article" && m.ref && m.view && m.view.status === "running") pollArticle(m);
+    }
+  }
+
+  /* ---------- wiring ---------- */
+  $("form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("input").value.trim();
+    if (!text) return;
+    $("input").value = "";
+    submit(text, $("mode").value);
+  });
+  $("input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); }
+  });
+  $("new").addEventListener("click", () => { document.body.classList.remove("open"); newConversation(); });
+  $("find").addEventListener("input", renderHistory);
+  $("menu").addEventListener("click", () => document.body.classList.toggle("open"));
+  $("theme").addEventListener("click", () => {
+    const dark = document.documentElement.dataset.theme !== "dark";
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    state.theme = dark ? "dark" : "light"; save();
+  });
+  if (state.theme) document.documentElement.dataset.theme = state.theme;
+  else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+
+  current = state.conversations[0] || null;
+  if (!current) newConversation(); else { renderAll(); resumeIfNeeded(); }
+})();
+</script>
+</body>
+</html>
