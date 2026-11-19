@@ -197,5 +197,32 @@ class WiringTests(unittest.TestCase):
         self.assertFalse(article_text.fetch_article("file:///etc/passwd")["ok"])
 
 
+class NoThirdPartyReaderTests(unittest.TestCase):
+    """User URLs on the current server path must never be forwarded to the r.jina.ai reader.
+
+    pipeline/fetch_article.py (legacy web/server.py only) still has that fallback; it is
+    deliberately not imported by anything the check server loads.
+    """
+
+    PATH_FILES = ["safe_fetch.py", "article_text.py", "acquire_url.py", "acquire_evidence.py", "search_evidence.py"]
+
+    def test_current_fetch_path_has_no_reader_proxy_or_legacy_fetcher(self) -> None:
+        for name in self.PATH_FILES:
+            text = (ROOT / "pipeline" / name).read_text(encoding="utf-8").lower()
+            self.assertNotIn("jina", text, name)
+            self.assertNotIn("import fetch_article", text, name)
+        server = (ROOT / "web" / "check_server.py").read_text(encoding="utf-8")
+        articles = (ROOT / "web" / "articles.py").read_text(encoding="utf-8")
+        for text in (server, articles):
+            self.assertNotIn("import fetch_article", text)
+            self.assertNotIn("from fetch_article", text)
+            self.assertNotIn("jina", text.lower())
+
+    def test_only_the_validated_target_is_ever_requested(self) -> None:
+        script = Script([{"headers": headers(200), "body": b"ok"}])
+        safe_fetch.fetch("https://example.com/a", user_agent="UA", resolver=resolver_for({"example.com": [PUBLIC]}), runner=script)
+        self.assertEqual([call[-1] for call in script.calls], ["https://example.com/a"])
+
+
 if __name__ == "__main__":
     unittest.main()
