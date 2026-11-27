@@ -303,7 +303,9 @@ class Pacer:
                 if not is_rate_limit(exc) or attempt >= self.max_retries:
                     raise
                 self.retries += 1
-                self._sleep(max(retry_after(exc) or 0.0, 5.0 * (attempt + 1)))
+                wait = max(retry_after(exc) or 0.0, 5.0 * (attempt + 1))
+                print(f"[429 attempt {attempt + 1}/{self.max_retries}; wait {wait:.0f}s] {str(exc)[:400]}", file=sys.stderr, flush=True)
+                self._sleep(wait)
         raise AssertionError("unreachable")
 
 
