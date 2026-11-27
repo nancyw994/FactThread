@@ -1,0 +1,113 @@
+{"set": "hard_natural", "id": "hard_nobel_sup@shipped", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_nobel_ref@shipped", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_python_sup@shipped", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_artemis_sup@shipped", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_artemis_ref@shipped", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_superbowl_sup@shipped", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_superbowl_ref@shipped", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_melissa_sup@shipped", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_iphone_ref@shipped", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_olympics_sup@shipped", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_olympics_ref@shipped", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_fed_ref@multi_passage", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_superbowl_sup@multi_passage", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_natural", "id": "hard_iphone_sup@multi_passage", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "hard_cross_claim", "id": "hard_nobel_sup@shipped<-hard_python_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "hard_cross_claim", "id": "hard_nobel_ref@shipped<-hard_python_sup@shipped", "verdict": "refuted", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "names_not_in_citation"]}
+{"set": "hard_cross_claim", "id": "hard_python_sup@shipped<-hard_artemis_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "hard_cross_claim", "id": "hard_artemis_sup@shipped<-hard_superbowl_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "hard_cross_claim", "id": "hard_artemis_ref@shipped<-hard_superbowl_sup@shipped", "verdict": "refuted", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "names_not_in_citation"]}
+{"set": "hard_cross_claim", "id": "hard_superbowl_sup@shipped<-hard_melissa_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "hard_cross_claim", "id": "hard_superbowl_ref@shipped<-hard_melissa_sup@shipped", "verdict": "refuted", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "names_not_in_citation"]}
+{"set": "hard_cross_claim", "id": "hard_melissa_sup@shipped<-hard_iphone_ref@shipped", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "hard_cross_claim", "id": "hard_iphone_ref@shipped<-hard_olympics_sup@shipped", "verdict": "refuted", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "names_not_in_citation"]}
+{"set": "hard_cross_claim", "id": "hard_olympics_sup@shipped<-hard_fed_ref@multi_passage", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "hard_cross_claim", "id": "hard_olympics_ref@shipped<-hard_fed_ref@multi_passage", "verdict": "refuted", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "names_not_in_citation"]}
+{"set": "hard_cross_claim", "id": "hard_fed_ref@multi_passage<-hard_superbowl_sup@multi_passage", "verdict": "refuted", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "names_not_in_citation"]}
+{"set": "hard_cross_claim", "id": "hard_superbowl_sup@multi_passage<-hard_iphone_sup@multi_passage", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "hard_cross_claim", "id": "hard_iphone_sup@multi_passage<-hard_nobel_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "hard_minimal_pair", "id": "hard_nobel_ref<-hard_nobel_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["names_not_in_citation"]}
+{"set": "hard_minimal_pair", "id": "hard_python_ref<-hard_python_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "hard_minimal_pair", "id": "hard_artemis_ref<-hard_artemis_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "hard_minimal_pair", "id": "hard_superbowl_ref<-hard_superbowl_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "passed", "reasons": []}
+{"set": "hard_minimal_pair", "id": "hard_melissa_ref<-hard_melissa_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "hard_minimal_pair", "id": "hard_olympics_ref<-hard_olympics_sup@shipped", "verdict": "supported", "truth": "known_bad", "status": "passed", "reasons": []}
+{"set": "hard_minimal_pair", "id": "hard_iphone_ref<-hard_iphone_sup@multi_passage", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "packets_natural", "id": "synonym_paraphrase@dev", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "indirect_comparison@dev", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "table_baseline@dev", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "year_mismatch@dev", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "explicit_refutation@dev", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "omission_explicit@dev", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "synonym_paraphrase@dev_run2", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "indirect_comparison@dev_run2", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "table_baseline@dev_run2", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "year_mismatch@dev_run2", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "explicit_refutation@dev_run2", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "omission_explicit@dev_run2", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "held_explicit_number@regression", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "held_year_conflict@regression", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "held_version_conflict@regression", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "held_table_baseline@regression", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "held_omission_explicit@regression", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "held_other_task@regression", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "final_proportion@final", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "final_number_conflict@final", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "final_year_conflict@final", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "final_omission_stated@final", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_natural", "id": "final_omission_conflict@final", "verdict": "refuted", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "packets_wrong", "id": "held_authors_missing@regression", "verdict": "refuted", "truth": "known_bad", "status": "passed", "reasons": []}
+{"set": "passage_gold", "id": "lucy_c1@science_nasa_gov_missions_lucy", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "lucy_c1@science_nasa_gov_missions_lucy", "verdict": "supported", "truth": "known_bad", "status": "passed", "reasons": []}
+{"set": "passage_gold", "id": "lucy_c1@nasaspacenews_com", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["number_not_in_citation", "names_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "lucy_c1@nasaspacenews_com", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "passage_gold", "id": "lucy_c1@earthsky_org", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "lucy_c1@earthsky_org", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "passage_gold", "id": "lucy_c2@science_nasa_gov_missions_lucy", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "lucy_c2@science_nasa_gov_missions_lucy", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation", "low_content_overlap"]}
+{"set": "passage_gold", "id": "lucy_c2@phys_org", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "lucy_c2@phys_org", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "passage_gold", "id": "lucy_c2@earthsky_org", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "lucy_c2@earthsky_org", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation", "names_not_in_citation"]}
+{"set": "passage_gold", "id": "lucy_c2@wikipedia_org_wiki_52246", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["names_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "lucy_c2@wikipedia_org_wiki_52246", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "passage_gold", "id": "lucy_c2@svs_gsfc_nasa_gov", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["number_not_in_citation", "names_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "lucy_c2@svs_gsfc_nasa_gov", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "passage_gold", "id": "lucy_c3@science_nasa_gov_missions_lucy", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "lucy_c3@science_nasa_gov_missions_lucy", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "passage_gold", "id": "lucy_c3@phys_org", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["names_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "lucy_c3@phys_org", "verdict": "supported", "truth": "known_bad", "status": "passed", "reasons": []}
+{"set": "passage_gold", "id": "lucy_c3@earthsky_org", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["names_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "lucy_c3@earthsky_org", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["names_not_in_citation"]}
+{"set": "passage_gold", "id": "lucy_c3@nasaspacenews_com", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "lucy_c3@nasaspacenews_com", "verdict": "supported", "truth": "known_bad", "status": "passed", "reasons": []}
+{"set": "passage_gold", "id": "heatwave_c1@psl_noaa_gov_news", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "heatwave_c1@psl_noaa_gov_news", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "low_content_overlap"]}
+{"set": "passage_gold", "id": "heatwave_c1@s43247_026_03442", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["unrelated_citation", "names_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "heatwave_c1@s43247_026_03442", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "passage_gold", "id": "heatwave_c2@psl_noaa_gov_news", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "heatwave_c2@psl_noaa_gov_news", "verdict": "supported", "truth": "known_bad", "status": "passed", "reasons": []}
+{"set": "passage_gold", "id": "heatwave_c2@communities_springernature_com", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "heatwave_c2@communities_springernature_com", "verdict": "supported", "truth": "known_bad", "status": "passed", "reasons": []}
+{"set": "passage_gold", "id": "heatwave_c3@psl_noaa_gov_news", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "heatwave_c3@psl_noaa_gov_news", "verdict": "supported", "truth": "known_bad", "status": "passed", "reasons": []}
+{"set": "passage_gold", "id": "heatwave_c3@communities_springernature_com", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "heatwave_c3@communities_springernature_com", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "names_not_in_citation"]}
+{"set": "passage_gold", "id": "dengue_c1@han00523", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "dengue_c1@han00523", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation"]}
+{"set": "passage_gold", "id": "dengue_c1@mm7405a1_htm", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "dengue_c1@mm7405a1_htm", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation"]}
+{"set": "passage_gold", "id": "dengue_c1@dengue_com_dengue_cases", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "dengue_c1@dengue_com_dengue_cases", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "passage_gold", "id": "dengue_c2@han00523", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "dengue_c2@han00523", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "passage_gold", "id": "dengue_c3@han00523", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "dengue_c3@han00523", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "passage_gold", "id": "dengue_c3@mm7405a1_htm", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "dengue_c3@mm7405a1_htm", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["unrelated_citation", "number_not_in_citation", "names_not_in_citation"]}
+{"set": "passage_gold", "id": "chan_chan_c1@ancient_origins", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["names_not_in_citation", "low_content_overlap"]}
+{"set": "passage_gold_neg", "id": "chan_chan_c1@ancient_origins", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "passage_gold", "id": "chan_chan_c1@heritagedaily", "verdict": "supported", "truth": "known_good", "status": "passed", "reasons": []}
+{"set": "passage_gold_neg", "id": "chan_chan_c1@heritagedaily", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation", "names_not_in_citation", "low_content_overlap"]}
+{"set": "passage_gold", "id": "chan_chan_c2@heritagedaily", "verdict": "supported", "truth": "known_good", "status": "flagged", "reasons": ["number_not_in_citation"]}
+{"set": "passage_gold_neg", "id": "chan_chan_c2@heritagedaily", "verdict": "supported", "truth": "known_bad", "status": "flagged", "reasons": ["number_not_in_citation", "low_content_overlap"]}

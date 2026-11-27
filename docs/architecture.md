@@ -63,7 +63,7 @@ Decision rules, in order (the id is stored in every assessment):
 |---|---|---|
 | R0 | judge not completed (not run / running / rate-limited / failed) | no label; workflow state explains |
 | R1 | extraction type opinion / prediction / intention and no completed judgment | `not_verifiable`, workflow `skipped` |
-| R2 | `citation_passed` is False | downgrade to `insufficient_evidence` (`citation_audit_failed`); the model's rationale is not shown |
+| R2 | `citation_passed` is False, **or** the layer-1 re-audit (`citation_audit.layer1`, every verdict type) fails: cited source not in the run, cited URL ≠ the source's URL or never read in the run, bad offsets, quote not an exact slice of the page / stored passage, asserting verdict with no citation | downgrade to `insufficient_evidence` (`citation_audit_failed`); the model's verdict and rationale are not shown; nothing is repaired |
 | R3 | judge said supported/refuted but `sufficient_evidence_found` is False | `insufficient_evidence` |
 | R4 | judge label supported / refuted / insufficient | same label (`insufficient` carries a reason code) |
 | R5 | judge label `conflicting_evidence` | `disputed` |
@@ -71,10 +71,10 @@ Decision rules, in order (the id is stored in every assessment):
 | R7 | any other judge label | no label, workflow `failed` — never guess |
 | R8 | judge never ran; search finished and found no source | `insufficient_evidence` / `no_source_found`, workflow `completed` |
 | R9 | judge never ran; search unavailable or every selected page failed to read | no label, workflow `failed` / `retrieval_failed` — a failed search is not a finding |
-| R10 | citation audit layer 2 (`citation_audit.py`, lexical anchors, no model) flagged the cited text of a supported / refuted / disputed judgement **and** mode is `enforce` (applied after R2/R3) | `insufficient_evidence` / `citation_entailment_flagged`; rationale hidden. Mode `flag`: result shown in `assessment.audit_l2`, label unchanged. Mode `off` (default): not computed |
+| R10 | citation audit layer 2 (`citation_audit.py`, lexical anchors, no model) flagged the cited text of a supported / refuted / disputed judgement **and** mode is `enforce` (applied after R2/R3) | `insufficient_evidence` / `citation_entailment_flagged`; rationale hidden. Mode `flag` (**default**): result shown in `assessment.audit_l2`, label unchanged. Mode `off`: not computed |
 
 `insufficient_evidence` reason codes: `retrieval_failed`, `no_source_found`, `evidence_not_decisive`, `citation_audit_failed`, `citation_entailment_flagged` (R10).
-Citation audit layer 2 (`FACTTHREAD_CITATION_AUDIT_L2` = off | flag | enforce): for a supported verdict every claim number, ≥ 2/3 of its names and ≥ 0.4 of its content words must appear in the cited text and some passage must bear on the claim; refuted/disputed only need a passage about the same subject. It is a lexical check, not entailment: it cannot see negation, reversed relations, unit conversions, acronyms or pronouns; its result is stored as `assessment.audit_l2` with reasons and the missing anchors.
+Layer-1 re-audit result is stored as `assessment.audit_l1` (`citation-audit-l1-2`: status, failure codes, refs checked, refs whose text was checked); records without a fetch log are `not_run`. Citation audit layer 2 (`FACTTHREAD_CITATION_AUDIT_L2` = off | flag (default) | enforce): for a supported verdict every claim number, ≥ 2/3 of its names and ≥ 0.4 of its content words must appear in the cited text and some passage must bear on the claim; refuted/disputed only need a passage about the same subject. It is a lexical check, not entailment: it cannot see negation, reversed relations, unit conversions, acronyms or pronouns; its result is stored as `assessment.audit_l2` with reasons and the missing anchors.
 
 Legacy first-generation badges map via `verdicts.from_legacy` (`contradicted→refuted`, `unverifiable→insufficient_evidence`, `opinion→not_verifiable`). **Backward compatibility:** `public_view` keeps `verdict`, `verdict_label`, `stages`, `citations` etc. exactly as before and only *adds* `assessment` and `card`; saved records without `citation_passed` keep their label with `audit_status: not_run`.
 

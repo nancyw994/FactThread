@@ -158,8 +158,18 @@ def _precision(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return M.wilson_ci(sum(1 for r in flagged if r["truth"] == "known_bad"), len(flagged))
 
 
+def _labels_before(recs: list[dict[str, Any]]) -> list[Any]:
+    """Labels as assessed before the layer-1 re-audit and layer 2 existed (stored audit flag only)."""
+    real = citation_audit.layer1
+    citation_audit.layer1 = lambda record, bodies=None: {"version": "disabled", "status": "not_run", "failures": []}
+    try:
+        return [verdicts.assess(r, citation_l2="off")["label"] for r in recs]
+    finally:
+        citation_audit.layer1 = real
+
+
 def enforce_impact() -> dict[str, Any]:
-    """Shipped hard-set verdicts with R10 enforced vs off (same saved records)."""
+    """Hard-set verdicts: before layer-1 re-audit / layer 2, current default (L1 + L2 flag), and L2 enforce."""
     out: dict[str, Any] = {}
     for arm in ARMS:
         path = HARD_RUN / f"pipeline_{arm}.json"
@@ -167,8 +177,10 @@ def enforce_impact() -> dict[str, Any]:
             continue
         recs = _read(path)["claims"]
         gold = [r["human_label"] for r in recs]
-        off = [verdicts.assess(r)["label"] for r in recs]
-        on = [verdicts.assess(r, citation_l2="enforce")["label"] for r in recs]
+        before = _labels_before(recs)
+        default = [verdicts.assess(r, bodies=citation_audit.page_bodies(r))["label"] for r in recs]
+        off = before
+        on = [verdicts.assess(r, citation_l2="enforce", bodies=citation_audit.page_bodies(r))["label"] for r in recs]
         hit_off = [1.0 if p == g else 0.0 for p, g in zip(off, gold)]
         hit_on = [1.0 if p == g else 0.0 for p, g in zip(on, gold)]
         fs_off, fs_on = M.false_supported(gold, off), M.false_supported(gold, on)
@@ -180,8 +192,46 @@ def enforce_impact() -> dict[str, Any]:
             "false_supported_off": list(fs_off),
             "false_supported_enforce": list(fs_on),
             "changed": [{"id": r["id"], "gold": g, "off": a, "enforce": b} for r, g, a, b in zip(recs, gold, off, on) if a != b],
+            "accuracy_default": M.bootstrap_ci([1.0 if p == g else 0.0 for p, g in zip(default, gold)], lambda s: sum(s) / len(s)),
+            "false_supported_default": list(M.false_supported(gold, default)),
+            "changed_default": [{"id": r["id"], "before": a, "default": b} for r, a, b in zip(recs, before, default) if a != b],
         }
     return out
+
+
+def saved_records() -> list[tuple[str, dict[str, Any]]]:
+    """Every saved web-path record with a fetch log: hard-set arms, local web jobs, last search run."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    for arm in ARMS:
+        path = HARD_RUN / f"pipeline_{arm}.json"
+        if path.exists():
+            out += [(f"hard_set/{arm}", r) for r in _read(path)["claims"]]
+    for path in sorted((ROOT / "data/web/jobs").glob("*.json")):
+        try:
+            rec = _read(path)
+        except ValueError:
+            continue
+        out += [("web_jobs (local, untracked)", r) for r in rec.get("claims") or [] if isinstance(r, dict)]
+    search = ROOT / "data/dev/search/last_search.json"
+    if search.exists():
+        out += [("dev/search/last_search", r) for r in _read(search).get("claims") or []]
+    return out
+
+
+def layer1_regression() -> dict[str, Any]:
+    """Layer-1 re-audit on saved records: does it ever fail a record whose stored audit passed, and what changes?"""
+    rows: dict[str, Counter] = {}
+    unexpected = []
+    for name, rec in saved_records():
+        if not isinstance(rec, dict):
+            continue
+        res = citation_audit.layer1(rec, citation_audit.page_bodies(rec))
+        full = res["status"] == "passed" and res["text_checked"] == res["refs_checked"]
+        key = f"stored={rec.get('citation_passed')} l1={res['status']}{' (all text-checked)' if full else ''}"
+        rows.setdefault(name, Counter())[key] += 1
+        if res["status"] == "failed" and rec.get("citation_passed") is not False:
+            unexpected.append({"set": name, "id": rec.get("id"), "failures": res["failures"]})
+    return {"by_set": {k: dict(v) for k, v in rows.items()}, "failed_where_stored_passed": unexpected}
 
 
 def summarise(items: list[dict[str, Any]], notes: list[str], meta: dict[str, Any]) -> dict[str, Any]:
@@ -206,6 +256,7 @@ def summarise(items: list[dict[str, Any]], notes: list[str], meta: dict[str, Any
         "false_flags": [{"set": i["set"], "id": i["id"], "verdict": i["verdict"], "reasons": i["reasons"]} for i in good if i["flagged"]],
         "misses": [{"set": i["set"], "id": i["id"], "verdict": i["verdict"]} for i in bad if not i["flagged"]],
         "enforce_impact_hard_set": enforce_impact(),
+        "layer1_regression": layer1_regression(),
         "hard_set_meta": meta,
         "notes": notes,
     }
@@ -224,10 +275,18 @@ def report(res: dict[str, Any]) -> str:
     for set_id, row in res["by_set"].items():
         fr = row["flag_rate"]
         lines.append(f"| {set_id} | {row['truth']} | {fr.get('k')}/{fr.get('n')} | {c(fr)} | {row['reasons']} |")
-    lines += ["", "## Enforce (R10) on the saved hard-set records", "", "| arm | N | accuracy off | accuracy enforce | paired diff | false-supported off → enforce | changed |", "|---|---|---|---|---|---|---|"]
+    lines += ["", "## Enforce (R10) on the saved hard-set records (\"off\" = before layer-1 re-audit and L2)", "", "| arm | N | accuracy off | accuracy enforce | paired diff | false-supported off → enforce | changed |", "|---|---|---|---|---|---|---|"]
     for arm, row in res["enforce_impact_hard_set"].items():
         lines.append(f"| {arm} | {row['n']} | {c(row['accuracy_off'])} | {c(row['accuracy_enforce'])} | {c(row['paired_diff'])} | "
                      f"{row['false_supported_off'][0]}/{row['false_supported_off'][1]} → {row['false_supported_enforce'][0]}/{row['false_supported_enforce'][1]} | {row['changed']} |")
+    lines += ["", "## Current default (layer-1 re-audit + L2 flag) vs before, saved hard-set records", "",
+              "| arm | accuracy default | false-supported default | labels changed vs before |", "|---|---|---|---|"]
+    for arm, row in res["enforce_impact_hard_set"].items():
+        lines.append(f"| {arm} | {c(row['accuracy_default'])} | {row['false_supported_default'][0]}/{row['false_supported_default'][1]} | {row['changed_default']} |")
+    lines += ["", "## Layer-1 re-audit on saved records", ""]
+    for name, counts in res["layer1_regression"]["by_set"].items():
+        lines.append(f"* {name}: {counts}")
+    lines.append(f"* failed where the stored audit passed: {res['layer1_regression']['failed_where_stored_passed']}")
     lines += ["", "## False flags (known-good)", ""] + [f"* {f}" for f in res["false_flags"]]
     lines += ["", "## Misses (known-bad, not flagged)", ""] + [f"* {m}" for m in res["misses"]]
     lines += ["", "Notes: " + "; ".join(res["notes"] or ["none"])]

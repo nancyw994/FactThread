@@ -193,7 +193,17 @@ Misses (known-bad not flagged): a reversed relation with identical anchors (Supe
 
 A first scoring pass also built "packet cross-swaps" as known-bad; that construction was rejected and is not reported because the synthetic packets reuse the same invented entities and even identical bodies (e.g. two packets whose evidence is the same sentence), so many swapped items were valid evidence, i.e. their labels were wrong. The detector and thresholds were not changed between the two passes.
 
-**Decision.** Stays behind `FACTTHREAD_CITATION_AUDIT_L2` (default `off`). It catches unrelated and number-changed citations, and it never fired on the 37 real decisive citations the pipeline has produced, but it also changes no real verdict, so there is no measured benefit to enforce, and on human-chosen relevant paragraphs it misfires on units, acronyms and pronouns. `flag` (display-only) is the candidate default; `enforce` needs a labelled set of real bad citations (e.g. a 4b-style multi-passage run or deliberately adversarial pages) showing it removes false-supported verdicts without removing correct ones.
+**Decision.** First kept behind `FACTTHREAD_CITATION_AUDIT_L2` with default `off`; **since 2026-11-27 the default is `flag`** (display-only; labels unchanged, see the regression table below), `enforce` stays opt-in. It catches unrelated and number-changed citations, and it never fired on the 37 real decisive citations the pipeline has produced, but it also changes no real verdict, so there is no measured benefit to enforce, and on human-chosen relevant paragraphs it misfires on units, acronyms and pronouns. `flag` (display-only) is the candidate default; `enforce` needs a labelled set of real bad citations (e.g. a 4b-style multi-passage run or deliberately adversarial pages) showing it removes false-supported verdicts without removing correct ones.
+
+**Layer-1 re-audit and the new default — regression on saved outputs** (`data/dev/eval/20261127T221044Z/citation_audit`, same detector, offline). The re-audit (`citation_audit.layer1`) ran on every saved web-path record with a fetch log, using hash-verified page text from the local cache:
+
+| saved records | stored audit passed → re-audit passed, every quote checked against page text | re-audit failed |
+|---|---|---|
+| hard set, shipped / skeptic / multi_passage | 21 / 21 / 15 | 0 |
+| local web jobs (untracked) | 4 | 0 |
+| `data/dev/search/last_search.json` | 3 | 0 |
+
+(The other records are unfinished or failed judgements, `not_run`.) Hard-set labels with the current default (layer-1 re-audit + layer 2 `flag`) vs before either existed: shipped 0.65 [0.48, 0.83], skeptic 0.65 [0.48, 0.83], multi_passage 0.48 [0.30, 0.70]; false-supported 0/14 in each; **0 labels changed**. The evidence-given judge packets have no fetch log, so the re-audit does not apply to them and their scores (§3A.1) are unaffected; the `eval_run.py` harness scores stored verdicts and does not call `verdicts.assess`, so its numbers are unchanged by construction. The adversarial fixtures (fabricated URL, unread URL, altered quote, quote from another page) are unit tests, not a measured rate: all fail closed under R2 for every verdict type (`tests/test_citation_audit.py`).
 
 ## 4. How to run
 
