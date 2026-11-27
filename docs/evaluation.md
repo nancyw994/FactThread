@@ -35,7 +35,8 @@ Not present: FEVER/AVeriTeC subsets, a direct-LLM baseline beyond the 10-claim s
 | Quote validation | accepted vs rejected-by-exact-span claims | **Yes** (accept/reject counts) |
 | Verdict accuracy / macro-F1 | judge vs human label | **Yes, with 95% CIs** (§3A.1), on 8–12-case sets and a pooled 32 |
 | **False-supported rate** | judge says supported when label ≠ supported | **Yes**, same sets (§3.2) |
-| Citation validity | quote found verbatim in stored page at stated offsets | **Yes** (binary pass counts); *entailment and completeness of citations are not measured* |
+| Citation validity | quote found verbatim in stored page at stated offsets | **Yes** (binary pass counts) |
+| Citation bears-on / anchor consistency (layer 2) | lexical anchor check of cited text vs claim and verdict (`citation_audit.py`) | **Yes, offline** (§3A.8): flag rates on known-good / known-bad citations with Wilson CIs; *this is not entailment; citation entailment precision and completeness against human entailment labels are still not measured* |
 | Evidence recall@k | needs gold evidence | **Yes for passage selection** (27 pairs, §3A.4); stance accuracy **No** |
 | Abstention risk–coverage | verdict error vs coverage at varying abstention | **Operating points yes** (coverage, selective risk, abstention when needed / unnecessary, §3A.1); **a curve only where a per-item score exists** (3 legacy items). The verdict judge publishes no numeric confidence, so its curve is one point |
 | Latency p50/p95, tokens/cost per checked claim | logged per run | **Partially**: live runs report per-call p50/p95 and tokens (§3A.3, cost "unknown": the free tier reports none); saved web-path runs carry per-claim judge latency; no whole-pipeline (search+fetch+judge) latency distribution |
@@ -168,6 +169,32 @@ Paired vs shipped (same claims): multi_passage −0.17 [−0.39, 0.04] (only var
 
 Caveats: N=23, one labeller, 3 of 5 unverifiable labels are `search-negative` (as of 2026-11-19); the shipped and multi_passage runs were on 2026-11-19/20 and the skeptic arm on 2026-11-27, so the counter search saw the web a week later; this set was used once per arm and nothing was re-rolled (`retry_validation_failed=False`).
 
+### 3A.8 Citation audit layer 2 (Slice 5; offline, saved outputs only, no model call; `data/dev/eval/20261127T220018Z/citation_audit`)
+
+Method `citation-audit-l2-1` (lexical anchors; thresholds fixed in code before this run, not tuned afterwards). Items are (claim, verdict, cited quotes) with a known-good / known-bad label built by fixed rules from saved outputs and frozen labels (`pipeline/eval_citation_audit.py` docstring); no label was edited. Wilson 95% intervals.
+
+| set | truth | flagged | rate [95% CI] |
+|---|---|---|---|
+| hard set, saved decisive verdicts = gold (3 arms, deduplicated) | good | 0/14 | 0.00 [0.00, 0.22] |
+| judge packets, saved decisive verdicts = expected (dev ×2 runs, regression, final) | good | 0/23 | 0.00 [0.00, 0.14] |
+| passage_gold gold paragraph(s), verdict supported | good* | 12/27 | 0.44 [0.28, 0.63] |
+| hard set: quotes of a claim from another event | bad | 14/14 | 1.00 [0.78, 1.00] |
+| hard set: refuted variant + the quotes that supported its sibling, verdict supported | bad | 5/7 | 0.71 [0.36, 0.92] |
+| passage_gold: best-ranked non-gold paragraph of the same page, verdict supported | bad | 21/27 | 0.78 [0.59, 0.89] |
+| judge packets, saved wrong decisive verdict | bad | 0/1 | — |
+
+Pooled: false-flag rate on known-good 12/64 = 0.19 [0.11, 0.30]; detection on known-bad 40/49 = 0.82 [0.69, 0.90]. **Flag precision** (known-bad among flagged): hard set 19/19 = 1.00 [0.83, 1.00]; passage_gold 21/33 = 0.64 [0.47, 0.78]; all 40/52 = 0.77 [0.64, 0.86]. Precision depends on the good:bad mix, which is constructed, so read the per-set rates first.
+
+*passage_gold is a *relevance* label ("paragraphs that state the claim's fact or a conflicting value"), not an entailment label. A post-hoc single-labeller read of the 12 flagged gold paragraphs (not used to change anything): 7 do not state the whole claim (compound claim half covered, 26.4 vs 26.5 days, 11 vs 13 deaths, 1,000–660 vs 650 miles, date missing, "clay" without "iron-rich") — correct flags for a *supported* verdict; ≥ 5 are false flags the method cannot avoid: metres vs feet, an acronym (CS-LIM) spelled out, the asteroid referred to by "the asteroid", "Earth days" vs "days", a sentence-initial common noun ("Archaeologists") counted as a name.
+
+Misses (known-bad not flagged): a reversed relation with identical anchors (Super Bowl winner/loser swapped), a number present elsewhere in a long multi-paragraph citation (16 vs 18 golds, 16 appears in another row), 6 same-page non-gold paragraphs that share the claim's anchors, and the one natural wrong packet (a `refuted` that should be insufficient: the quote is on topic, so the lexical check passes it).
+
+**Effect of `enforce` (R10) on the saved hard-set records** (N=23 each, paired): shipped 0.65 [0.48, 0.83] → 0.65, skeptic 0.65 → 0.65, multi_passage 0.48 → 0.48; **0 verdicts change**, false-supported 0/14 → 0/14 in every arm.
+
+A first scoring pass also built "packet cross-swaps" as known-bad; that construction was rejected and is not reported because the synthetic packets reuse the same invented entities and even identical bodies (e.g. two packets whose evidence is the same sentence), so many swapped items were valid evidence, i.e. their labels were wrong. The detector and thresholds were not changed between the two passes.
+
+**Decision.** Stays behind `FACTTHREAD_CITATION_AUDIT_L2` (default `off`). It catches unrelated and number-changed citations, and it never fired on the 37 real decisive citations the pipeline has produced, but it also changes no real verdict, so there is no measured benefit to enforce, and on human-chosen relevant paragraphs it misfires on units, acronyms and pronouns. `flag` (display-only) is the candidate default; `enforce` needs a labelled set of real bad citations (e.g. a 4b-style multi-passage run or deliberately adversarial pages) showing it removes false-supported verdicts without removing correct ones.
+
 ## 4. How to run
 
 ```bash
@@ -179,6 +206,9 @@ env -u FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS .venv/bin/python -m unittest dis
 # LIVE (explicit flags; Groq free tier only, paced, backs off on 429; --direct-baseline is capped at 10 claims)
 # Hard-set A/B (resumes per claim; 429 waits are logged to stderr): pipeline/eval_hard.py --systems direct,shipped,multi_passage,skeptic [--run-dir DIR]; re-score offline with --score DIR
 FACTTHREAD_OPENROUTER_FALLBACK=false FACTTHREAD_ALLOW_PAID=false .venv/bin/python pipeline/eval_run.py --live-judge heldout --live-limit 12 --direct-baseline
+
+# Citation audit layer 2, offline (saved outputs only; writes data/dev/eval/<UTC>/citation_audit/)
+.venv/bin/python pipeline/eval_citation_audit.py
 
 # Offline replays on saved model outputs (no model/search calls)
 .venv/bin/python data/dev/article_mvp_regression/offline_replay/replay.py --help
@@ -197,7 +227,7 @@ Before any new online run: freeze the checkpoints/labels first, record prompt sh
 
 Same model and budget for every arm (Spec §10); report macro-F1, false-supported rate, abstention risk–coverage, latency p50/p95, tokens per checked claim, bootstrap CIs:
 
-1. direct LLM (no retrieval) → single-agent RAG (current pipeline) → + skeptic arm → + provenance dedup → + citation audit L2 → + bounded iterative retrieval. *Status: direct LLM, single-agent RAG, + multi-passage and + skeptic measured on the 23-claim hard set (§3A.7): retrieval helps (+0.39), neither added arm met the default-on bar; provenance dedup, citation audit L2 and iterative retrieval do not exist yet;*
+1. direct LLM (no retrieval) → single-agent RAG (current pipeline) → + skeptic arm → + provenance dedup → + citation audit L2 → + bounded iterative retrieval. *Status: direct LLM, single-agent RAG, + multi-passage and + skeptic measured on the 23-claim hard set (§3A.7): retrieval helps (+0.39), neither added arm met the default-on bar; citation audit L2 v1 (lexical) measured offline on saved outputs (§3A.8): 0 hard-set verdicts change under enforce; provenance dedup and iterative retrieval do not exist yet;*
 2. passage selection: current scorer vs BM25 ⊕ current (RRF) on a frozen passage set. *Status: done on 27 pairs (§3A.6); the ranking gain is real but not usable until more than one passage per page reaches the judge. The BBC navigation-chrome and Reuters-401 pages are not in the saved cache and remain unmeasured;*
 3. long-document: full-context vs chunked extraction with overlap, on a frozen set with exhaustive claim annotation (needed for real P/R/F1);
 4. extraction coverage auditor on/off;

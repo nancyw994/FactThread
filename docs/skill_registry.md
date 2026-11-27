@@ -165,6 +165,7 @@ Access date for all records: **2026-11-19**. Maintainer of record: Skill Scout w
 * **ADOPT as optional comparator:** trafilatura.
 * **CONSIDER with experiment gate:** MiniCheck-Flan-T5-Large or cross-encoder/nli-deberta-v3-base (entailment cross-check); bge-reranker-v2-m3; c2pa-python; pypdfium2; OCRmyPDF (subprocess only); pydantic.
 * **REJECT:** PyMuPDF (AGPL), OpenFactCheck (GPL-3.0, archived), Bespoke-MiniCheck-7B (unclear licence), FIRE/HerO code (no licence), AIC CTU code (licence unclear), FacTool (stale), SearXNG as linked code (AGPL), advocate (unmaintained), LangGraph/pydantic-ai (unneeded), unstructured (heavy), running any community fact-check SKILL.md as a dependency.
+* **Slice 5 decision (2026-11-27):** citation audit layer 2 v1 is implemented in-house with the Python standard library only (`pipeline/citation_audit.py`, lexical anchors); **no new dependency, no model weights, nothing installed**. MiniCheck (code licence metadata mismatch Apache-2.0 vs MIT, plus `torch`/`transformers`) and the DeBERTa NLI cross-encoders stay CONSIDER: adopt only after reading the actual LICENSE files and weight cards, pinning revision hashes, and showing on a labelled entailment set that they beat the lexical baseline in `docs/evaluation.md` §3A.8.
 * **Dev-process ideas (no code):** pstack `interrogate` / `prove-it-works` / `explain-the-number`.
 * Everything marked ADOPT/CONSIDER still needs: version pin + hash, a `requirements` entry with justification, and the test plan above before merging.
 

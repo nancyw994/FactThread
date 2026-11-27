@@ -71,8 +71,12 @@ Decision rules, in order (the id is stored in every assessment):
 | R7 | any other judge label | no label, workflow `failed` — never guess |
 | R8 | judge never ran; search finished and found no source | `insufficient_evidence` / `no_source_found`, workflow `completed` |
 | R9 | judge never ran; search unavailable or every selected page failed to read | no label, workflow `failed` / `retrieval_failed` — a failed search is not a finding |
+| R10 | citation audit layer 2 (`citation_audit.py`, lexical anchors, no model) flagged the cited text of a supported / refuted / disputed judgement **and** mode is `enforce` (applied after R2/R3) | `insufficient_evidence` / `citation_entailment_flagged`; rationale hidden. Mode `flag`: result shown in `assessment.audit_l2`, label unchanged. Mode `off` (default): not computed |
 
-`insufficient_evidence` reason codes: `retrieval_failed`, `no_source_found`, `evidence_not_decisive`, `citation_audit_failed`. Legacy first-generation badges map via `verdicts.from_legacy` (`contradicted→refuted`, `unverifiable→insufficient_evidence`, `opinion→not_verifiable`). **Backward compatibility:** `public_view` keeps `verdict`, `verdict_label`, `stages`, `citations` etc. exactly as before and only *adds* `assessment` and `card`; saved records without `citation_passed` keep their label with `audit_status: not_run`.
+`insufficient_evidence` reason codes: `retrieval_failed`, `no_source_found`, `evidence_not_decisive`, `citation_audit_failed`, `citation_entailment_flagged` (R10).
+Citation audit layer 2 (`FACTTHREAD_CITATION_AUDIT_L2` = off | flag | enforce): for a supported verdict every claim number, ≥ 2/3 of its names and ≥ 0.4 of its content words must appear in the cited text and some passage must bear on the claim; refuted/disputed only need a passage about the same subject. It is a lexical check, not entailment: it cannot see negation, reversed relations, unit conversions, acronyms or pronouns; its result is stored as `assessment.audit_l2` with reasons and the missing anchors.
+
+Legacy first-generation badges map via `verdicts.from_legacy` (`contradicted→refuted`, `unverifiable→insufficient_evidence`, `opinion→not_verifiable`). **Backward compatibility:** `public_view` keeps `verdict`, `verdict_label`, `stages`, `citations` etc. exactly as before and only *adds* `assessment` and `card`; saved records without `citation_passed` keep their label with `audit_status: not_run`.
 
 ### 1.4 Six-question claim card (new, `pipeline/claim_card.py`; schema `config/schemas/claim_card.v1.json`)
 
@@ -109,7 +113,7 @@ Sidebar (new check, history search, delete), conversation, composer (Enter sends
 | Provenance agent | host/role heuristics only (`input_article`, `same_institution`) | syndication clustering (PLAN slice 8) |
 | Reliability agent | `claim_card.reliability` rubric + `config/source_tiers.yaml` | publish dates, methodology flags |
 | Adjudicator | `judge_evidence.py` (single LLM call + repair) + `verdicts.assess` | evidence-ID-grounded adjudication over audited evidence; disagreement → targeted retrieval, not majority vote |
-| Citation auditor | exact-quote/offset check in `judge_evidence` (layer 1) | layer 2: non-LLM entailment cross-check; fabricated-URL blocking audited on all verdicts |
+| Citation auditor | exact-quote/offset check in `judge_evidence` (layer 1); layer 2 v1 `citation_audit.py` (lexical anchors, behind `FACTTHREAD_CITATION_AUDIT_L2`, rule R10) | NLI/MiniCheck comparator only if it beats the lexical baseline on a labelled entailment set; fabricated-URL blocking audited on all verdicts |
 | Report composer | `claim_card.build_card` (no new facts) | report header (claims detected/checked/skipped/failed), Markdown export |
 
 Runtime roles are task roles inside one process today; "multi-agent" is a hypothesis to be measured against the single-agent baseline (Spec §6, §10), not a given. Development used separate research and engineering workstreams; those were not independent runtime agents.

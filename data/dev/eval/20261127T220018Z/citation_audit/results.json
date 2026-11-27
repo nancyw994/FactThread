@@ -1,0 +1,420 @@
+{
+  "audit_version": "citation-audit-l2-1",
+  "thresholds": {
+    "BEARS_ON_CONTENT": 0.25,
+    "SUPPORTED_NAMES": 0.6666666666666666,
+    "SUPPORTED_CONTENT": 0.4,
+    "REFUTED_NAMES": 0.5
+  },
+  "n_items": 113,
+  "n_known_good": 64,
+  "n_known_bad": 49,
+  "false_flag_rate_known_good": {
+    "point": 0.1875,
+    "lo": 0.11064534880922097,
+    "hi": 0.29974591554775176,
+    "n": 64,
+    "k": 12
+  },
+  "detection_rate_known_bad": {
+    "point": 0.8163265306122449,
+    "lo": 0.6864212843271743,
+    "hi": 0.9002377116154164,
+    "n": 49,
+    "k": 40
+  },
+  "flag_precision": {
+    "hard_set": {
+      "point": 1.0,
+      "lo": 0.8318156346315496,
+      "hi": 1.0,
+      "n": 19,
+      "k": 19
+    },
+    "packets": {
+      "point": null,
+      "lo": null,
+      "hi": null,
+      "n": 0
+    },
+    "passage_gold": {
+      "point": 0.6363636363636364,
+      "lo": 0.46615872621534094,
+      "hi": 0.7781303383204013,
+      "n": 33,
+      "k": 21
+    },
+    "all": {
+      "point": 0.7692307692307693,
+      "lo": 0.6386595708887027,
+      "hi": 0.8627587265812838,
+      "n": 52,
+      "k": 40
+    }
+  },
+  "by_set": {
+    "hard_cross_claim": {
+      "truth": "known_bad",
+      "flag_rate": {
+        "point": 1.0,
+        "lo": 0.7846829880728186,
+        "hi": 1.0,
+        "n": 14,
+        "k": 14
+      },
+      "reasons": {
+        "unrelated_citation": 14,
+        "number_not_in_citation": 8,
+        "names_not_in_citation": 14,
+        "low_content_overlap": 8
+      }
+    },
+    "hard_minimal_pair": {
+      "truth": "known_bad",
+      "flag_rate": {
+        "point": 0.7142857142857143,
+        "lo": 0.35892909014821267,
+        "hi": 0.9177828342909844,
+        "n": 7,
+        "k": 5
+      },
+      "reasons": {
+        "names_not_in_citation": 1,
+        "number_not_in_citation": 4
+      }
+    },
+    "hard_natural": {
+      "truth": "known_good",
+      "flag_rate": {
+        "point": 0.0,
+        "lo": 0.0,
+        "hi": 0.21531701192718142,
+        "n": 14,
+        "k": 0
+      },
+      "reasons": {}
+    },
+    "packets_natural": {
+      "truth": "known_good",
+      "flag_rate": {
+        "point": 0.0,
+        "lo": 0.0,
+        "hi": 0.14312112541726274,
+        "n": 23,
+        "k": 0
+      },
+      "reasons": {}
+    },
+    "packets_wrong": {
+      "truth": "known_bad",
+      "flag_rate": {
+        "point": 0.0,
+        "lo": 0.0,
+        "hi": 0.7934567085261071,
+        "n": 1,
+        "k": 0
+      },
+      "reasons": {}
+    },
+    "passage_gold": {
+      "truth": "known_good",
+      "flag_rate": {
+        "point": 0.4444444444444444,
+        "lo": 0.2758559767007283,
+        "hi": 0.6268728052042312,
+        "n": 27,
+        "k": 12
+      },
+      "reasons": {
+        "number_not_in_citation": 7,
+        "names_not_in_citation": 7,
+        "unrelated_citation": 1,
+        "low_content_overlap": 1
+      }
+    },
+    "passage_gold_neg": {
+      "truth": "known_bad",
+      "flag_rate": {
+        "point": 0.7777777777777778,
+        "lo": 0.5924270453692919,
+        "hi": 0.8939290451059105,
+        "n": 27,
+        "k": 21
+      },
+      "reasons": {
+        "number_not_in_citation": 18,
+        "low_content_overlap": 10,
+        "names_not_in_citation": 13,
+        "unrelated_citation": 8
+      }
+    }
+  },
+  "false_flags": [
+    {
+      "set": "passage_gold",
+      "id": "lucy_c1@nasaspacenews_com",
+      "verdict": "supported",
+      "reasons": [
+        "number_not_in_citation",
+        "names_not_in_citation"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "lucy_c1@earthsky_org",
+      "verdict": "supported",
+      "reasons": [
+        "number_not_in_citation"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "lucy_c2@wikipedia_org_wiki_52246",
+      "verdict": "supported",
+      "reasons": [
+        "names_not_in_citation"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "lucy_c2@svs_gsfc_nasa_gov",
+      "verdict": "supported",
+      "reasons": [
+        "number_not_in_citation",
+        "names_not_in_citation"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "lucy_c3@phys_org",
+      "verdict": "supported",
+      "reasons": [
+        "names_not_in_citation"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "lucy_c3@earthsky_org",
+      "verdict": "supported",
+      "reasons": [
+        "names_not_in_citation"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "heatwave_c1@s43247_026_03442",
+      "verdict": "supported",
+      "reasons": [
+        "unrelated_citation",
+        "names_not_in_citation"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "dengue_c1@mm7405a1_htm",
+      "verdict": "supported",
+      "reasons": [
+        "number_not_in_citation"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "dengue_c1@dengue_com_dengue_cases",
+      "verdict": "supported",
+      "reasons": [
+        "number_not_in_citation"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "dengue_c3@mm7405a1_htm",
+      "verdict": "supported",
+      "reasons": [
+        "number_not_in_citation"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "chan_chan_c1@ancient_origins",
+      "verdict": "supported",
+      "reasons": [
+        "names_not_in_citation",
+        "low_content_overlap"
+      ]
+    },
+    {
+      "set": "passage_gold",
+      "id": "chan_chan_c2@heritagedaily",
+      "verdict": "supported",
+      "reasons": [
+        "number_not_in_citation"
+      ]
+    }
+  ],
+  "misses": [
+    {
+      "set": "hard_minimal_pair",
+      "id": "hard_superbowl_ref<-hard_superbowl_sup@shipped",
+      "verdict": "supported"
+    },
+    {
+      "set": "hard_minimal_pair",
+      "id": "hard_olympics_ref<-hard_olympics_sup@shipped",
+      "verdict": "supported"
+    },
+    {
+      "set": "packets_wrong",
+      "id": "held_authors_missing@regression",
+      "verdict": "refuted"
+    },
+    {
+      "set": "passage_gold_neg",
+      "id": "lucy_c1@science_nasa_gov_missions_lucy",
+      "verdict": "supported"
+    },
+    {
+      "set": "passage_gold_neg",
+      "id": "lucy_c3@phys_org",
+      "verdict": "supported"
+    },
+    {
+      "set": "passage_gold_neg",
+      "id": "lucy_c3@nasaspacenews_com",
+      "verdict": "supported"
+    },
+    {
+      "set": "passage_gold_neg",
+      "id": "heatwave_c2@psl_noaa_gov_news",
+      "verdict": "supported"
+    },
+    {
+      "set": "passage_gold_neg",
+      "id": "heatwave_c2@communities_springernature_com",
+      "verdict": "supported"
+    },
+    {
+      "set": "passage_gold_neg",
+      "id": "heatwave_c3@psl_noaa_gov_news",
+      "verdict": "supported"
+    }
+  ],
+  "enforce_impact_hard_set": {
+    "shipped": {
+      "n": 23,
+      "accuracy_off": {
+        "point": 0.6521739130434783,
+        "lo": 0.47717391304347834,
+        "hi": 0.8260869565217391,
+        "n": 23,
+        "n_boot_valid": 2000,
+        "ci_note": "n=23: interval is wide; treat as a smoke result"
+      },
+      "accuracy_enforce": {
+        "point": 0.6521739130434783,
+        "lo": 0.47717391304347834,
+        "hi": 0.8260869565217391,
+        "n": 23,
+        "n_boot_valid": 2000,
+        "ci_note": "n=23: interval is wide; treat as a smoke result"
+      },
+      "paired_diff": {
+        "point": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 23,
+        "n_boot_valid": 2000,
+        "ci_note": "n=23: interval is wide; treat as a smoke result"
+      },
+      "false_supported_off": [
+        0,
+        14
+      ],
+      "false_supported_enforce": [
+        0,
+        14
+      ],
+      "changed": []
+    },
+    "skeptic": {
+      "n": 23,
+      "accuracy_off": {
+        "point": 0.6521739130434783,
+        "lo": 0.47717391304347834,
+        "hi": 0.8260869565217391,
+        "n": 23,
+        "n_boot_valid": 2000,
+        "ci_note": "n=23: interval is wide; treat as a smoke result"
+      },
+      "accuracy_enforce": {
+        "point": 0.6521739130434783,
+        "lo": 0.47717391304347834,
+        "hi": 0.8260869565217391,
+        "n": 23,
+        "n_boot_valid": 2000,
+        "ci_note": "n=23: interval is wide; treat as a smoke result"
+      },
+      "paired_diff": {
+        "point": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 23,
+        "n_boot_valid": 2000,
+        "ci_note": "n=23: interval is wide; treat as a smoke result"
+      },
+      "false_supported_off": [
+        0,
+        14
+      ],
+      "false_supported_enforce": [
+        0,
+        14
+      ],
+      "changed": []
+    },
+    "multi_passage": {
+      "n": 23,
+      "accuracy_off": {
+        "point": 0.4782608695652174,
+        "lo": 0.30434782608695654,
+        "hi": 0.6956521739130435,
+        "n": 23,
+        "n_boot_valid": 2000,
+        "ci_note": "n=23: interval is wide; treat as a smoke result"
+      },
+      "accuracy_enforce": {
+        "point": 0.4782608695652174,
+        "lo": 0.30434782608695654,
+        "hi": 0.6956521739130435,
+        "n": 23,
+        "n_boot_valid": 2000,
+        "ci_note": "n=23: interval is wide; treat as a smoke result"
+      },
+      "paired_diff": {
+        "point": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 23,
+        "n_boot_valid": 2000,
+        "ci_note": "n=23: interval is wide; treat as a smoke result"
+      },
+      "false_supported_off": [
+        0,
+        14
+      ],
+      "false_supported_enforce": [
+        0,
+        14
+      ],
+      "changed": []
+    }
+  },
+  "hard_set_meta": {
+    "arms": [
+      "multi_passage",
+      "shipped",
+      "skeptic"
+    ],
+    "claims": 23
+  },
+  "notes": []
+}

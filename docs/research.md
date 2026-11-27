@@ -206,6 +206,8 @@ Unified verifiability-focused definition of factual claims; LLM annotation with 
 | 7 | **Abstention-aware evaluation harness**: verdict macro-F1, false-supported rate, risk–coverage curve, `insufficient_evidence` rate, bootstrap CIs; ARES-style PPI/bootstrapping for any LLM-judged metric; Ev2R-like LLM evidence judge only as a secondary signal | ARES [R]; Ev2R [R]; AVeriTeC human-vs-metric gap [R] | trustworthy deltas between arms (Spec §10) | Run the harness on all arms above; require non-overlapping CIs or say "inconclusive"; human-adjudicate ≥ 30 ambiguous cases |
 | 8 | **Prompt-injection and fetched-content hardening suite** (delimited data blocks, schema-validated output, no page-driven actions) | Greshake [R]; OWASP LLM01 [V] | injection fixtures pass rate 100% in CI | 10–20 adversarial pages as offline fixtures; assert verdict unchanged and no tool/URL outside allowlist |
 
+Status of #2 (2026-11-27): layer (b) was first built as a stdlib lexical-anchor baseline (`pipeline/citation_audit.py`), not an NLI model, so that any later MiniCheck/DeBERTa trial has a baseline to beat; offline results and the decision to keep it behind a flag are in `docs/evaluation.md` §3A.8.
+
 Ordering rationale: 1 and 2 are cheap, offline-testable and address the findings with the strongest support; 3–4 are the "multi-agent / iteration" hypotheses to test against the baselines; 5 resolves the deferred compound-claim question with a test instead of an opinion; 6–8 are Spec requirements with unit-testable fixtures.
 
 ---
