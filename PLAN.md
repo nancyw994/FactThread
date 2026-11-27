@@ -13,12 +13,12 @@ Constraints that apply to every slice: free-tier Groq only, no OpenRouter/paid f
 | 2 | Article extraction with coverage audit, selection, six-question cards | **partial** |
 | 3 | URL ingestion with provenance and explicit failures | **partial** (HTML URL done; PDF/image todo) |
 | 4 | Passage ranking upgrade (BM25 ⊕ scorer, best passage first) | **measured, not wired** (ranking gain real, top-1 unchanged; see 4 / 4b) |
-| 4b | Send top 2–3 ranked passages per page to the judge | todo (next) |
+| 4b | Send top 2–3 ranked passages per page to the judge | **built, measured, off** (hard set −0.17: citation-format failures; see 4b) |
 | 5 | Citation audit layer 2 (non-LLM entailment) | todo |
-| 6 | Skeptic retrieval arm, blind to the support verdict | todo |
+| 6 | Skeptic retrieval arm, blind to the support verdict | **built, measured, behind flag** (neutral, >2× tokens; rescue rule +0.09, CI touches 0) |
 | 7 | Bounded iterative retrieval (≤2 rounds) + compound-claim policy | todo |
 | 8 | Provenance / syndication clustering | todo |
-| 9 | Abstention-aware evaluation harness | **done** for saved artifacts + guarded live mode; 9b (harder baseline set, ablation arms) todo |
+| 9 | Abstention-aware evaluation harness | **done** for saved artifacts + guarded live mode; 9b hard set + 4-arm live A/B **done** (N=23); risk–coverage score and 2nd labeller todo |
 | 10 | Prompt-injection fixtures and hardening suite | todo |
 | 11 | PDF / scan / image ingestion | todo |
 | 12 | Server-side conversations, follow-ups, recheck, SSE, cancel, export | todo |
@@ -63,20 +63,22 @@ Built (`pipeline/passages.py`, tests in `tests/test_passages.py`): full-paragrap
 Result: fused ranking puts the gold paragraph in the top 3 for 26/27 pairs vs 19/27 for the shipped selector (recall@3 +0.26, paired 95% CI [0.11, 0.44]; MRR +0.13 [0.02, 0.24]) but **does not improve top-1** (19/27 either way). The pipeline passes one passage per page to the judge, so the shipped selector and `PIPELINE_VERSION` (`source-selection-5`) are **unchanged**; replacing top-1 gains nothing and a "fallback only" variant gains one case (+0.04, interval touches 0) at the cost of two extra judge calls on non-hits.
 Not covered: the BBC navigation-chrome and Reuters-401 pages are not in the saved cache.
 
-## Slice 4b — send the top 2–3 ranked passages per page — todo (next)
+## Slice 4b — send the top 2–3 ranked passages per page — **built, measured, off by default**
 
 The record keeps one `passage` per fetched page (`fetches[].passage`, `record["passages"]`, resume logic, claim card, UI). Extend it to a ranked list (primary stays first, so existing consumers keep working), stay under the 12 000-char judge limit, and bump `PIPELINE_VERSION` when it ships.
 Acceptance: with the live judge on the same labelled claims and pages, `insufficient_evidence` caused by "the right paragraph was not shown" falls and false-supported does not rise (report N and CIs); token cost per claim reported; existing `test_acquire_*` / `test_search_*` suites green. Keep it only if it measurably helps; otherwise record the negative result.
+Result (2026-11-19/20, hard set N=23, `docs/evaluation.md` §3A.7): accuracy 0.48 [0.30, 0.70] vs shipped 0.65 [0.48, 0.83], paired −0.17 [−0.39, 0.04]; false-supported 0/14 both. All 6 losses are citation-validation failures (the model trims or edits quotes from the longer packet; initial + repair both rejected), not wrong verdicts and not rate limits. **Negative result recorded; stays off** (`PASSAGES_PER_PAGE=1`, `PIPELINE_VERSION` unchanged). Next try only after the packet keeps quotes exact (shorter extras or span-id citations), on fresh claims.
 
 ## Slice 5 — two-layer citation audit — todo (research §6 #2)
 
 Layer 1 (exists for supported/refuted): verbatim quote at stored offsets — extend to every verdict type and block any URL not in `fetches`. Layer 2: non-LLM entailment cross-check (candidate MiniCheck-FT5 / DeBERTa NLI, optional, pinned, offline weights) per (passage, claim) with disagreements flagged `audit: disputed` and downgraded.
 Acceptance: zero fabricated citations in adversarial fixtures (fake URL, altered quote, quote from a different page); entailment disagreement flagged on a labelled set; the dependency is optional and the code degrades to layer 1 with the card saying "entailment not checked".
 
-## Slice 6 — skeptic retrieval arm — todo (research §6 #3)
+## Slice 6 — skeptic retrieval arm — **built, measured, behind flag** (research §6 #3)
 
 Neutral + adversarial query generation without access to the support arm's verdict; the card's `independent_counter_search` becomes true only if the arm ran; states: ran/found, ran/nothing found, failed.
 Acceptance: A/B on the same claims, model and budgets: direct LLM vs single-agent vs +skeptic (evaluation §5.1); report false-supported rate and cost. Keep the arm only if it measurably helps; otherwise record the negative result.
+Result (hard set N=23, §3A.7): default rules S1–S4 change 0 published verdicts (accuracy 0.65 = shipped, false-supported 0/14), at +5 036 tokens per claim. Optional rescue S5: 0.74 [0.57, 0.91], paired +0.09 [0.00, 0.22] on 2 discordant claims (p = 0.50), false-supported 0/14. **Stays behind its flag; S5 stays off** pending a confirmation run on new labelled claims. Resume fix (2026-11-27): a counter search that was unavailable or rate limited is retried on resume instead of kept as the arm's outcome, reusing the saved primary judgement (`tests/test_skeptic.py`).
 
 ## Slice 7 — bounded iterative retrieval and compound claims — todo (research §6 #4, #5)
 
@@ -86,7 +88,7 @@ Acceptance: A/B on the same claims, model and budgets: direct LLM vs single-agen
 
 Canonical URL + shingle similarity + wire cues so syndicated copies count once toward independence. Acceptance: labelled syndication fixtures (reposts, wire copies, paraphrases) with cluster purity/completeness; no "3 reposts = 3 sources"; card independence dimension uses clusters.
 
-## Slice 9 — evaluation harness — **done** (offline + guarded live); 9b todo (research §6 #7)
+## Slice 9 — evaluation harness — **done** (offline + guarded live); 9b hard-set A/B done (research §6 #7)
 
 `pipeline/eval_run.py` (+ `eval_metrics.py`, `eval_loaders.py`; tests `test_eval_metrics.py`, `test_eval_harness.py`): scores SAVED outputs offline and deterministically (macro-F1, accuracy, false-supported rate, abstention/coverage/selective risk and abstention when needed or unnecessary, risk–coverage curve where a score exists, citation-validity from saved audits plus an independent verbatim recheck where page text is saved, extraction checkpoint recall and Chan Chan claim fidelity, quote validity, passage recall@k/MRR with paired bootstrap), every row labelled with its provider era and never pooled across eras; seeded bootstrap 95% CIs plus Wilson intervals; writes `data/dev/eval/<UTC timestamp>/{results.json,records.jsonl,report.md,manifest.json}`. Live flags (`--live-judge`, `--direct-baseline` ≤10 claims) force free-tier Groq only, pace under the TPM limit, back off on 429, and refuse to record non-Groq output.
 Verified by: harness reproduces the saved artifact numbers (11/12, 11/12, 8/8, 3/2/2, 14/7/0, 16/5/0) in tests; offline path asserted network-free; one live session (judge N=12, baseline N=10). Numbers: `docs/evaluation.md` §3A.
@@ -114,7 +116,7 @@ Accessibility audit (WCAG checks with real tooling), auth/ownership and rate lim
 
 ## Open decisions for Nancy
 
-1. Authorise a skeptic-arm / multi-passage experiment budget on the Groq free tier (the free tier allows about 8000 tokens/minute for this model, so a 12-claim judge run takes minutes; 429s are not billed).
+1. (Resolved: the skeptic / multi-passage A/B ran on the free tier, results in `docs/evaluation.md` §3A.7.) Whether to label a larger confirmation set for the rescue rule S5.
    Also: the passage fixture reads real third-party pages from the local, untracked page cache (`data/dev/url/cache/pages`); decide whether to vendor a copy (copyright) or keep the passage rows local-only (current).
 2. Whether to retire the legacy first-generation server (`web/server.py`) and `fetch_article.py` (Jina fallback).
 3. Which extra held-out articles to annotate for exhaustive-recall evaluation (needed before any recall claim).

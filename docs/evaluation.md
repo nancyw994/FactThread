@@ -140,6 +140,34 @@ Hit = returned span overlaps a gold paragraph by ≥50% of the shorter span. `sh
 
 **Reading and decision.** Fusion ranks the right paragraph in the top 3 for 26/27 pairs versus 19/27 for the shipped selector (recall@3 +0.26, CI excludes 0), and improves MRR (+0.13). It does **not** improve the top-1 passage (19/27 hits either way, Δ 0.00 [−0.11, 0.11]). The pipeline sends exactly **one passage per page** to the judge, so the measured ranking gain cannot reach the verdict today; the fallback variant adds one hit in 27 (+0.04, interval touching 0) while sending 2 non-hit passages to the judge (extra model calls). I therefore **did not change the shipped selector and did not bump `PIPELINE_VERSION`** (nothing in the pipeline's behaviour changed). `pipeline/passages.py` (full-paragraph candidates, stdlib BM25, RRF, gate) is kept, tested and measured, and is the basis for a follow-up that sends the top 2–3 passages per page (PLAN slice 4b), whose benefit must then be measured with the live judge. Caveats: N=27 from 11 claims; one labeller who used keyword search to find paragraphs (may favour lexical rankers); gold may be incomplete (an unlabelled relevant paragraph counts as a miss); two designs (replace top-1, fallback) were tried, the second after seeing the first; the claims come from a regression set used to diagnose earlier retrieval defects; the pages live in an untracked local cache, so the passage rows exist only where that cache does (cases with a missing or changed page are skipped and listed).
 
+### 3A.7 Hard-set A/B (Slice 9b; live, Groq `openai/gpt-oss-120b` free tier; N=23 frozen labelled claims)
+
+Set: `data/dev/eval/hard_set.json` (9 supported / 9 refuted / 5 unverifiable; recent or precise-figure claims with refuted variants; labels frozen before any run). Run directory `data/dev/eval/20261119T192559Z/hard_set/` (`report.md`, `results.json`, `records.jsonl`, one JSON per system). Same model, budgets and retrieval for every pipeline arm: `multi_passage` and `skeptic` are seeded from the shipped run's search results and pages, so they differ from `shipped` only in the judge packet (multi_passage) or the added counter arm (skeptic). A missing verdict (`no_verdict`) is scored as wrong. Intervals: seeded percentile bootstrap over claims; false-supported also with Wilson.
+
+| system | N | accuracy [95% CI] | macro-F1 [95% CI] | false-supported (Wilson) | coverage [95% CI] | no_verdict |
+|---|---|---|---|---|---|---|
+| direct (no retrieval) | 23 | 0.26 [0.09, 0.43] | 0.22 [0.08, 0.35] | 0/14 (0.00–0.22) | 0.30 [0.13, 0.48] | 0 |
+| shipped pipeline | 23 | 0.65 [0.48, 0.83] | 0.68 [0.47, 0.85] | 0/14 (0.00–0.22) | 0.48 [0.26, 0.70] | 2 |
+| + multi_passage (top 3 passages/page, Slice 4b) | 23 | 0.48 [0.30, 0.70] | 0.56 [0.33, 0.74] | 0/14 (0.00–0.22) | 0.39 [0.22, 0.61] | 8 |
+| + skeptic (counter arm, default rules S1–S4, Slice 6) | 23 | 0.65 [0.48, 0.83] | 0.68 [0.47, 0.85] | 0/14 (0.00–0.22) | 0.48 [0.26, 0.70] | 2 |
+| + skeptic with the optional rescue rule S5 (off by default) | 23 | 0.74 [0.57, 0.91] | 0.76 [0.56, 0.92] | 0/14 (0.00–0.22) | 0.57 [0.35, 0.74] | 2 |
+
+Paired vs shipped (same claims): multi_passage −0.17 [−0.39, 0.04] (only variant correct 2, only shipped correct 6); skeptic 0.00 (0/0 discordant; published verdict changed on 0 claims); skeptic+rescue +0.09 [0.00, 0.22] (2/0 discordant; exact McNemar p = 0.50). False-supported difference 0.00 on 14 non-supported items for every arm. Shipped vs direct: +0.39 [0.13, 0.65].
+
+**Where the missing verdicts come from (none is a rate-limit artefact).** Every judge call that hit a 429 was retried until it succeeded; the final files contain no `rate_limited` or unfinished claim, so no score above is "wrong because of quota".
+- shipped (2): `hard_melissa_ref`, `hard_python_downloads` — no relevant passage on the fetched pages (`passage_not_found`; judge not called). Genuine retrieval misses.
+- multi_passage (8): the same 2 `passage_not_found`, plus 6 **citation-validation failures** (`hard_superbowl_ref`, `hard_melissa_sup`, `hard_olympics_sup`, `hard_olympics_ref`, `hard_fed_dissent_coordination`, `hard_myers_bonus`). Each had an initial reply and one repair reply; both failed the exact-offset check, so by design no verdict was published. Shipped published a correct verdict on 6/6 of these. The failure mode: with longer and more spans, the model shortens a quote but keeps the full span's offsets (4 refs), normalises whitespace (1), or edits text (rest). Post hoc and **not scored**: the rejected final replies all carried the gold label, and in 2/6 every quote was a verbatim substring of a supplied span (re-anchoring offsets would have passed them); the validator was not changed.
+- skeptic: primary judgement identical to shipped (same 2 `passage_not_found`). Counter arm on 21 claims: ran 18, none_found 1, failed 2 — both genuine counter-judge citation-validation failures (`hard_fed_sup`, `hard_iphone_ref`). Two counter searches that were first `search_unavailable` (`hard_fed_dissent_coordination`, `hard_myers_bonus`) were re-run after a resume fix (below); neither changed an outcome. Adjudication: S1 corroborated 6, S2 counter silent 4, S3 conflict resolved in a targeted round 1 (`hard_artemis_sup`, kept supported = gold), S4 primary not decisive 10. Rescue (S5) would change 2 claims, both to the gold label (`hard_python_ref` → refuted, `hard_worldcup_sup` → supported).
+
+**Cost.** Shipped ≈ 4 040 judge tokens per judged claim. The skeptic arm adds 52 calls / 105 765 tokens (≈ 5 036 per claim, 4.4 s p50 / 8.6 s p95 model time per claim, search and fetch excluded), i.e. more than doubles model tokens on an 8 000 TPM free tier. multi_passage per-claim cost is not reported: its call log covers only 5 claims after resumes.
+
+**Decisions (pre-set criterion: default-on only if the arm helps, or is neutral with better recall, and false-supported does not rise).**
+- multi_passage: **stays off** (`PASSAGES_PER_PAGE` default 1, `PIPELINE_VERSION` unchanged). It is worse (−0.17, 2 vs 6) and the loss is entirely citation-format failures, not wrong verdicts. Follow-up before any re-test: make the packet/prompt keep quotes exact (e.g. shorter extra spans, or ask the model to cite span ids), then a fresh run on new claims — not a re-roll on this set.
+- skeptic (S1–S4): **stays behind its flag**. Neutral on accuracy, recall and false-supported (0 changed verdicts) at > 2× token cost. Its value is card transparency (Q4 contradiction search ran / found / failed); that does not meet the default-on bar.
+- rescue rule S5: **stays off**. +0.09 with a CI touching 0 rests on 2 discordant claims (p = 0.50); not enough to call it "helps". Candidate for a confirmation run on new labelled claims, which must also report false-supported because S5 can turn an abstention into "supported".
+
+Caveats: N=23, one labeller, 3 of 5 unverifiable labels are `search-negative` (as of 2026-11-19); the shipped and multi_passage runs were on 2026-11-19/20 and the skeptic arm on 2026-11-27, so the counter search saw the web a week later; this set was used once per arm and nothing was re-rolled (`retry_validation_failed=False`).
+
 ## 4. How to run
 
 ```bash
@@ -149,6 +177,7 @@ env -u FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS .venv/bin/python -m unittest dis
 # Evaluation harness: scores SAVED outputs, no model/search/network; writes data/dev/eval/<UTC timestamp>/
 .venv/bin/python pipeline/eval_run.py
 # LIVE (explicit flags; Groq free tier only, paced, backs off on 429; --direct-baseline is capped at 10 claims)
+# Hard-set A/B (resumes per claim; 429 waits are logged to stderr): pipeline/eval_hard.py --systems direct,shipped,multi_passage,skeptic [--run-dir DIR]; re-score offline with --score DIR
 FACTTHREAD_OPENROUTER_FALLBACK=false FACTTHREAD_ALLOW_PAID=false .venv/bin/python pipeline/eval_run.py --live-judge heldout --live-limit 12 --direct-baseline
 
 # Offline replays on saved model outputs (no model/search calls)
@@ -168,7 +197,7 @@ Before any new online run: freeze the checkpoints/labels first, record prompt sh
 
 Same model and budget for every arm (Spec §10); report macro-F1, false-supported rate, abstention risk–coverage, latency p50/p95, tokens per checked claim, bootstrap CIs:
 
-1. direct LLM (no retrieval) → single-agent RAG (current pipeline) → + skeptic arm → + provenance dedup → + citation audit L2 → + bounded iterative retrieval. *Status: the direct-LLM arm exists as a 10-claim smoke (§3A.5, too easy); the later arms do not exist yet;*
+1. direct LLM (no retrieval) → single-agent RAG (current pipeline) → + skeptic arm → + provenance dedup → + citation audit L2 → + bounded iterative retrieval. *Status: direct LLM, single-agent RAG, + multi-passage and + skeptic measured on the 23-claim hard set (§3A.7): retrieval helps (+0.39), neither added arm met the default-on bar; provenance dedup, citation audit L2 and iterative retrieval do not exist yet;*
 2. passage selection: current scorer vs BM25 ⊕ current (RRF) on a frozen passage set. *Status: done on 27 pairs (§3A.6); the ranking gain is real but not usable until more than one passage per page reaches the judge. The BBC navigation-chrome and Reuters-401 pages are not in the saved cache and remain unmeasured;*
 3. long-document: full-context vs chunked extraction with overlap, on a frozen set with exhaustive claim annotation (needed for real P/R/F1);
 4. extraction coverage auditor on/off;
