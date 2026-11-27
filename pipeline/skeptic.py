@@ -256,6 +256,11 @@ def _combine(record: dict[str, Any], counter_fetches: list[dict[str, Any]], new_
 
 # ------------------------------------------------------------------ apply
 
+def counter_search_unavailable(record: dict[str, Any]) -> bool:
+    """True when the counter arm stopped because search was unavailable or rate limited (infrastructure, not evidence)."""
+    return (record.get("counter_search") or {}).get("search_status") in {"search_unavailable", "search_rate_limited"}
+
+
 def apply(
     claims: list[dict[str, Any]],
     *,
@@ -285,10 +290,11 @@ def apply(
             continue
         if record.get("judge_status") != "completed" or record.get("verdict") not in acquire_url.VERDICTS:
             continue
-        if record.get("counter_search") and record.get("adjudication"):
-            continue  # finished on an earlier run
+        if record.get("counter_search") and record.get("adjudication") and not counter_search_unavailable(record):
+            continue  # finished on an earlier run; a counter search that was unavailable is retried, never kept as an outcome
         se._report(progress, "judge", record)  # lets a caller attribute model calls to this claim
-        record["primary_outcome"] = {k: record.get(k) for k in ("verdict", "citation_passed", "explanation", "evidence_refs", "validation_status")}
+        if not (record.get("primary_outcome") and record.get("adjudication")):
+            record["primary_outcome"] = {k: record.get(k) for k in ("verdict", "citation_passed", "explanation", "evidence_refs", "validation_status")}
         counter = run_counter_arm(record, search=search, getter=getter, complete=complete, query_complete=query_complete, model=model,
                                   cache_dir=cache_dir, sleeper=sleeper, rng=rng, allow_openrouter_fallback=allow_openrouter_fallback, allow_paid=allow_paid)
         record["counter_search"] = counter

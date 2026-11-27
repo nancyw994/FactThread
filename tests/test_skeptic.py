@@ -217,6 +217,26 @@ class ArmTests(unittest.TestCase):
             self.assertEqual(second["adjudication"], first["adjudication"])
             self.assertGreater(calls, 1)
 
+    def test_an_unavailable_counter_search_is_retried_on_resume_not_kept(self) -> None:
+        class Down(Script):
+            def search(self, query: str, limit: int):
+                if "XCOUNTER" in query:
+                    self.queries.append(query)
+                    return [], "HTTP 503 from the search provider"
+                return super().search(query, limit)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            first = run(Down(counter_pages=("https://gov.example/c",)), cache=tmp)
+            self.assertEqual(first["counter_search"]["status"], "failed")
+            self.assertTrue(skeptic.counter_search_unavailable(first))
+            primary = dict(first["primary_outcome"])
+            again = Script(counter_pages=("https://gov.example/c",))
+            second = run(again, previous={"claims": [first]}, cache=tmp)
+            self.assertEqual(second["counter_search"]["status"], "ran")
+            self.assertFalse(skeptic.counter_search_unavailable(second))
+            self.assertEqual(second["primary_outcome"], primary, "the saved primary judgement is reused, not re-read from the record")
+            self.assertEqual(second["adjudication"]["state"], "corroborated")
+
     def test_card_for_a_failed_counter_search_never_claims_nothing_exists(self) -> None:
         record = run(Script(query_reply="nope"))
         q4 = check_server.public_view(record)["card"]["q4_contradiction"]

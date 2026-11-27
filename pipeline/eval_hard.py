@@ -145,6 +145,7 @@ def run_pipeline(
     """
     import judge_evidence
     import search_evidence
+    import skeptic as skeptic_arm
 
     live = complete is None
     meter = judge_evidence.CallMeter()
@@ -184,7 +185,8 @@ def run_pipeline(
             )
             previous = result
             waiting = [c for c in result["claims"] if c.get("judge_status") == "rate_limited" or c.get("search_status") == "search_unavailable"
-                       or (name in SKEPTIC_VARIANTS and c.get("judge_status") == "completed" and not c.get("adjudication"))]
+                       or (name in SKEPTIC_VARIANTS and c.get("judge_status") == "completed"
+                           and (not c.get("adjudication") or skeptic_arm.counter_search_unavailable(c)))]
             if not waiting or not live:
                 break
             sleep(resume_wait_s)
