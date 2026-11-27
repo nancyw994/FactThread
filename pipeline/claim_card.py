@@ -18,7 +18,9 @@ authority      from the role the page played for this claim, then the repo's
                article itself, tier 0 -> low; tier 5 / unrecognised -> unknown.
 directness     medium when the judge found the evidence sufficient and the quote
                was verified verbatim (code does not check entailment); low when
-               evidence was found but not decisive; otherwise unknown.
+               evidence was found but not decisive, or when citation audit layer 2
+               (lexical anchors, ``citation_audit``) flagged the cited text;
+               otherwise unknown.
 recency        unknown: publication dates are not extracted yet; only the
                retrieval time is recorded.
 independence   low when every cited page is the input article or one host;
@@ -55,6 +57,7 @@ _REASON_ZH = {
     "no_source_found": "没有找到可读取的来源。",
     "evidence_not_decisive": "读到了相关页面，但证据不足以支持或反驳。",
     "citation_audit_failed": "引用校验未通过，模型结论未发布。",
+    "citation_entailment_flagged": "引文逐字无误，但词面核对显示被引段落没有体现声明的关键数字、名称或内容，因此不发布模型结论。",
     "unresolved_conflict": "两路独立检索发现了可信但相互冲突的证据，定向复核后仍无法解决，因此不发布结论。",
 }
 
@@ -137,7 +140,12 @@ def reliability(items: list[dict[str, Any]], assessment: dict[str, Any]) -> dict
     authority = _worst_to_best([row["authority"] for row in per_source])
     label = assessment.get("label")
     audit = assessment.get("audit_status")
-    if label in {"supported", "refuted"} and audit == "passed":
+    l2 = (assessment.get("audit_l2") or {}).get("status")
+    if label in {"supported", "refuted"} and audit == "passed" and l2 == "flagged":
+        directness = ("low", "引文逐字无误，但词面核对显示被引段落没有体现声明的关键数字、名称或内容。")
+    elif label in {"supported", "refuted"} and audit == "passed" and l2 == "passed":
+        directness = ("medium", "模型判定证据足够；引文逐字一致，词面核对（数字、名称、内容词）也通过；这不是蕴含模型，不能证明推理成立。")
+    elif label in {"supported", "refuted"} and audit == "passed":
         directness = ("medium", "模型判定证据足够；代码只校验引文与页面逐字一致，不校验蕴含。")
     elif label == "insufficient_evidence":
         directness = ("low", "读到了相关页面，但证据没有直接支持或反驳。")
@@ -335,7 +343,7 @@ def _q5(
     if record.get("uncertainty"):
         out.append({"kind": "inference", "text": str(record["uncertainty"])})
     if assessment.get("label") in {"supported", "refuted", "insufficient_evidence", "disputed"}:
-        out.append({"kind": "inference", "text": "结论由模型根据所给段落作出；代码只校验引文逐字出现在已读取页面，不校验推理是否成立。"})
+        out.append({"kind": "inference", "text": _l2_note(assessment)})
     when = assessment.get("as_of")
     out.append({"kind": "temporal", "text": f"结论只对应证据读取时间（{when}）；没有核对来源发布日期或后续更新。" if when else "没有记录证据读取时间，也没有核对来源发布日期。"})
     seen: set[tuple[str, str]] = set()
@@ -348,9 +356,24 @@ def _q5(
     return unique
 
 
+def _l2_note(assessment: dict[str, Any]) -> str:
+    l2 = assessment.get("audit_l2") or {}
+    status = l2.get("status")
+    if status == "flagged":
+        gaps = [*(l2.get("missing_numbers") or []), *(l2.get("missing_names") or [])]
+        detail = f"（引文中没有出现：{'、'.join(str(g) for g in gaps)}）" if gaps else ""
+        tail = "因此没有发布模型结论。" if assessment.get("rule") == "R10" else "结论仍是模型给出的，请自行核对引文。"
+        return f"词面核对（第二层引文核查，非模型）提示被引段落可能并不支撑这个结论{detail}；{tail}"
+    if status == "passed":
+        return "结论由模型根据所给段落作出；代码校验了引文逐字出现在已读取页面，并做了词面核对（数字、名称、内容词）；这不是蕴含判断，不能证明推理成立。"
+    return "结论由模型根据所给段落作出；代码只校验引文逐字出现在已读取页面，不校验推理是否成立（未做蕴含核查）。"
+
+
 def _q6(assessment: dict[str, Any], explanation: str | None, record: dict[str, Any], published: bool) -> dict[str, Any]:
     if assessment.get("reason_code") == "citation_audit_failed":
         return {"text": None, "grounded_in": [], "note": "模型结论的引用没有通过校验，因此没有发布它的理由。"}
+    if assessment.get("reason_code") == "citation_entailment_flagged":
+        return {"text": None, "grounded_in": [], "note": "被引段落没有体现声明的关键内容（第二层引文核查），因此没有发布模型的理由。"}
     if published and explanation:
         return {
             "text": explanation,

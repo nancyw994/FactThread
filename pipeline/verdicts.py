@@ -47,10 +47,16 @@ R9  The judge never ran because retrieval *failed* (search unavailable, or every
     selected page failed to read) -> no label, workflow ``failed``, reason
     ``retrieval_failed``. A failed search is not evidence of anything and is
     never turned into a label; retry later.
+R10 Citation audit layer 2 (``citation_audit``, lexical anchors, no model) flagged
+    the cited text of a supported / refuted / disputed judgement *and* the mode
+    is ``enforce`` -> ``insufficient_evidence`` / ``citation_entailment_flagged``.
+    In mode ``flag`` the result is attached as ``audit_l2`` and the label is
+    unchanged; in mode ``off`` (default) it is not computed (``audit_l2.status``
+    ``not_run``). Applied after R2/R3, before R4-R6.
 
 ``insufficient_evidence`` carries a ``reason_code`` so a failed search is not
 confused with an empty one: retrieval_failed / no_source_found /
-evidence_not_decisive / citation_audit_failed / unresolved_conflict (two independent
+evidence_not_decisive / citation_audit_failed / citation_entailment_flagged / unresolved_conflict (two independent
 retrieval arms found credible, conflicting evidence that targeted rounds did not resolve; the
 conflict stays on the card).
 """
@@ -58,6 +64,8 @@ conflict stays on the card).
 from __future__ import annotations
 
 from typing import Any
+
+import citation_audit
 
 TAXONOMY_VERSION = "verdict-taxonomy-1"
 
@@ -161,8 +169,14 @@ def assess(
     candidate: dict[str, Any] | None = None,
     *,
     active: str | None = None,
+    citation_l2: str = "off",
 ) -> dict[str, Any]:
     state = workflow_state(record, active=active)
+    l2_mode = citation_l2 if citation_l2 in citation_audit.MODES else "off"
+    if l2_mode != "off" and state == "completed" and record.get("citation_passed") is not False:
+        audit_l2 = {"mode": l2_mode, **citation_audit.for_record(record, candidate)}
+    else:
+        audit_l2 = {"mode": l2_mode, "version": citation_audit.AUDIT_VERSION, "status": "not_run"}
     audit = {True: "passed", False: "failed"}.get(record.get("citation_passed"), "not_run")
     evidence_ids = _evidence_ids(record)
     base = {
@@ -175,6 +189,7 @@ def assess(
         "rule": None,
         "reason_code": None,
         "evidence_ids": evidence_ids,
+        "audit_l2": audit_l2,
         "as_of": as_of(record),
         "reserved_labels_not_produced": sorted(RESERVED),
     }
@@ -212,6 +227,8 @@ def assess(
         return done("insufficient_evidence", "R2", "completed", "citation_audit_failed")
     if judged in {"supported", "refuted"} and record.get("sufficient_evidence_found") is False:
         return done("insufficient_evidence", "R3", "completed", insufficient_reason(record))
+    if l2_mode == "enforce" and audit_l2.get("status") == "flagged" and judged in citation_audit.ASSERTING:
+        return done("insufficient_evidence", "R10", "completed", "citation_entailment_flagged")
     if judged in {"supported", "refuted", "insufficient_evidence"}:
         reason = insufficient_reason(record) if judged == "insufficient_evidence" else None
         return done(_JUDGE_TO_LABEL[judged], "R4", "completed", reason)

@@ -294,7 +294,7 @@
     const q6 = card.q6_rationale || {};
     sec(6, "为什么可以相信这个结论？", el("div", { text: q6.text || "（没有可发布的理由）" }), el("div", { class: "note", text: q6.note || "" }));
 
-    const meta = el("div", { class: "note", text: "规则 " + (a.rule || "-") + " · 引用校验 " + ({ passed: "通过", failed: "未通过", not_run: "未运行" }[a.audit_status] || a.audit_status) + (a.as_of ? " · 证据读取于 " + a.as_of : "") });
+    const meta = el("div", { class: "note", text: "规则 " + (a.rule || "-") + " · 引用校验 " + ({ passed: "通过", failed: "未通过", not_run: "未运行" }[a.audit_status] || a.audit_status) + (a.audit_l2 && a.audit_l2.status !== "not_run" ? " · 词面核对 " + ({ passed: "通过", flagged: "有疑点", not_applicable: "不适用" }[a.audit_l2.status] || a.audit_l2.status) : "") + (a.as_of ? " · 证据读取于 " + a.as_of : "") });
     const actions = el("div", { class: "actions" },
       el("button", { type: "button", text: "导出 JSON", onclick: () => download(card, "claim-card-" + (card.claim_id || "x") + ".json") }));
     out.append(meta, actions);

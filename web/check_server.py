@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 
 import acquire_url  # noqa: E402
 import article_text  # noqa: E402
+import citation_audit  # noqa: E402
 import articles as article_mode  # noqa: E402
 import claim_card  # noqa: E402
 import search_evidence  # noqa: E402
@@ -115,7 +116,10 @@ def public_view(
         sufficient = verdict in {"supported", "refuted"}
     reads = _reads(record)
     limitations = _limits(record)
-    assessment = verdict_rules.assess(record, candidate, active=active)
+    assessment = verdict_rules.assess(record, candidate, active=active, citation_l2=citation_audit.mode_from_env())
+    downgraded = assessment.get("rule") == "R10"  # layer-2 audit in enforce mode: the model's label is not published
+    if downgraded:
+        verdict = "insufficient_evidence"
     card = claim_card.build_card(
         record,
         citations=citations,
@@ -123,7 +127,7 @@ def public_view(
         limitations=limitations,
         assessment=assessment,
         candidate=candidate,
-        explanation=record.get("explanation") if verdict else None,
+        explanation=record.get("explanation") if verdict and not downgraded else None,
     )
     return {
         "claim": record.get("claim") or "",
@@ -138,7 +142,7 @@ def public_view(
         "verdict": verdict,
         "verdict_label": "判断：等待重试" if pending else VERDICT_LABELS.get(verdict or ""),
         "status_note": "模型服务暂时限流，证据已保存" if pending else None,
-        "explanation": record.get("explanation") if verdict else None,
+        "explanation": record.get("explanation") if verdict and not downgraded else None,
         "evidence_heading": "引用" if verdict else "已获取的证据",
         "reads": reads,
         "citations": citations,
