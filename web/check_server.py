@@ -30,6 +30,8 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import acquire_url  # noqa: E402
 import article_text  # noqa: E402
 import citation_audit  # noqa: E402
+import compound  # noqa: E402
+import iterative  # noqa: E402
 import articles as article_mode  # noqa: E402
 import claim_card  # noqa: E402
 import search_evidence  # noqa: E402
@@ -102,7 +104,8 @@ def public_view(
     )
     if verdict and assessment.get("rule") == "R2":
         verdict = None  # the layer-1 re-audit failed: nothing the model cited is shown as cited
-    downgraded = assessment.get("rule") == "R10"  # layer-2 audit in enforce mode: the model's label is not published
+    # layer-2 audit in enforce mode, or the compound policy withheld "supported": the model's label is not published
+    downgraded = assessment.get("rule") == "R10" or assessment.get("reason_code") == "compound_part_uncovered"
     if downgraded:
         verdict = "insufficient_evidence"
     pending = judge_status == "rate_limited"
@@ -488,6 +491,8 @@ class App:
                 previous=previous,
                 checkpoint=self.jobs_dir / f"{job['id']}.json",
                 progress=progress,
+                iterative=iterative.enabled(),
+                compound_policy=compound.enabled(),
             )
         except Exception as exc:  # noqa: BLE001 — the page shows a short failure, not a secret
             traceback.print_exc()

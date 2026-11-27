@@ -250,6 +250,8 @@ def investigate(
     input_source_url: str | None = None,
     skeptic: bool = False,
     retry_validation_failed: bool = True,
+    iterative: bool = False,
+    compound_policy: bool = False,
 ) -> dict[str, Any]:
     """Search, fetch, and judge. A saved run is reused and only unfinished stages run again.
 
@@ -257,6 +259,9 @@ def investigate(
     final outcome of that claim (an evaluation must not re-roll a model answer it did not like).
 
     ``skeptic`` adds the independent counter-search arm and adjudication (Slice 6, off by default).
+    ``compound_policy`` withholds ``supported`` unless the cited text covers every part of a compound claim and
+    ``iterative`` allows one bounded second retrieval round (Slice 7, both off by default; see compound.py and
+    iterative.py).
     """
     search = search or configured_search
     saved = {str(item.get("id")): item for item in (previous or {}).get("claims") or []}
@@ -353,6 +358,32 @@ def investigate(
         _checkpoint(checkpoint, claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback)
         if record["judge_status"] == "rate_limited":
             judge_paused = True
+    if compound_policy:
+        import compound as compound_rule
+
+        for record in claims:
+            if not (only and record["id"] not in only):
+                compound_rule.apply(record)
+    if iterative and not judge_paused and judge != "none":
+        import iterative as iterative_arm
+
+        iterative_arm.apply(
+            claims,
+            only=only,
+            search=search,
+            getter=getter,
+            complete=complete,
+            model=model,
+            cache_dir=store,
+            sleeper=sleeper,
+            rng=rng,
+            allow_openrouter_fallback=allow_openrouter_fallback,
+            allow_paid=allow_paid,
+            compound_policy=compound_policy,
+            progress=progress,
+            checkpoint=lambda: _checkpoint(checkpoint, claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback),
+        )
+        _checkpoint(checkpoint, claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback)
     if skeptic:
         import skeptic as skeptic_arm
 
@@ -421,7 +452,7 @@ def _adopt(case: dict[str, Any], index: int, old: dict[str, Any] | None) -> dict
     record["fetches"] = list(saved.get("fetches") or [])
     record["passages"] = list(saved.get("passages") or [])
     record["sources"] = list(saved.get("sources") or [])
-    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page"):
+    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page", "retrieval_rounds", "compound"):
         if field in saved:
             record[field] = saved[field]
     record["human_label"] = case.get("human_label", saved.get("human_label"))

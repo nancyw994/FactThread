@@ -205,6 +205,24 @@ A first scoring pass also built "packet cross-swaps" as known-bad; that construc
 
 (The other records are unfinished or failed judgements, `not_run`.) Hard-set labels with the current default (layer-1 re-audit + layer 2 `flag`) vs before either existed: shipped 0.65 [0.48, 0.83], skeptic 0.65 [0.48, 0.83], multi_passage 0.48 [0.30, 0.70]; false-supported 0/14 in each; **0 labels changed**. The evidence-given judge packets have no fetch log, so the re-audit does not apply to them and their scores (§3A.1) are unaffected; the `eval_run.py` harness scores stored verdicts and does not call `verdicts.assess`, so its numbers are unchanged by construction. The adversarial fixtures (fabricated URL, unread URL, altered quote, quote from another page) are unit tests, not a measured rate: all fail closed under R2 for every verdict type (`tests/test_citation_audit.py`).
 
+### 3A.9 Slice 7: bounded iterative retrieval + compound-claim policy (hard set N=23)
+
+**Pre-registered before the live run (2026-11-27, committed before any round-2 result existed).**
+
+Design under test (both behind flags, default off): `FACTTHREAD_ITERATIVE_RETRIEVAL` (`pipeline/iterative.py`, `iterative-1`) and `FACTTHREAD_COMPOUND_POLICY` (`pipeline/compound.py`, `compound-1`). Arms:
+
+- `shipped`: the saved shipped run (`20261119T192559Z/hard_set/pipeline_shipped.json`, copied, not re-run).
+- `iterative`: live; seeded from the shipped run with its judgement kept, so round 1 is identical and only the second round (if triggered) is new. Groq free tier, paced 30 s, no paid, no OpenRouter.
+- `shipped_compound` / `iterative_compound`: the compound policy applied offline (deterministic, no model call) to the saved records.
+
+Metrics: accuracy (bootstrap 95% CI), false-supported k/n over non-supported gold (Wilson CI), coverage (share with a decisive label), decisive recall = gold-decisive claims (supported/refuted) given the correct decisive label, paired accuracy and false-supported differences vs `shipped` (bootstrap CI), discordant counts, extra model calls/tokens per claim, rounds and triggers.
+
+**Ship criterion (per flag, point estimates, CI reported alongside):** default-on only if (1) false-supported does not rise vs shipped (k ≤ shipped k), (2) the paired accuracy difference is ≥ 0, and (3) either accuracy improves (> 0) or it is neutral (= 0) with strictly higher decisive recall; (4) no claim loses a verdict (no new `no verdict`), and the per-claim caps held. Otherwise the flag stays off and the result is recorded as negative or inconclusive. At N=23 any CI will include 0, so even a pass is a weak, single-run signal and the decision is provisional pending new labelled claims.
+
+Known threats, stated in advance: (a) the hard set has already been used for Slices 4b, 6 and 9b; re-using it to decide a further change risks overfitting the design choices to these 23 claims (mitigated only by fixing the design, caps and criterion before the run and not iterating on the result); (b) round 2 searches the web about a week after round 1 (2026-11-19), so a second-round gain may partly reflect the web changing, not the method; (c) only 2 hard-set claims are compound by the conservative splitter, so the compound policy is effectively untested on this set.
+
+Results: see below (filled after the run).
+
 ## 4. How to run
 
 ```bash

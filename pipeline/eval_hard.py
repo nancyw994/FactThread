@@ -116,10 +116,13 @@ VARIANTS: dict[str, Callable[[], contextlib.AbstractContextManager]] = {
     "shipped": contextlib.nullcontext,
     "multi_passage": lambda: _passages_per_page(3),  # Slice 4b: primary + next-ranked passages, same retrieval
     "skeptic": contextlib.nullcontext,                 # Slice 6: shipped primary result + counter-search arm
+    "iterative": contextlib.nullcontext,               # Slice 7a: shipped round 1 + at most one bounded extra round
 }
 SKEPTIC_VARIANTS = frozenset({"skeptic"})
-KEEP_JUDGEMENT = frozenset({"skeptic"})
-DEFAULT_SEED_FILE = {"multi_passage": "pipeline_shipped.json", "skeptic": "pipeline_shipped.json"}
+ITERATIVE_VARIANTS = frozenset({"iterative"})
+KEEP_JUDGEMENT = frozenset({"skeptic", "iterative"})
+DEFAULT_SEED_FILE = {"multi_passage": "pipeline_shipped.json", "skeptic": "pipeline_shipped.json", "iterative": "pipeline_shipped.json"}
+COMPOUND_OFFLINE = ("shipped", "iterative")  # Slice 7b: the compound policy is deterministic, applied to saved records
 
 
 def run_pipeline(
@@ -145,6 +148,7 @@ def run_pipeline(
     """
     import judge_evidence
     import search_evidence
+    import iterative as iterative_arm
     import skeptic as skeptic_arm
 
     live = complete is None
@@ -180,13 +184,15 @@ def run_pipeline(
                 search=search, getter=getter, judge="llm", model=model if live else "stub-model",
                 allow_openrouter_fallback=False, allow_paid=False,
                 complete=complete, previous=previous, checkpoint=out_path, cache_dir=cache_dir, progress=progress,
-                sleeper=sleep, skeptic=name in SKEPTIC_VARIANTS,
+                sleeper=sleep, skeptic=name in SKEPTIC_VARIANTS, iterative=name in ITERATIVE_VARIANTS,
                 retry_validation_failed=False,  # a model reply that failed validation is that run's outcome, not re-rolled
             )
             previous = result
             waiting = [c for c in result["claims"] if c.get("judge_status") == "rate_limited" or c.get("search_status") == "search_unavailable"
                        or (name in SKEPTIC_VARIANTS and c.get("judge_status") == "completed"
-                           and (not c.get("adjudication") or skeptic_arm.counter_search_unavailable(c)))]
+                           and (not c.get("adjudication") or skeptic_arm.counter_search_unavailable(c)))
+                       or (name in ITERATIVE_VARIANTS and (iterative_arm.pending(c)
+                                                            or (not c.get("retrieval_rounds") and iterative_arm.trigger(c))))]
             if not waiting or not live:
                 break
             sleep(resume_wait_s)
@@ -293,6 +299,43 @@ def skeptic_summary(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def iterative_summary(data: dict[str, Any]) -> dict[str, Any]:
+    """Slice 7a: triggers, outcomes and the extra model cost of the second round (round 1 was seeded, not re-run)."""
+    claims = data["claims"]
+    rounds = [c.get("retrieval_rounds") or {} for c in claims]
+    ran = [(c, r) for c, r in zip(claims, rounds) if r.get("trigger")]
+    usage = [c.get("call_usage") or {} for c, _ in ran]
+    tokens = [int(u.get("prompt_tokens") or 0) + int(u.get("completion_tokens") or 0) for u in usage]
+    count = lambda items: {k: items.count(k) for k in sorted(set(items), key=str)}  # noqa: E731
+    changed = [c["id"] for c, r in ran if (r.get("round1") or {}).get("verdict") != c.get("verdict")]
+    return {
+        "claims": len(claims),
+        "triggered": len(ran),
+        "trigger": count([r.get("trigger") for _, r in ran]),
+        "status": count([r.get("status") for r in rounds if r]),
+        "verdict_changed": changed,
+        "round2_new_pages_fetched": sum(int((r.get("round2") or {}).get("fetched") or 0) for _, r in ran),
+        "round2_queries": sum(len((r.get("round2") or {}).get("queries") or []) for _, r in ran),
+        "extra_model_calls": sum(int(u.get("calls") or 0) for u in usage),
+        "extra_tokens_total": sum(tokens),
+        "extra_tokens_per_triggered_claim_mean": (sum(tokens) / len(tokens)) if tokens else None,
+        "extra_tokens_per_claim_mean": (sum(tokens) / len(claims)) if claims else None,
+        "max_tokens_one_claim": max(tokens) if tokens else None,
+    }
+
+
+def compound_data(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Slice 7b offline: the compound policy applied to saved records (deterministic, no model call)."""
+    import compound
+
+    out = copy.deepcopy(data)
+    blocks = [compound.apply(c) for c in out["claims"]]
+    rules = [b.get("rule") for b in blocks if b]
+    changed = [c["id"] for c, old in zip(out["claims"], data["claims"]) if c.get("verdict") != old.get("verdict")]
+    return out, {"compound_claims": len(rules), "rule": {k: rules.count(k) for k in sorted(set(rules), key=str)},
+                 "verdict_changed": changed}
+
+
 def rescue_records(records: list[dict[str, Any]], data: dict[str, Any]) -> list[dict[str, Any]]:
     """Optional S5 policy: adopt a decisive, cited counter verdict when the primary was not decisive."""
     rescue = {c["id"]: (c.get("adjudication") or {}).get("rescue_verdict") for c in data["claims"]}
@@ -333,7 +376,13 @@ def evaluate_run_dir(run_dir: Path, opts: dict[str, Any], cases: list[dict[str, 
                 "era": loaders.era_of(served, fallback="no-model"), "records": records,
                 "usage": {"served_models": served}, "file": path.name,
                 "pipeline_version": data.get("pipeline_version"), "seeded_from": data.get("seeded_from"),
-                "arm": skeptic_summary(data) if name in SKEPTIC_VARIANTS else None}
+                "arm": skeptic_summary(data) if name in SKEPTIC_VARIANTS else iterative_summary(data) if name in ITERATIVE_VARIANTS else None}
+            policy, summary = compound_data(data) if name in COMPOUND_OFFLINE else (None, {})
+            if summary.get("compound_claims"):  # only reported when the set has compound claims
+                systems[name + "_compound"] = {
+                    "era": systems[name]["era"], "records": pipeline_records(policy, cases), "usage": {"served_models": served},
+                    "file": path.name + " (compound policy applied offline)", "pipeline_version": data.get("pipeline_version"),
+                    "seeded_from": data.get("seeded_from"), "arm": summary}
             if name in SKEPTIC_VARIANTS:  # same saved arm outputs, optional rescue policy applied offline
                 systems[name + "_rescue"] = {
                     "era": systems[name]["era"], "records": rescue_records(records, data), "usage": {"served_models": served},
@@ -395,7 +444,17 @@ def render(results: dict[str, Any]) -> str:
             L.append(f"| {name} | {m.fmt_ci(d['accuracy_diff'])} | {m.fmt_ci(d['false_supported_diff'])} ({d['false_supported_diff']['n_items']}) | {d['a_only_correct']} | {d['b_only_correct']} |")
     for name, system in results["systems"].items():
         arm = system.get("arm")
-        if arm:
+        if arm and "triggered" in arm:
+            L += ["", f"Iterative retrieval ({name}): {arm['triggered']} of {arm['claims']} claims triggered a second round {arm['trigger']}; "
+                  f"outcomes {arm['status']}; published verdict changed on {len(arm['verdict_changed'])} claims {arm['verdict_changed']}; "
+                  f"{arm['round2_queries']} round-2 queries, {arm['round2_new_pages_fetched']} new pages fetched. "
+                  f"EXTRA model cost over the shipped pipeline: {arm['extra_model_calls']} calls, {arm['extra_tokens_total']} tokens "
+                  f"({m.fmt(arm['extra_tokens_per_claim_mean'], 0)} per claim over all claims, "
+                  f"{m.fmt(arm['extra_tokens_per_triggered_claim_mean'], 0)} per triggered claim, max {arm['max_tokens_one_claim']})."]
+        elif arm and "compound_claims" in arm:
+            L += ["", f"Compound policy applied offline ({name}): {arm['compound_claims']} compound claims, rules {arm['rule']}, "
+                  f"published verdict changed on {arm['verdict_changed']}. No model call."]
+        elif arm:
             L += ["", f"Skeptic arm ({name}) on {arm['claims_with_arm']} claims with a completed primary judgement: counter-search status {arm['counter_status']}; "
                   f"adjudication rule {arm['adjudication_rule']}, state {arm['adjudication_state']}; conflicts {arm['conflicts']}, targeted rounds run {arm['rounds_run']}, "
                   f"published verdict changed on {arm['verdict_changed']} claims; the optional rescue policy would change {arm['rescue_would_change']}. "

@@ -149,6 +149,8 @@ def insufficient_reason(record: dict[str, Any]) -> str:
     search = record.get("search_status")
     if (record.get("adjudication") or {}).get("reason_code") == "unresolved_conflict":
         return "unresolved_conflict"
+    if (record.get("compound") or {}).get("rule") == "part_uncovered":
+        return "compound_part_uncovered"
     if record.get("citation_passed") is False:
         return "citation_audit_failed"
     if search in {"search_unavailable", "search_rate_limited"}:

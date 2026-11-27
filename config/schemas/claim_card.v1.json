@@ -90,6 +90,28 @@
       "type": "array",
       "items": {"type": "object", "required": ["kind", "text"], "properties": {"kind": {"enum": ["extraction", "retrieval", "source", "inference", "temporal"]}, "text": {"type": "string"}}}
     },
+    "retrieval": {
+      "type": "object",
+      "description": "Slice 7 bounded iterative retrieval (pipeline/iterative.py): at most two rounds. Optional.",
+      "properties": {
+        "rounds_run": {"type": ["integer", "null"]},
+        "status": {"type": ["string", "null"]},
+        "trigger": {"type": ["string", "null"]},
+        "round2_queries": {"type": "array", "items": {"type": "string"}},
+        "round2_new_urls": {"type": "array", "items": {"type": "string"}},
+        "round2_judge_calls": {"type": "integer"},
+        "round2_tokens": {"type": ["integer", "null"]},
+        "caps": {"type": ["object", "null"]}
+      }
+    },
+    "compound": {
+      "type": "object",
+      "description": "Slice 7 compound-claim policy (pipeline/compound.py): parts and whether the cited text covers each. Optional.",
+      "properties": {
+        "rule": {"type": ["string", "null"]},
+        "parts": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": ["string", "null"]}, "covered": {"type": "boolean"}}}}
+      }
+    },
     "q6_rationale": {
       "type": "object",
       "required": ["text", "grounded_in", "note"],

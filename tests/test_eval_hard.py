@@ -250,7 +250,8 @@ class PipelineRunTests(unittest.TestCase):
                 res = eval_hard.evaluate_run_dir(base, OPTS, self.cases)
             finally:
                 eval_hard.load_hard = orig  # type: ignore[assignment]
-            self.assertEqual(set(res["systems"]), {"direct", "shipped"})
+            # the fixture claim is compound, so the Slice 7b policy is also scored offline on the shipped records
+            self.assertEqual(set(res["systems"]), {"direct", "shipped", "shipped_compound"})
             self.assertEqual(res["paired_vs_direct"]["shipped"]["n"], 2)
             self.assertEqual(res["paired_vs_direct"]["shipped"]["a_only_correct"], 1)
             text = eval_hard.render(res)

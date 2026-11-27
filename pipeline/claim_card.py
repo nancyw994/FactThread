@@ -59,6 +59,18 @@ _REASON_ZH = {
     "citation_audit_failed": "引用校验未通过，模型结论未发布。",
     "citation_entailment_flagged": "引文逐字无误，但词面核对显示被引段落没有体现声明的关键数字、名称或内容，因此不发布模型结论。",
     "unresolved_conflict": "两路独立检索发现了可信但相互冲突的证据，定向复核后仍无法解决，因此不发布结论。",
+    "compound_part_uncovered": "这是一个包含多个部分的声明；被引段落没有覆盖其中每一部分，因此不发布“支持”。",
+}
+
+_ROUND_ZH = {
+    "adopted": "第二轮检索找到了新证据，结论基于第一轮和第二轮的段落一起判断。",
+    "kept_round1": "第二轮检索没有产生可用的新判断，保留第一轮结论。",
+    "no_new_pages": "第二轮检索没有找到新的页面，保留第一轮结论。",
+    "no_relevant_new_passage": "第二轮读到的新页面中没有相关段落，保留第一轮结论。",
+    "pages_unreadable": "第二轮选中的新页面都未能读取，保留第一轮结论。",
+    "token_cap": "第二轮证据超过单条声明的用量上限，没有再次判断，保留第一轮结论。",
+    "judge_failed": "第二轮判断没有完成或引用未通过校验，保留第一轮结论。",
+    "pending": "第二轮检索因服务限流等待重试。",
 }
 
 _L1_ZH = {
@@ -244,7 +256,33 @@ def build_card(
         "q4_contradiction": _q4(record, assessment, items, pages),
         "q5_uncertain": _q5(record, assessment, candidate, limitations, pages, items),
         "q6_rationale": _q6(assessment, explanation, record, published),
+        **_slice7(record),
     }
+
+
+def _slice7(record: dict[str, Any]) -> dict[str, Any]:
+    """Optional card blocks: retrieval rounds (iterative.py) and compound parts (compound.py)."""
+    out: dict[str, Any] = {}
+    rounds = record.get("retrieval_rounds")
+    if isinstance(rounds, dict):
+        second = rounds.get("round2") or {}
+        out["retrieval"] = {
+            "rounds_run": rounds.get("rounds_run"),
+            "status": rounds.get("status"),
+            "trigger": rounds.get("trigger"),
+            "round2_queries": list(second.get("queries") or []),
+            "round2_new_urls": list(second.get("new_urls") or []),
+            "round2_judge_calls": second.get("judge_calls") or 0,
+            "round2_tokens": second.get("tokens"),
+            "caps": rounds.get("caps"),
+        }
+    block = record.get("compound")
+    if isinstance(block, dict):
+        out["compound"] = {
+            "rule": block.get("rule"),
+            "parts": [{"text": p.get("text"), "covered": bool(p.get("covered"))} for p in block.get("parts") or []],
+        }
+    return out
 
 
 def _q1(record: dict[str, Any], candidate: dict[str, Any] | None) -> dict[str, Any]:
@@ -356,6 +394,13 @@ def _q5(
                     "text": _REASON_ZH[assessment["reason_code"]]})
     if record.get("uncertainty"):
         out.append({"kind": "inference", "text": str(record["uncertainty"])})
+    rounds = record.get("retrieval_rounds") or {}
+    if rounds.get("status") in _ROUND_ZH:
+        out.append({"kind": "retrieval", "text": _ROUND_ZH[rounds["status"]]})
+    block = record.get("compound") or {}
+    missing = [str(p.get("text")) for p in block.get("parts") or [] if not p.get("covered")]
+    if block.get("rule") == "part_uncovered" and missing:
+        out.append({"kind": "inference", "text": "未被引文覆盖的部分：" + "；".join(missing)})
     if assessment.get("label") in {"supported", "refuted", "insufficient_evidence", "disputed"}:
         out.append({"kind": "inference", "text": _l2_note(assessment)})
     when = assessment.get("as_of")
@@ -388,6 +433,8 @@ def _q6(assessment: dict[str, Any], explanation: str | None, record: dict[str, A
         return {"text": None, "grounded_in": [], "note": "模型结论的引用没有通过校验，因此没有发布它的理由。"}
     if assessment.get("reason_code") == "citation_entailment_flagged":
         return {"text": None, "grounded_in": [], "note": "被引段落没有体现声明的关键内容（第二层引文核查），因此没有发布模型的理由。"}
+    if assessment.get("reason_code") == "compound_part_uncovered":
+        return {"text": None, "grounded_in": [], "note": "被引段落没有覆盖复合声明的每一部分，因此没有发布模型“支持”的理由。"}
     if published and explanation:
         return {
             "text": explanation,
