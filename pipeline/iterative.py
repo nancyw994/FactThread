@@ -24,7 +24,8 @@ sees round-1 passages first, then the new ones, within the judge context limit.
 Adoption: the round-2 judgement replaces the round-1 result only if it completed AND its citations
 passed; otherwise round 1 stands. Everything is recorded in ``record["retrieval_rounds"]`` (trigger,
 queries, new URLs, fetch and judge status, verdict, tokens, stop reason) for the claim card. The flag
-is ``FACTTHREAD_ITERATIVE_RETRIEVAL`` (default off).
+is ``FACTTHREAD_ITERATIVE_RETRIEVAL`` (default on in the web app since the hard-set evaluation, evaluation §3A.9;
+``search_evidence.investigate`` keeps ``iterative=False`` as its library default so saved baselines stay comparable).
 """
 
 from __future__ import annotations
@@ -55,8 +56,12 @@ FINAL = frozenset({"adopted", "kept_round1", "no_new_pages", "no_relevant_new_pa
 PROMPT = Path(__file__).resolve().parents[1] / "config" / "prompts" / "judge_evidence.md"
 
 
+DEFAULT = "on"  # default-on since 2026-11-27 under the pre-registered criterion (docs/evaluation.md §3A.9)
+
+
 def enabled(env: Mapping[str, str] | None = None) -> bool:
-    return str((os.environ if env is None else env).get(ENV) or "off").strip().lower() in {"on", "1", "true", "yes"}
+    """The serving default is on; ``off``/``0``/``false``/``no`` disables it."""
+    return str((os.environ if env is None else env).get(ENV) or DEFAULT).strip().lower() not in {"off", "0", "false", "no"}
 
 
 # ------------------------------------------------------------------ trigger
@@ -204,12 +209,13 @@ def estimate_tokens(fetches: list[dict[str, Any]], claim: str) -> int:
 
 
 def _tokens(sub: dict[str, Any]) -> int | None:
+    """Tokens the provider reported for the round-2 judge call; None when not reported (never estimated as 0)."""
     usage = sub.get("call_usage") or {}
     total = usage.get("total_tokens")
-    if isinstance(total, int):
-        return total
-    p, c = usage.get("prompt_tokens"), usage.get("completion_tokens")
-    return p + c if isinstance(p, int) and isinstance(c, int) else None
+    if not isinstance(total, int):
+        p, c = usage.get("prompt_tokens"), usage.get("completion_tokens")
+        total = p + c if isinstance(p, int) and isinstance(c, int) else None
+    return total or None
 
 
 def run_round2(

@@ -73,7 +73,20 @@ Decision rules, in order (the id is stored in every assessment):
 | R9 | judge never ran; search unavailable or every selected page failed to read | no label, workflow `failed` / `retrieval_failed` — a failed search is not a finding |
 | R10 | citation audit layer 2 (`citation_audit.py`, lexical anchors, no model) flagged the cited text of a supported / refuted / disputed judgement **and** mode is `enforce` (applied after R2/R3) | `insufficient_evidence` / `citation_entailment_flagged`; rationale hidden. Mode `flag` (**default**): result shown in `assessment.audit_l2`, label unchanged. Mode `off`: not computed |
 
-`insufficient_evidence` reason codes: `retrieval_failed`, `no_source_found`, `evidence_not_decisive`, `citation_audit_failed`, `citation_entailment_flagged` (R10).
+`insufficient_evidence` reason codes: `retrieval_failed`, `no_source_found`, `evidence_not_decisive`, `citation_audit_failed`, `citation_entailment_flagged` (R10), `unresolved_conflict` (skeptic arm), `compound_part_uncovered` (compound policy, off by default).
+
+Slice 7. **Bounded iterative retrieval** (`pipeline/iterative.py`, `iterative-1`; web default on, `FACTTHREAD_ITERATIVE_RETRIEVAL=off` disables it):
+- At most two retrieval rounds. The second runs only when round 1 ended for an evidence reason: judged insufficient, no relevant passage, pages unreadable, no source found, or a compound part uncovered. It never runs after a decisive verdict, a citation failure, a rate limit or an unavailable search.
+- Queries are built deterministically from the claim anchors missing from the round-1 passages, plus any uncovered part. No model call is used to write them.
+- Caps: 2 queries, 5 candidates, 2 new pages (round-1 URLs excluded), 1 judge call, and about 9 000 estimated tokens.
+- The judge sees the round-1 passages first, then the new ones. Its result is adopted only if it completes with citations passing; otherwise round 1 stands.
+- The rounds are recorded in `record.retrieval_rounds`, which holds round1 snapshot, trigger, queries, URLs, status and tokens, and shown in card `retrieval` and Q5. A round blocked by an unavailable search or a rate limit is `pending` and is retried on resume.
+
+**Compound policy** (`pipeline/compound.py`, `compound-1`; `FACTTHREAD_COMPOUND_POLICY`, default off):
+- The claim is kept whole. Conjuncts are detected conservatively, with at most 4 parts.
+- `supported` is published only if every part's anchors appear in the cited text. Otherwise the label is `insufficient_evidence` / `compound_part_uncovered` and the rationale is hidden. A refuted judgement stays refuted.
+- `partially_supported` is never produced.
+- The result is shown in card `compound`.
 Layer-1 re-audit result is stored as `assessment.audit_l1` (`citation-audit-l1-2`: status, failure codes, refs checked, refs whose text was checked); records without a fetch log are `not_run`. Citation audit layer 2 (`FACTTHREAD_CITATION_AUDIT_L2` = off | flag (default) | enforce): for a supported verdict every claim number, ≥ 2/3 of its names and ≥ 0.4 of its content words must appear in the cited text and some passage must bear on the claim; refuted/disputed only need a passage about the same subject. It is a lexical check, not entailment: it cannot see negation, reversed relations, unit conversions, acronyms or pronouns; its result is stored as `assessment.audit_l2` with reasons and the missing anchors.
 
 Legacy first-generation badges map via `verdicts.from_legacy` (`contradicted→refuted`, `unverifiable→insufficient_evidence`, `opinion→not_verifiable`). **Backward compatibility:** `public_view` keeps `verdict`, `verdict_label`, `stages`, `citations` etc. exactly as before and only *adds* `assessment` and `card`; saved records without `citation_passed` keep their label with `audit_status: not_run`.

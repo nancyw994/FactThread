@@ -92,10 +92,11 @@ class TriggerTests(unittest.TestCase):
                       {"judge_status": "not_run", "search_status": "search_unavailable"}):
             self.assertIsNone(iterative.trigger(state), state)
 
-    def test_flag_is_off_by_default(self) -> None:
-        self.assertFalse(iterative.enabled({}))
-        self.assertTrue(iterative.enabled({iterative.ENV: "on"}))
-        self.assertFalse(compound.enabled({}))
+    def test_flag_defaults(self) -> None:
+        self.assertTrue(iterative.enabled({}), "default-on after the pre-registered hard-set evaluation")
+        self.assertFalse(iterative.enabled({iterative.ENV: "off"}))
+        self.assertFalse(compound.enabled({}), "compound policy failed its criterion; stays off")
+        self.assertTrue(compound.enabled({compound.ENV: "on"}))
 
     def test_queries_target_anchors_missing_from_round_one_and_differ_from_it(self) -> None:
         record = {"claim": CLAIM, "queries": [{"query": q} for q in search_evidence.build_queries(CLAIM)]}

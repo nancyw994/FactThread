@@ -221,7 +221,26 @@ Metrics: accuracy (bootstrap 95% CI), false-supported k/n over non-supported gol
 
 Known threats, stated in advance: (a) the hard set has already been used for Slices 4b, 6 and 9b; re-using it to decide a further change risks overfitting the design choices to these 23 claims (mitigated only by fixing the design, caps and criterion before the run and not iterating on the result); (b) round 2 searches the web about a week after round 1 (2026-11-19), so a second-round gain may partly reflect the web changing, not the method; (c) only 2 hard-set claims are compound by the conservative splitter, so the compound policy is effectively untested on this set.
 
-Results: see below (filled after the run).
+**Results** (run `data/dev/eval/20261127T225305Z/hard_set`, live 2026-11-27 ≈17:53–18:05 ET, Groq `openai/gpt-oss-120b` free tier, paced; `shipped`/`direct` are copies of the 2026-11-19 files, untouched; local-only, not committed because it holds third-party page text):
+
+| system | accuracy [95% CI] | false-supported k/n (Wilson) | coverage [95% CI] | decisive recall | selective risk |
+|---|---|---|---|---|---|
+| shipped | 0.65 [0.48, 0.83] | 0/14 (0.00–0.22) | 0.48 [0.26, 0.70] | 11/18 | 0.00 |
+| iterative | 0.74 [0.57, 0.91] | 0/14 (0.00–0.22) | 0.65 [0.43, 0.83] | 14/18 | 0.07 [0.00, 0.21] |
+| shipped_compound | 0.65 [0.48, 0.83] | 0/14 | 0.48 | 11/18 | 0.00 |
+| iterative_compound | 0.70 [0.52, 0.87] | 0/14 | 0.61 [0.39, 0.83] | 13/18 | 0.07 |
+
+Paired vs shipped (bootstrap 95% CI): iterative accuracy +0.09 [−0.09, +0.26] (3 claims only iterative right: python_ref, worldcup_sup, melissa_ref; 1 only shipped right: fed_dissent_coordination), false-supported +0.00 [0, 0], coverage +0.17 [+0.04, +0.35], decisive recall +0.17 [0.00, +0.33]. iterative_compound: accuracy +0.04 [−0.09, +0.18]. shipped_compound: 0 changes.
+
+Second round: triggered on 12/23 claims (10 judged insufficient, 2 no relevant passage); 7 adopted a new audited judgement, 5 found no relevant new passage; 11 claims did not trigger; 24 queries, 24 new page fetches, no cap was hit. Published label changed on 4 claims; 3 became correct; 1 became wrong: `hard_fed_dissent_coordination` (gold insufficient) went to `refuted`. The judge read "Cook and Hammack wanted a quarter-point increase" as contradicting the claim that they agreed in advance to dissent together. That is a reasoning error, not a citation error (the quote is verbatim), and it is why selective risk rose from 0 to 1/15. One claim (`python_ref`) hit an unavailable search on the first pass; it was recorded as `pending`, retried after 90 s and completed. It was never treated as a finding. **Extra cost over shipped:** 11 billed model calls, 33 694 tokens; 1 465 tokens per claim over all 23, 2 808 per triggered claim, max 6 793 for one claim; plus ≤2 searches and ≤2 page fetches per triggered claim. Provider cost is reported as unknown, not estimated. When the eval wrapper does not report usage, the card's per-round `round2_tokens` is null, not 0.
+
+Compound policy: on the 2 compound claims it changed one label, `hard_worldcup_sup`, from a correct `supported` to `insufficient_evidence`. The cited text does cover both parts in substance, but part 1's "2026" and "FIFA" are not in the quotes, so the lexical layer-2 check counted the part as uncovered. That is a false withholding (the same failure mode as layer 2's 0.19 false-flag rate, §3A.8). Shipped records: 0 changes.
+
+**Decision (against the pre-registered criterion):**
+- **Iterative retrieval passes** all four points: false-supported unchanged at 0/14, accuracy +0.09 ≥ 0, recall up, no claim lost its verdict, caps held. It is **default-on in the web app** (`FACTTHREAD_ITERATIVE_RETRIEVAL`, `off` disables it). This decision is provisional: the CI includes 0, N=23, and it rests on one run.
+- **Compound policy fails** point (2) vs iterative (−1 claim, no false-supported gain) and point (3) vs shipped (neutral, no recall gain). It **stays off**.
+
+Caveats: (a) the hard set has now been used for four changes, so this is a reuse/overfitting risk and the gain must be confirmed on newly labelled claims before it is trusted; (b) round 2 searched the web on 2026-11-27, about a week after round 1, so part of the gain may come from new pages, not the method; (c) the gain comes from 4 discordant claims; (d) the one new error is a confident wrong `refuted` on a gold-insufficient claim, which is the main risk of turning abstentions into verdicts.
 
 ## 4. How to run
 
@@ -235,6 +254,8 @@ env -u FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS .venv/bin/python -m unittest dis
 # Hard-set A/B (resumes per claim; 429 waits are logged to stderr): pipeline/eval_hard.py --systems direct,shipped,multi_passage,skeptic [--run-dir DIR]; re-score offline with --score DIR
 FACTTHREAD_OPENROUTER_FALLBACK=false FACTTHREAD_ALLOW_PAID=false .venv/bin/python pipeline/eval_run.py --live-judge heldout --live-limit 12 --direct-baseline
 
+# Slice 7 iterative retrieval, live on the hard set (copy pipeline_shipped.json + direct.json into a new run dir first)
+FACTTHREAD_OPENROUTER_FALLBACK=false FACTTHREAD_ALLOW_PAID=false caffeinate -i .venv/bin/python -u pipeline/eval_hard.py --systems iterative --run-dir data/dev/eval/<UTC>/hard_set
 # Citation audit layer 2, offline (saved outputs only; writes data/dev/eval/<UTC>/citation_audit/)
 .venv/bin/python pipeline/eval_citation_audit.py
 
@@ -255,7 +276,7 @@ Before any new online run: freeze the checkpoints/labels first, record prompt sh
 
 Same model and budget for every arm (Spec §10); report macro-F1, false-supported rate, abstention risk–coverage, latency p50/p95, tokens per checked claim, bootstrap CIs:
 
-1. direct LLM (no retrieval) → single-agent RAG (current pipeline) → + skeptic arm → + provenance dedup → + citation audit L2 → + bounded iterative retrieval. *Status: direct LLM, single-agent RAG, + multi-passage and + skeptic measured on the 23-claim hard set (§3A.7): retrieval helps (+0.39), neither added arm met the default-on bar; citation audit L2 v1 (lexical) measured offline on saved outputs (§3A.8): 0 hard-set verdicts change under enforce; provenance dedup and iterative retrieval do not exist yet;*
+1. direct LLM (no retrieval) → single-agent RAG (current pipeline) → + skeptic arm → + provenance dedup → + citation audit L2 → + bounded iterative retrieval. *Status: direct LLM, single-agent RAG, + multi-passage and + skeptic measured on the 23-claim hard set (§3A.7): retrieval helps (+0.39), neither added arm met the default-on bar; citation audit L2 v1 (lexical) measured offline on saved outputs (§3A.8): 0 hard-set verdicts change under enforce; iterative retrieval measured live (§3A.9): +0.09 [−0.09, 0.26] accuracy, false-supported 0/14, coverage +0.17, default-on (provisional); provenance dedup does not exist yet;*
 2. passage selection: current scorer vs BM25 ⊕ current (RRF) on a frozen passage set. *Status: done on 27 pairs (§3A.6); the ranking gain is real but not usable until more than one passage per page reaches the judge. The BBC navigation-chrome and Reuters-401 pages are not in the saved cache and remain unmeasured;*
 3. long-document: full-context vs chunked extraction with overlap, on a frozen set with exhaustive claim annotation (needed for real P/R/F1);
 4. extraction coverage auditor on/off;
