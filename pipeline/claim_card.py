@@ -61,6 +61,16 @@ _REASON_ZH = {
     "unresolved_conflict": "两路独立检索发现了可信但相互冲突的证据，定向复核后仍无法解决，因此不发布结论。",
 }
 
+_L1_ZH = {
+    "unknown_source": "引用的来源不属于本次检索",
+    "url_mismatch": "引用的网址与该来源的网址不一致",
+    "url_not_fetched": "引用的网址在本次运行中没有被成功读取",
+    "bad_offsets": "引文位置无效",
+    "quote_not_in_page": "引文不是页面原文中该位置的逐字内容",
+    "quote_not_in_stored_passage": "引文不是已保存段落中的逐字内容",
+    "no_citation": "结论没有任何引文",
+}
+
 _TIERS_PATH = Path(__file__).resolve().parents[1] / "config" / "source_tiers.yaml"
 _tiers: Any = False  # False = not loaded yet, None = unavailable
 
@@ -337,6 +347,10 @@ def _q5(
         out.append({"kind": "retrieval", "text": str(text)})
     if items and all(i["source_role"] == "input_article" for i in items):
         out.append({"kind": "source", "text": "证据只来自输入文章本身。"})
+    l1 = assessment.get("audit_l1") or {}
+    if l1.get("status") == "failed":
+        codes = sorted({str(f.get("code")) for f in l1.get("failures") or []})
+        out.append({"kind": "source", "text": "引用复核未通过：" + "、".join(_L1_ZH.get(c, c) for c in codes) + "。引文没有被改写或补全，模型结论不发布。"})
     if assessment.get("reason_code") in _REASON_ZH:
         out.append({"kind": "retrieval" if assessment["reason_code"] != "evidence_not_decisive" else "inference",
                     "text": _REASON_ZH[assessment["reason_code"]]})

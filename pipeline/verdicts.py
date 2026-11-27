@@ -27,8 +27,14 @@ R0  The judge has not completed (not run, running, rate-limited, failed) ->
     no label; the workflow state says why. A rate limit is not a verdict.
 R1  Extraction fact type is opinion / prediction / intention and no completed
     judgment exists -> ``not_verifiable``, workflow ``skipped``.
-R2  Citation audit failed (``citation_passed`` is False) -> ``insufficient_evidence``
-    (downgrade, never publish the model's label), audit ``failed``.
+R2  Citation audit failed -> ``insufficient_evidence`` / ``citation_audit_failed``
+    (downgrade, never publish the model's label), audit ``failed``. Failed means
+    either the stored ``citation_passed`` is False, or the independent layer-1
+    re-audit (``citation_audit.layer1``, run for *every* verdict type of a completed
+    record that has a fetch log) finds a cited source that is not part of the run,
+    a cited URL that is not that source's URL or was never read in the run, bad
+    offsets, or a quote that is not an exact slice of the page (or of the stored
+    passage when the page text is not at hand). Quotes are never repaired.
 R3  The judge reported ``sufficient_evidence_found`` False but returned supported
     or refuted -> ``insufficient_evidence`` (direct, sufficient evidence is the
     precondition for supported/refuted).
@@ -169,15 +175,18 @@ def assess(
     candidate: dict[str, Any] | None = None,
     *,
     active: str | None = None,
-    citation_l2: str = "off",
+    citation_l2: str = citation_audit.DEFAULT_MODE,
+    bodies: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     state = workflow_state(record, active=active)
+    audit_l1 = citation_audit.layer1(record, bodies)
+    l1_failed = audit_l1["status"] == "failed"
     l2_mode = citation_l2 if citation_l2 in citation_audit.MODES else "off"
-    if l2_mode != "off" and state == "completed" and record.get("citation_passed") is not False:
+    if l2_mode != "off" and state == "completed" and record.get("citation_passed") is not False and not l1_failed:
         audit_l2 = {"mode": l2_mode, **citation_audit.for_record(record, candidate)}
     else:
         audit_l2 = {"mode": l2_mode, "version": citation_audit.AUDIT_VERSION, "status": "not_run"}
-    audit = {True: "passed", False: "failed"}.get(record.get("citation_passed"), "not_run")
+    audit = "failed" if l1_failed else {True: "passed", False: "failed"}.get(record.get("citation_passed"), "not_run")
     evidence_ids = _evidence_ids(record)
     base = {
         "taxonomy_version": TAXONOMY_VERSION,
@@ -189,6 +198,7 @@ def assess(
         "rule": None,
         "reason_code": None,
         "evidence_ids": evidence_ids,
+        "audit_l1": audit_l1,
         "audit_l2": audit_l2,
         "as_of": as_of(record),
         "reserved_labels_not_produced": sorted(RESERVED),
@@ -223,7 +233,7 @@ def assess(
         return done(None, "R0")
 
     judged = str(record.get("verdict") or "")
-    if record.get("citation_passed") is False:
+    if record.get("citation_passed") is False or l1_failed:
         return done("insufficient_evidence", "R2", "completed", "citation_audit_failed")
     if judged in {"supported", "refuted"} and record.get("sufficient_evidence_found") is False:
         return done("insufficient_evidence", "R3", "completed", insufficient_reason(record))

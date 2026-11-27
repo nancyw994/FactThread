@@ -97,6 +97,14 @@ def public_view(
     """Fields the page may show. Human labels and provider secrets stay out."""
     judge_status = record.get("judge_status") or "not_run"
     verdict = record.get("verdict") if record.get("verdict") in VERDICTS and judge_status == "completed" else None
+    assessment = verdict_rules.assess(
+        record, candidate, active=active, citation_l2=citation_audit.mode_from_env(), bodies=citation_audit.page_bodies(record)
+    )
+    if verdict and assessment.get("rule") == "R2":
+        verdict = None  # the layer-1 re-audit failed: nothing the model cited is shown as cited
+    downgraded = assessment.get("rule") == "R10"  # layer-2 audit in enforce mode: the model's label is not published
+    if downgraded:
+        verdict = "insufficient_evidence"
     pending = judge_status == "rate_limited"
     retry_at = _retry_at(record) if pending else None
     cooling = bool(retry_at and retry_at > datetime.now(timezone.utc))
@@ -116,10 +124,6 @@ def public_view(
         sufficient = verdict in {"supported", "refuted"}
     reads = _reads(record)
     limitations = _limits(record)
-    assessment = verdict_rules.assess(record, candidate, active=active, citation_l2=citation_audit.mode_from_env())
-    downgraded = assessment.get("rule") == "R10"  # layer-2 audit in enforce mode: the model's label is not published
-    if downgraded:
-        verdict = "insufficient_evidence"
     card = claim_card.build_card(
         record,
         citations=citations,

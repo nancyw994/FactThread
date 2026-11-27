@@ -107,7 +107,9 @@ class TaxonomyTests(unittest.TestCase):
         base = {"verdict": "insufficient_evidence"}
         failed = verdicts.assess(record(search_status="search_unavailable", fetches=[], passages=[], evidence_found=False, **base))
         self.assertEqual(failed["reason_code"], "retrieval_failed")
-        unread = verdicts.assess(record(fetches=[{"url": RFC, "fetch_status": "fetch_failed"}], **base))
+        # every page failed to read, so nothing could be passed to the judge or cited
+        # (a citation of an unread page is a layer-1 audit failure, see test_citation_audit)
+        unread = verdicts.assess(record(fetches=[{"url": RFC, "fetch_status": "fetch_failed"}], passages=[], evidence_refs=[], **base))
         self.assertEqual(unread["reason_code"], "retrieval_failed")
         none = verdicts.assess(record(search_status="source_not_found", fetches=[], passages=[], evidence_found=False, **base))
         self.assertEqual(none["reason_code"], "no_source_found")
@@ -232,8 +234,8 @@ class CardTests(unittest.TestCase):
         rec = record(
             fetches=[{"url": official, "final_url": official, "fetch_status": "ok"}],
             sources=[{"source_id": "src_1", "url": official}],
-            passages=[{"source_id": "src_1", "url": official, "quote": QUOTE}],
-            evidence_refs=[{"source_id": "src_1", "url": official, "quote": QUOTE}],
+            passages=[{"source_id": "src_1", "url": official, "quote": QUOTE, "start": 0, "end": len(QUOTE)}],
+            evidence_refs=[{"source_id": "src_1", "url": official, "quote": QUOTE, "start": 0, "end": len(QUOTE)}],
             named_sources=[],
         )
         card = self.card(rec)

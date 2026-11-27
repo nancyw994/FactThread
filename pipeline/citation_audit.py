@@ -1,4 +1,5 @@
-"""Citation audit, layer 2: does the cited text bear on the claim and fit the verdict?
+"""Citation audit. Layer 2: does the cited text bear on the claim and fit the verdict?
+Layer 1 re-audit (``layer1``, bottom of this file): was every cited span really read in this run?
 
 Layer 1 (``judge_evidence.validate_refs`` / ``search_evidence._bind_citations``)
 proves that every quote is an exact slice of a page that was actually read.
@@ -36,10 +37,11 @@ comparison, accept a paraphrase that shares no words, or convert units
 claim's anchors"; it is a reason to downgrade or re-check, never a verdict.
 
 The audit never edits a quote, never adds evidence and never chooses a label.
-``verdicts.assess`` decides what a flag does (rule R10), according to the mode:
+``verdicts.assess`` decides what a flag does (rule R10), according to the mode
+(an unknown value falls back to the default):
 
-* ``off``      (default) not computed; the card says entailment was not checked
-* ``flag``     computed and shown on the card; the label is unchanged
+* ``off``      not computed; the card says entailment was not checked
+* ``flag``     (default) computed and shown on the card; the label is unchanged
 * ``enforce``  a flagged supported / refuted / disputed label is downgraded to
                ``insufficient_evidence`` (``citation_entailment_flagged``)
 
@@ -58,6 +60,7 @@ AUDIT_VERSION = "citation-audit-l2-1"
 METHOD = "lexical anchors: numbers, names, content words (stdlib; no model)"
 MODES = ("off", "flag", "enforce")
 ENV = "FACTTHREAD_CITATION_AUDIT_L2"
+DEFAULT_MODE = "flag"  # display-only since 2026-11-27; enforce stays opt-in
 
 BEARS_ON_CONTENT = 0.25
 SUPPORTED_NAMES = 2 / 3
@@ -92,8 +95,8 @@ _CAP = re.compile(r"[^\W\d_]")
 
 
 def mode_from_env(env: Mapping[str, str] | None = None) -> str:
-    value = str((os.environ if env is None else env).get(ENV) or "off").strip().lower()
-    return value if value in MODES else "off"
+    value = str((os.environ if env is None else env).get(ENV) or DEFAULT_MODE).strip().lower()
+    return value if value in MODES else DEFAULT_MODE
 
 
 def _fold(text: str) -> str:
@@ -254,3 +257,129 @@ def audit(claim: str, verdict: str | None, refs: list[dict[str, Any]] | None) ->
 def for_record(record: dict[str, Any], candidate: dict[str, Any] | None = None) -> dict[str, Any]:
     claim = (candidate or {}).get("normalized_claim") or record.get("normalized_claim") or record.get("claim") or ""
     return audit(str(claim), record.get("verdict"), list(record.get("evidence_refs") or []))
+
+
+# ---------------------------------------------------------------- layer 1 re-audit
+
+L1_VERSION = "citation-audit-l1-2"
+READ_OK = {"ok", "truncated"}
+ASSERTING_LABELS = frozenset({"supported", "refuted", "conflicting_evidence", "partially_supported", "misleading", "outdated"})
+
+
+def url_key(url: Any) -> str:
+    """Host without www + path without trailing slash (same key as search_evidence._url_key)."""
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(str(url or ""))
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    return f"{host}{parsed.path.rstrip('/') or '/'}" if host else ""
+
+
+def _exact(body: str, quote: Any, start: Any, end: Any) -> bool:
+    return (
+        isinstance(body, str) and isinstance(quote, str) and isinstance(start, int) and isinstance(end, int)
+        and not isinstance(start, bool) and 0 <= start <= end <= len(body) and body[start:end] == quote
+    )
+
+
+def layer1(record: dict[str, Any], bodies: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """Independent re-audit of a finished record's citations, for every verdict type.
+
+    Checks, per cited reference: the source id belongs to this run; the cited URL is that
+    source's URL; that URL was actually read in this run (a fetch with status ok/truncated);
+    the quote is a non-empty exact slice at its offsets -- of the page text when ``bodies``
+    (content_sha256 -> body, hash-verified by the caller) has it, otherwise of a passage stored
+    in the record for that source. Nothing is repaired: a failure is reported, and
+    ``verdicts.assess`` applies R2. Records with no fetch log (evidence-given packets, saved
+    before fetch logging) are ``not_run`` and keep their stored ``citation_passed``.
+    """
+    base: dict[str, Any] = {"version": L1_VERSION, "failures": [], "refs_checked": 0, "text_checked": 0}
+    if (record.get("judge_status") or "") != "completed":
+        return {**base, "status": "not_run", "note": "judgement not completed"}
+    fetches = [f for f in record.get("fetches") or [] if isinstance(f, dict)]
+    if not fetches:
+        return {**base, "status": "not_run", "note": "no fetch log in this record"}
+    refs = [r for r in record.get("evidence_refs") or [] if isinstance(r, dict)]
+    verdict = str(record.get("verdict") or "")
+    if not refs:
+        if verdict in ASSERTING_LABELS:
+            return {**base, "status": "failed", "failures": [{"ref": None, "code": "no_citation"}]}
+        return {**base, "status": "passed", "note": "nothing cited"}
+    read_ok = {}
+    for f in fetches:
+        if f.get("fetch_status") in READ_OK:
+            for u in (f.get("final_url"), f.get("url")):
+                if url_key(u):
+                    read_ok[url_key(u)] = f
+    source_url: dict[str, str] = {}
+    for s in record.get("sources") or []:
+        if s.get("source_id") and s.get("url"):
+            source_url[str(s["source_id"])] = str(s["url"])
+    stored: dict[str, list[dict[str, Any]]] = {}
+    for p in [*(record.get("passages") or []), *[f.get("passage") for f in fetches if isinstance(f.get("passage"), dict)],
+              *[p for f in fetches for p in (f.get("passages") or []) if isinstance(p, dict)]]:
+        if isinstance(p, dict) and p.get("source_id"):
+            stored.setdefault(str(p["source_id"]), []).append(p)
+            if p.get("url"):
+                source_url.setdefault(str(p["source_id"]), str(p["url"]))
+    failures: list[dict[str, Any]] = []
+    text_checked = 0
+    for i, ref in enumerate(refs):
+        sid = str(ref.get("source_id") or "")
+        quote, start, end = ref.get("quote"), ref.get("start"), ref.get("end")
+        if sid not in source_url:
+            failures.append({"ref": i, "code": "unknown_source", "source_id": sid or None})
+            continue
+        cited = ref.get("url")
+        if cited and url_key(cited) != url_key(source_url[sid]):
+            failures.append({"ref": i, "code": "url_mismatch", "source_id": sid})
+            continue
+        fetch = read_ok.get(url_key(cited or source_url[sid]))
+        if fetch is None:
+            failures.append({"ref": i, "code": "url_not_fetched", "source_id": sid})
+            continue
+        if not isinstance(quote, str) or not quote.strip() or not isinstance(start, int) or not isinstance(end, int) or end - start != len(quote):
+            failures.append({"ref": i, "code": "bad_offsets", "source_id": sid})
+            continue
+        body = (bodies or {}).get(str(fetch.get("content_sha256") or ""))
+        if body is not None:
+            ok = _exact(body, quote, start, end)
+            code = "quote_not_in_page"
+        else:
+            ok = any(
+                isinstance(p.get("start"), int) and _exact(str(p.get("quote") or ""), quote, start - p["start"], end - p["start"])
+                for p in stored.get(sid, [])
+            )
+            code = "quote_not_in_stored_passage"
+        if not ok:
+            failures.append({"ref": i, "code": code, "source_id": sid})
+            continue
+        text_checked += 1
+    return {**base, "status": "failed" if failures else "passed", "failures": failures,
+            "refs_checked": len(refs), "text_checked": text_checked}
+
+
+def page_bodies(record: dict[str, Any], cache_dir: Any = None) -> dict[str, str]:
+    """content_sha256 -> body for this record's fetches, from the local page cache; a cached
+    page whose hash no longer matches the fetch log is ignored (never trusted)."""
+    import hashlib
+    import json
+    from pathlib import Path
+
+    folder = Path(cache_dir) if cache_dir else Path(__file__).resolve().parents[1] / "data" / "dev" / "url" / "cache"
+    out: dict[str, str] = {}
+    for f in record.get("fetches") or []:
+        sha = f.get("content_sha256")
+        if not sha or f.get("fetch_status") not in READ_OK:
+            continue
+        for u in {f.get("url"), f.get("final_url")} - {None}:
+            path = folder / "pages" / f"{hashlib.sha256(str(u).encode('utf-8')).hexdigest()}.json"
+            try:
+                page = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            body = page.get("body")
+            if isinstance(body, str) and hashlib.sha256(body.encode("utf-8")).hexdigest() == sha:
+                out[sha] = body
+                break
+    return out

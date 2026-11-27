@@ -88,19 +88,35 @@ class AuditTests(unittest.TestCase):
         citation_audit.audit(CLAIM, "supported", refs)
         self.assertEqual(refs, before)
 
-    def test_mode_defaults_to_off_and_rejects_unknown_values(self) -> None:
-        self.assertEqual(citation_audit.mode_from_env({}), "off")
+    def test_mode_defaults_to_flag_and_rejects_unknown_values(self) -> None:
+        self.assertEqual(citation_audit.mode_from_env({}), "flag")
         self.assertEqual(citation_audit.mode_from_env({citation_audit.ENV: "Enforce"}), "enforce")
-        self.assertEqual(citation_audit.mode_from_env({citation_audit.ENV: "yes"}), "off")
+        self.assertEqual(citation_audit.mode_from_env({citation_audit.ENV: "off"}), "off")
+        self.assertEqual(citation_audit.mode_from_env({citation_audit.ENV: "yes"}), "flag")
+
+
+URL_A = "https://example.org/a"
+URL_B = "https://example.net/b"
 
 
 def l2_record(quote: str, verdict: str = "supported") -> dict:
-    return record(claim=CLAIM, verdict=verdict, evidence_refs=[{**ref(quote), "url": "https://example.org/a"}])
+    """A finished record whose one fetched page (URL_A) contains ``quote``; the citation is consistent."""
+    return record(
+        claim=CLAIM, verdict=verdict,
+        fetches=[{"url": URL_A, "final_url": URL_A, "fetch_status": "ok", "fetched_at": "2026-11-27T10:00:00Z"}],
+        sources=[{"source_id": "src_1", "url": URL_A, "title": "A"}],
+        passages=[{**ref(quote), "url": URL_A}],
+        evidence_refs=[{**ref(quote), "url": URL_A}],
+    )
 
 
 class RuleTests(unittest.TestCase):
-    def test_off_leaves_the_label_and_says_not_run(self) -> None:
+    def test_default_is_display_only_flag(self) -> None:
         out = verdicts.assess(l2_record(WRONG_YEAR))
+        self.assertEqual((out["label"], out["rule"], out["audit_l2"]["mode"], out["audit_l2"]["status"]), ("supported", "R4", "flag", "flagged"))
+
+    def test_off_leaves_the_label_and_says_not_run(self) -> None:
+        out = verdicts.assess(l2_record(WRONG_YEAR), citation_l2="off")
         self.assertEqual((out["label"], out["rule"], out["audit_l2"]["status"]), ("supported", "R4", "not_run"))
 
     def test_flag_mode_attaches_the_result_without_changing_the_label(self) -> None:
@@ -122,6 +138,99 @@ class RuleTests(unittest.TestCase):
     def test_unfinished_judgement_is_not_audited(self) -> None:
         out = verdicts.assess(l2_record(GOOD) | {"judge_status": "rate_limited"}, citation_l2="enforce")
         self.assertEqual((out["label"], out["audit_l2"]["status"]), (None, "not_run"))
+
+
+PAGE_A = "Intro line.\n" + GOOD + "\nClosing line."
+PAGE_B = "Another site. " + WRONG_YEAR
+SHA_A, SHA_B = "sha_a", "sha_b"
+BODIES = {SHA_A: PAGE_A, SHA_B: PAGE_B}
+
+
+def l1_record(verdict: str = "supported", **ref_over) -> dict:
+    """Two pages were read in this run (A and B); the judge cites A. ``ref_over`` makes it adversarial."""
+    start = PAGE_A.index(GOOD)
+    good_ref = {"source_id": "src_a", "url": URL_A, "quote": GOOD, "start": start, "end": start + len(GOOD)}
+    return record(
+        claim=CLAIM, verdict=verdict,
+        fetches=[
+            {"url": URL_A, "final_url": URL_A, "fetch_status": "ok", "content_sha256": SHA_A, "fetched_at": "2026-11-27T10:00:00Z"},
+            {"url": URL_B, "final_url": URL_B, "fetch_status": "ok", "content_sha256": SHA_B, "fetched_at": "2026-11-27T10:00:01Z"},
+            {"url": "https://blocked.example/c", "final_url": "https://blocked.example/c", "fetch_status": "fetch_failed", "content_sha256": None},
+        ],
+        sources=[{"source_id": "src_a", "url": URL_A}, {"source_id": "src_b", "url": URL_B},
+                 {"source_id": "src_c", "url": "https://blocked.example/c"}],
+        passages=[dict(good_ref), {"source_id": "src_b", "url": URL_B, "quote": PAGE_B, "start": 0, "end": len(PAGE_B)}],
+        evidence_refs=[{**good_ref, **ref_over}],
+    )
+
+
+class LayerOneAdversarialFixtures(unittest.TestCase):
+    """Fabricated URL, altered quote, quote from another page: each fails closed, for every verdict type."""
+
+    def codes(self, rec: dict, bodies=BODIES) -> list[str]:
+        return [f["code"] for f in citation_audit.layer1(rec, bodies)["failures"]]
+
+    def test_consistent_citation_passes_with_and_without_page_text(self) -> None:
+        self.assertEqual(citation_audit.layer1(l1_record(), BODIES)["status"], "passed")
+        self.assertEqual(citation_audit.layer1(l1_record(), None)["status"], "passed")
+
+    def test_fake_url_is_blocked(self) -> None:
+        self.assertEqual(self.codes(l1_record(url="https://invented.example/report")), ["url_mismatch"])
+        self.assertEqual(self.codes(l1_record(source_id="src_invented", url="https://invented.example/report")), ["unknown_source"])
+
+    def test_url_that_was_selected_but_never_read_is_blocked(self) -> None:
+        self.assertEqual(self.codes(l1_record(source_id="src_c", url="https://blocked.example/c")), ["url_not_fetched"])
+
+    def test_altered_quote_is_rejected_not_repaired(self) -> None:
+        altered = GOOD.replace("2031", "2030")
+        rec = l1_record(quote=altered)
+        self.assertEqual(self.codes(rec), ["quote_not_in_page"])
+        self.assertEqual(self.codes(rec, None), ["quote_not_in_stored_passage"])
+        self.assertEqual(rec["evidence_refs"][0]["quote"], altered)
+        shifted = l1_record(start=0, end=len(GOOD))
+        self.assertEqual(self.codes(shifted), ["quote_not_in_page"])
+        self.assertEqual(self.codes(l1_record(end=10)), ["bad_offsets"])
+
+    def test_quote_from_another_page_is_rejected(self) -> None:
+        # page B's text and offsets, but attributed to source A / URL A
+        start = PAGE_B.index(WRONG_YEAR)
+        self.assertEqual(self.codes(l1_record(quote=WRONG_YEAR, start=start, end=start + len(WRONG_YEAR))), ["quote_not_in_page"])
+        # source B's id with page A's URL
+        self.assertEqual(self.codes(l1_record(source_id="src_b")), ["url_mismatch"])
+
+    def test_every_verdict_type_is_audited_and_failures_follow_r2(self) -> None:
+        bad = {"url": "https://invented.example/report"}
+        for verdict in ("supported", "refuted", "insufficient_evidence", "conflicting_evidence"):
+            out = verdicts.assess(l1_record(verdict, **bad), bodies=BODIES)
+            self.assertEqual((out["label"], out["rule"], out["reason_code"], out["audit_status"]),
+                             ("insufficient_evidence", "R2", "citation_audit_failed", "failed"), verdict)
+            self.assertEqual(out["audit_l2"]["status"], "not_run")
+        ok = verdicts.assess(l1_record("refuted"), bodies=BODIES)
+        self.assertEqual((ok["label"], ok["rule"], ok["audit_l1"]["status"]), ("refuted", "R4", "passed"))
+
+    def test_asserting_verdict_without_any_citation_fails(self) -> None:
+        rec = l1_record()
+        rec["evidence_refs"] = []
+        self.assertEqual(self.codes(rec), ["no_citation"])
+        rec["verdict"] = "insufficient_evidence"
+        self.assertEqual(citation_audit.layer1(rec, BODIES)["status"], "passed")
+
+    def test_records_without_a_fetch_log_keep_their_stored_audit(self) -> None:
+        rec = l1_record(url="https://invented.example/report")
+        rec["fetches"] = []
+        out = verdicts.assess(rec)
+        self.assertEqual((out["audit_l1"]["status"], out["rule"]), ("not_run", "R4"))
+
+    def test_public_view_unpublishes_and_shows_retrieved_passages_only(self) -> None:
+        rec = l1_record(url="https://invented.example/report")
+        view = check_server.public_view(rec)
+        self.assertIsNone(view["verdict"])
+        self.assertIsNone(view["explanation"])
+        self.assertEqual(view["assessment"]["rule"], "R2")
+        self.assertFalse(any(c["cited"] for c in view["citations"]))
+        self.assertNotIn("invented.example", json.dumps(view, ensure_ascii=False))
+        self.assertTrue(any("引用复核未通过" in item["text"] for item in view["card"]["q5_uncertain"]))
+        validate(view["card"], SCHEMA)
 
 
 class CardTests(unittest.TestCase):

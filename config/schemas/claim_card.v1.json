@@ -126,6 +126,18 @@
         "reason_code": {"type": ["string", "null"]},
         "evidence_ids": {"type": "array", "items": {"type": "string"}},
         "as_of": {"type": ["string", "null"]},
+        "audit_l1": {
+          "type": "object",
+          "description": "Independent layer-1 re-audit of every cited span (citation_audit.layer1). Optional for saved cards written before it existed.",
+          "required": ["version", "status"],
+          "properties": {
+            "version": {"type": "string"},
+            "status": {"enum": ["not_run", "passed", "failed"]},
+            "failures": {"type": "array", "items": {"type": "object", "required": ["code"], "properties": {"code": {"enum": ["unknown_source", "url_mismatch", "url_not_fetched", "bad_offsets", "quote_not_in_page", "quote_not_in_stored_passage", "no_citation"]}}}},
+            "refs_checked": {"type": "integer"},
+            "text_checked": {"type": "integer"}
+          }
+        },
         "audit_l2": {
           "type": "object",
           "description": "Citation audit layer 2 (pipeline/citation_audit.py): lexical anchor check, not an entailment model. Optional for saved cards written before it existed.",
