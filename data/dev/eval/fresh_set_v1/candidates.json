@@ -1,0 +1,1111 @@
+{
+  "version": "fresh-set-v1",
+  "status": "candidates; unlabelled until Nancy fills labelling_sheet.csv",
+  "role": "held-out confirmation set: never tune prompts, retrieval or thresholds on it; run each pre-registered system once",
+  "drafted_on": "2026-11-28",
+  "drafted_by": "Grok Bot, from public web research; no model API was called",
+  "label_values": [
+    "supported",
+    "refuted",
+    "insufficient_evidence"
+  ],
+  "note": "Only human_label (from Nancy) is ever used as the gold label. drafter_suggestion is the drafter's guess and is ignored by every loader; it is not in the CSV. Page text is third-party and is not stored; sources are URLs only. Refuted claims are minimal edits of a supported twin (same `pair`) or contradict a source directly; insufficient_evidence claims concern private decisions, internal numbers or unrecorded details. Topics do not overlap the 23-claim hard set or the dev fixtures.",
+  "cases": [
+    {
+      "id": "fs01",
+      "claim": "A single central bank bought more than 100 tonnes of gold during the week in which gold first passed $4,000 per ounce.",
+      "domain": "economics",
+      "topic": "Central bank gold purchases",
+      "types": [
+        "unverifiable_quantity",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.cnbc.com/2025/10/07/gold-4000-record.html"
+        },
+        {
+          "url": "https://think.ing.com/articles/gold-monthly-all-that-glitters-is-gold/"
+        }
+      ],
+      "tricky_note": "Plausible given record central-bank buying, but the weekly resolution and single-buyer attribution are not available.",
+      "sheet_note": "Look for data at weekly resolution for a single buyer.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "medium",
+        "basis": "Central-bank purchase data is reported monthly or quarterly and by country at best, not weekly."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs02",
+      "claim": "Australia's social media minimum age rules took effect on 10 December 2025, with penalties of up to A$49.5 million for platforms that fail to take reasonable steps to keep under-16s off their services.",
+      "domain": "policy",
+      "topic": "Australia social media minimum age",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.esafety.gov.au/newsroom/media-releases/australia-makes-history-with-the-social-media-minimum-age"
+        },
+        {
+          "url": "https://www.reuters.com/legal/litigation/australia-social-media-ban-takes-effect-world-first-2025-12-09/"
+        }
+      ],
+      "tricky_note": "Compound: date + maximum penalty; the law sets obligations on platforms, not on children or parents.",
+      "sheet_note": "Three details: start date, who is penalised, and the maximum amount.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "eSafety Commissioner release of 10 Dec 2025: enforcement from that day, penalties of up to $49.5 million."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs03",
+      "claim": "Gilead's internal forecast for 2026 Yeztugo sales is higher than the figure in its public guidance.",
+      "domain": "science",
+      "topic": "Gilead internal forecast",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.gilead.com/news/news-details/2025/yeztugo-lenacapavir-is-now-the-first-and-only-fda-approved-hiv-prevention-option-offering-6-months-of-protection"
+        }
+      ],
+      "tricky_note": "Compares a public figure to a non-public one.",
+      "sheet_note": "One side of the comparison is not public.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "Internal forecasts are not published; public guidance is."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs04",
+      "claim": "The New York Knicks beat the San Antonio Spurs 4-1 in the 2026 NBA Finals, with Jalen Brunson scoring 45 points in the clinching Game 5.",
+      "domain": "sports",
+      "topic": "2026 NBA Finals",
+      "types": [
+        "compound",
+        "numeric_near_miss"
+      ],
+      "pair": "nba",
+      "suggested_sources": [
+        {
+          "url": "https://www.basketball-reference.com/playoffs/2026-nba-finals-knicks-vs-spurs.html"
+        },
+        {
+          "url": "https://www.cbssports.com/nba/news/knicks-spurs-score-live-updates-nba-finals-game-5/live/"
+        }
+      ],
+      "tricky_note": "Compound series result + one player figure.",
+      "sheet_note": "Two parts: the series result and one player's points in one game.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Basketball-Reference, NBA.com, CBS Sports: Knicks 4-1; Brunson 45 in Game 5 (94-90)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs05",
+      "claim": "The FDA approved Gilead's lenacapavir (Yeztugo) on June 18, 2025 for HIV pre-exposure prophylaxis, given by injection once every six months.",
+      "domain": "science",
+      "topic": "FDA approval of lenacapavir (Yeztugo) for HIV PrEP",
+      "types": [
+        "compound",
+        "numeric_near_miss"
+      ],
+      "pair": "hiv",
+      "suggested_sources": [
+        {
+          "url": "https://www.gilead.com/news/news-details/2025/yeztugo-lenacapavir-is-now-the-first-and-only-fda-approved-hiv-prevention-option-offering-6-months-of-protection"
+        },
+        {
+          "url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2025/220020s000lbl.pdf"
+        }
+      ],
+      "tricky_note": "Compound: date + indication + dosing interval; other long-acting PrEP (cabotegravir) uses a different interval.",
+      "sheet_note": "Check the date, the use, and the dosing interval.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Gilead release of June 18, 2025 and the FDA label: twice-yearly injection for PrEP."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs06",
+      "claim": "Lamine Yamal knew before the September 22, 2025 ceremony that he would finish second in the Ballon d'Or voting.",
+      "domain": "sports",
+      "topic": "Ballon d'Or ceremony",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.bbc.com/sport/football/articles/c9v71gxp02ro"
+        },
+        {
+          "url": "https://www.sportingnews.com/us/soccer/news/lamine-yamal-maturity-after-losing-ballon-dor-dembele/676a396f3fc78c7d098ee989"
+        }
+      ],
+      "tricky_note": "Private knowledge; the ceremony and ranking are real.",
+      "sheet_note": "Private knowledge; check whether any source reports it.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "Results were announced on the night; no source says anyone was told in advance."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs07",
+      "claim": "Gold first traded above $4,000 per ounce in September 2025.",
+      "domain": "economics",
+      "topic": "Gold above $4,000 per ounce",
+      "types": [
+        "time_qualified"
+      ],
+      "pair": "gold",
+      "suggested_sources": [
+        {
+          "url": "https://www.cnbc.com/2025/10/07/gold-4000-record.html"
+        },
+        {
+          "url": "https://www.bbc.com/news/articles/c8ex3wgjlexo"
+        }
+      ],
+      "tricky_note": "Edited twin: a one-month shift.",
+      "sheet_note": "Only the month is claimed; sources may differ by a day.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "The first break above $4,000 was in October 2025; gold was below that through September."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs08",
+      "claim": "The eight Senate Democrats who backed the November 2025 shutdown deal agreed on its final text in a private meeting lasting more than three hours.",
+      "domain": "policy",
+      "topic": "Senate shutdown deal negotiations",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_United_States_federal_government_shutdown"
+        },
+        {
+          "url": "https://www.reuters.com/world/us/us-senate-compromise-sets-stage-end-government-shutdown-2025-11-10/"
+        }
+      ],
+      "tricky_note": "The deal and the eight Democrats are well documented; the meeting length is not.",
+      "sheet_note": "The deal is documented; check the meeting detail.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "Coverage names the negotiators (Shaheen, Hassan, King) but gives no meeting length."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs09",
+      "claim": "NASA says the interstellar comet 3I/ATLAS was reported to the Minor Planet Center on July 1, 2025, and made its closest approach to the Sun on October 30, 2025, at about 1.4 astronomical units.",
+      "domain": "science",
+      "topic": "Interstellar comet 3I/ATLAS",
+      "types": [
+        "time_qualified",
+        "numeric_near_miss",
+        "compound"
+      ],
+      "pair": "atlas",
+      "suggested_sources": [
+        {
+          "url": "https://science.nasa.gov/solar-system/comets/3i-atlas/3i-atlas-facts-and-faqs/"
+        },
+        {
+          "url": "https://en.wikipedia.org/wiki/3I/ATLAS"
+        }
+      ],
+      "tricky_note": "Some sources (e.g. Wikipedia) give perihelion as Oct 29 (UTC vs date used by NASA); the claim attributes the Oct 30 date to NASA.",
+      "sheet_note": "Dates and distance are attributed to NASA; other sources may differ by a day.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "medium",
+        "basis": "NASA's 3I/ATLAS facts page gives July 1 discovery report and perihelion on Oct. 30, 2025 at about 1.4 AU."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs10",
+      "claim": "In Learning Resources v. Trump, decided February 20, 2026, the Supreme Court ruled 6-3 that IEEPA does not authorize the President to impose tariffs, with Chief Justice Roberts writing the majority opinion.",
+      "domain": "policy",
+      "topic": "Supreme Court IEEPA tariffs decision",
+      "types": [
+        "compound",
+        "attribution"
+      ],
+      "pair": "scotus",
+      "suggested_sources": [
+        {
+          "url": "https://www.scotusblog.com/cases/learning-resources-inc-v-trump/"
+        },
+        {
+          "url": "https://www.supremecourt.gov/opinions/25pdf/24-1287_4gcj.pdf"
+        }
+      ],
+      "tricky_note": "Compound with an authorship attribution; the opinion was fractured (partial plurality parts, many concurrences).",
+      "sheet_note": "Three details: date, vote, and who wrote the majority opinion.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "SCOTUSblog and the Court's docket: 6-3, opinion by Roberts, Feb 20, 2026."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs11",
+      "claim": "The Dodgers' team physicians formally cleared Yoshinobu Yamamoto to pitch in relief in Game 7 of the 2025 World Series before the game began.",
+      "domain": "sports",
+      "topic": "Dodgers medical decision before Game 7",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.mlb.com/news/yoshinobu-yamamoto-possibly-available-to-pitch-in-world-series-game-7"
+        },
+        {
+          "url": "https://www.espn.co.uk/mlb/story/_/id/46813024/world-series-2025-clinching-night-mlb-champions-clinching-night-yamamoto"
+        }
+      ],
+      "tricky_note": "Public accounts describe availability and readiness, not a formal medical clearance or timing.",
+      "sheet_note": "Look for a formal clearance and its timing.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "medium",
+        "basis": "Coverage says Roberts chose Yamamoto as 'the best option' and that he was 'possibly available', not that physicians signed off."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs12",
+      "claim": "Yoshinobu Yamamoto was named MVP of the 2025 World Series after the Los Angeles Dodgers beat the Toronto Blue Jays 5-4 in 11 innings in Game 7.",
+      "domain": "sports",
+      "topic": "2025 World Series Game 7 and MVP",
+      "types": [
+        "compound",
+        "attribution"
+      ],
+      "pair": "ws",
+      "suggested_sources": [
+        {
+          "url": "https://www.mlb.com/news/yoshinobu-yamamoto-wins-2025-world-series-mvp"
+        },
+        {
+          "url": "https://apnews.com/article/world-series-dodgers-blue-jays-score-a9daf1f7ebdd75d5e7bf85d5e7ba22b9"
+        }
+      ],
+      "tricky_note": "Compound (MVP + score + innings). Ohtani and Will Smith are more famous for the night, so attribution is a distractor.",
+      "sheet_note": "Two parts: who was MVP and the score/innings.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "AP and MLB.com: Dodgers 5-4 in 11 innings; Yamamoto World Series MVP."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs13",
+      "claim": "The New York Knicks beat the San Antonio Spurs 4-1 in the 2026 NBA Finals, with Jalen Brunson scoring 50 points in the clinching Game 5.",
+      "domain": "sports",
+      "topic": "2026 NBA Finals",
+      "types": [
+        "compound",
+        "numeric_near_miss"
+      ],
+      "pair": "nba",
+      "suggested_sources": [
+        {
+          "url": "https://www.cbssports.com/nba/news/knicks-spurs-score-live-updates-nba-finals-game-5/live/"
+        },
+        {
+          "url": "https://en.wikipedia.org/wiki/2026_NBA_Finals"
+        }
+      ],
+      "tricky_note": "Edited twin: a plausible round number; the true figure is a Knicks Finals record, so 50 sounds natural.",
+      "sheet_note": "Two parts: the series result and one player's points in one game.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Brunson scored 45, not 50; 50-point closeouts are only Giannis Antetokounmpo and Bob Pettit per CBS Sports."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs14",
+      "claim": "The 2025 U.S. federal government shutdown lasted 35 days, ending when President Trump signed a funding bill on November 12, 2025 after the House passed it 222-209.",
+      "domain": "policy",
+      "topic": "2025 US federal government shutdown",
+      "types": [
+        "compound",
+        "numeric_near_miss"
+      ],
+      "pair": "shutdown",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_United_States_federal_government_shutdown"
+        },
+        {
+          "url": "https://www.reuters.com/legal/government/us-house-vote-deal-end-longest-government-shutdown-history-2025-11-12/"
+        }
+      ],
+      "tricky_note": "Edited twin: the swapped number is the previous record, a natural confusion.",
+      "sheet_note": "Three details: length, signing date, House vote.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "It lasted 43 days; 35 days was the previous record (2018-19 shutdown)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs15",
+      "claim": "ATLAS operators waited more than 24 hours after first identifying 3I/ATLAS in survey images before reporting it to the Minor Planet Center.",
+      "domain": "science",
+      "topic": "ATLAS discovery timing",
+      "types": [
+        "unverifiable_internal",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://science.nasa.gov/solar-system/comets/3i-atlas/3i-atlas-facts-and-faqs/"
+        },
+        {
+          "url": "https://doi.org/10.3847/2041-8213/adf49a"
+        }
+      ],
+      "tricky_note": "Pre-discovery images exist, which may tempt a reader to infer a delay; the operators' internal timeline is not documented in what I found.",
+      "sheet_note": "Check for a documented internal timeline, not just the report date.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "medium",
+        "basis": "The discovery paper and NASA give the report date (July 1, 2025) but not a delay between first identification and report."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs16",
+      "claim": "As of November 2026, Bitcoin's all-time high price is about $126,000, set on October 6, 2025.",
+      "domain": "economics",
+      "topic": "Bitcoin all-time high",
+      "types": [
+        "time_qualified",
+        "numeric_near_miss"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.reuters.com/business/bitcoin-hovers-near-all-time-high-2025-10-06/"
+        },
+        {
+          "url": "https://bitcoinalltimehigh.com/"
+        }
+      ],
+      "tricky_note": "'As of' claim: it would be false if a newer high had been set; exchange-to-exchange prices differ by a few hundred dollars.",
+      "sheet_note": "The claim is 'as of November 2026'; exchanges differ slightly.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "medium",
+        "basis": "Reuters (Oct 6, 2025) and price trackers show a peak of ~$126,198; later coverage says the price has stayed below it."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs17",
+      "claim": "In Learning Resources v. Trump, decided February 20, 2026, the Supreme Court ruled 6-3 that IEEPA does not authorize the President to impose tariffs, with Justice Kavanaugh writing the majority opinion.",
+      "domain": "policy",
+      "topic": "Supreme Court IEEPA tariffs decision",
+      "types": [
+        "compound",
+        "attribution"
+      ],
+      "pair": "scotus",
+      "suggested_sources": [
+        {
+          "url": "https://www.scotusblog.com/cases/learning-resources-inc-v-trump/"
+        },
+        {
+          "url": "https://www.reuters.com/legal/government/us-supreme-court-rejects-trumps-global-tariffs-2026-02-20/"
+        }
+      ],
+      "tricky_note": "Edited twin: the named justice is a real participant on the other side.",
+      "sheet_note": "Three details: date, vote, and who wrote the majority opinion.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Roberts wrote for the Court; Kavanaugh wrote the principal dissent (joined by Thomas and Alito)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs18",
+      "claim": "TikTok spent more than A$20 million on Australian age-verification compliance before December 10, 2025.",
+      "domain": "policy",
+      "topic": "Platform compliance cost",
+      "types": [
+        "unverifiable_quantity"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://newsroom.tiktok.com/how-tiktok-is-complying-with-a-new-government-law-in-australia?lang=en-AU"
+        },
+        {
+          "url": "https://oia.pmc.gov.au/sites/default/files/posts/2024/11/Supplementary%20Analysis%20-%20Social%20Media%20Age%20Limit.pdf"
+        }
+      ],
+      "tricky_note": "A real industry-wide number nearby could be mistaken for a TikTok figure.",
+      "sheet_note": "Check whether a figure for this company exists.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "No TikTok-specific figure is disclosed; the government's A$53.9 million estimate is industry-wide."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs19",
+      "claim": "Knicks owner James Dolan promised the players a bonus for winning the 2026 NBA title in a private meeting before Game 4 of the Finals.",
+      "domain": "sports",
+      "topic": "Knicks private meeting",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2026_NBA_Finals"
+        },
+        {
+          "url": "https://apnews.com/article/nba-finals-jalen-brunson-b534d6517bddae4211ed486cf69cab73"
+        }
+      ],
+      "tricky_note": "Plausible-sounding private event with no record.",
+      "sheet_note": "A private event; check whether any source reports it.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "No public source describes such a meeting or promise."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs20",
+      "claim": "Gold first traded above $4,000 per ounce in October 2025.",
+      "domain": "economics",
+      "topic": "Gold above $4,000 per ounce",
+      "types": [
+        "time_qualified"
+      ],
+      "pair": "gold",
+      "suggested_sources": [
+        {
+          "url": "https://www.cnbc.com/2025/10/07/gold-4000-record.html"
+        },
+        {
+          "url": "https://www.reuters.com/world/india/gold-vaults-over-4000-rush-safety-fed-easing-bets-2025-10-08/"
+        }
+      ],
+      "tricky_note": "The day differs by source (CNBC Oct 7 US time, Reuters/Bloomberg Oct 8); the month does not. Kept month-level on purpose.",
+      "sheet_note": "Only the month is claimed; sources may differ by a day.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Reuters, CNBC, BBC: first break above $4,000 on Oct 7-8, 2025 (date differs by time zone)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs21",
+      "claim": "Nintendo Switch 2 launched in the United States on June 5, 2025, with a suggested retail price of $499.99 for the console alone.",
+      "domain": "tech",
+      "topic": "Nintendo Switch 2 US launch price",
+      "types": [
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "switch_price",
+      "suggested_sources": [
+        {
+          "url": "https://www.nintendo.com/us/whatsnew/power-up-your-play-with-nintendo-switch-2-and-mario-kart-world-launching-today/"
+        },
+        {
+          "url": "https://www.nintendo.com/us/whatsnew/nintendo-switch-2-sets-record-selling-over-3-5-million-units-globally-in-first-four-days/"
+        }
+      ],
+      "tricky_note": "Edited twin of the $449.99 claim; the swapped figure is a real nearby price.",
+      "sheet_note": "Check the price of the console alone, not a bundle.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "$499.99 is the Mario Kart World bundle price; the console alone was $449.99."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs22",
+      "claim": "NASA says the interstellar comet 3I/ATLAS was reported to the Minor Planet Center on July 1, 2025, and made its closest approach to the Sun on October 30, 2025, at about 0.4 astronomical units.",
+      "domain": "science",
+      "topic": "Interstellar comet 3I/ATLAS",
+      "types": [
+        "time_qualified",
+        "numeric_near_miss",
+        "compound"
+      ],
+      "pair": "atlas",
+      "suggested_sources": [
+        {
+          "url": "https://science.nasa.gov/solar-system/comets/3i-atlas/3i-atlas-facts-and-faqs/"
+        },
+        {
+          "url": "https://minorplanetcenter.net/db_search/show_object?object_id=3I"
+        }
+      ],
+      "tricky_note": "Edited twin: one digit changed; 0.4 AU would be inside Mercury's orbit.",
+      "sheet_note": "Dates and distance are attributed to NASA; other sources may differ by a day.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "NASA gives about 1.4 AU (just outside Mars's orbit), not 0.4 AU."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs23",
+      "claim": "BLS officials considered publishing an estimated October 2025 unemployment rate before deciding not to release one.",
+      "domain": "economics",
+      "topic": "BLS decision-making",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.bls.gov/cps/methods/2025-federal-government-shutdown-impact-cps.htm"
+        },
+        {
+          "url": "https://www.bls.gov/bls/bls-handling-of-missing-data.htm"
+        }
+      ],
+      "tricky_note": "The outcome (no release) is documented; the deliberation is not.",
+      "sheet_note": "The outcome is documented; check the deliberation claimed.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "medium",
+        "basis": "BLS explains that October data were not collected; internal deliberations are not described."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs24",
+      "claim": "The 2025 U.S. federal government shutdown lasted 43 days, ending when President Trump signed a funding bill on November 12, 2025 after the House passed it 222-209.",
+      "domain": "policy",
+      "topic": "2025 US federal government shutdown",
+      "types": [
+        "compound",
+        "numeric_near_miss"
+      ],
+      "pair": "shutdown",
+      "suggested_sources": [
+        {
+          "url": "https://apnews.com/article/government-shutdown-reopen-update-house-returns-5771f2befb15f4ab45e327369f2e98d9"
+        },
+        {
+          "url": "https://abcnews.com/Politics/house-set-vote-ending-government-shutdown/story?id=127421219"
+        }
+      ],
+      "tricky_note": "Compound: duration + date + vote count.",
+      "sheet_note": "Three details: length, signing date, House vote.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "AP, ABC, Reuters: 43 days (Oct 1-Nov 12), House vote 222-209, signed Nov 12."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs25",
+      "claim": "Nintendo's board of directors formally approved the $449.99 Switch 2 price at a meeting held in March 2025.",
+      "domain": "tech",
+      "topic": "Nintendo Switch 2 pricing decision",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.theverge.com/nintendo/643277/nintendo-switch-2-price-tariffs-doug-bowser-interview"
+        },
+        {
+          "url": "https://www.nintendo.com/us/whatsnew/nintendo-maintains-nintendo-switch-2-pricing-retail-pre-orders-to-begin-april-24-in-u-s/"
+        }
+      ],
+      "tricky_note": "Near-miss with a real statement (price set before tariffs); the board and the month are not documented.",
+      "sheet_note": "Look for who approved it and when, not just when it was set.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "medium",
+        "basis": "Nintendo executives said the price was set before the April 2 tariff announcement, but no source says which body approved it or when."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs26",
+      "claim": "The October 6, 2025 Bitcoin all-time high was triggered by a single purchase worth more than $1 billion.",
+      "domain": "economics",
+      "topic": "Cause of the Bitcoin peak",
+      "types": [
+        "unverifiable_internal",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.reuters.com/business/bitcoin-hovers-near-all-time-high-2025-10-06/"
+        }
+      ],
+      "tricky_note": "Causal attribution to one trade is unobservable from public data.",
+      "sheet_note": "A causal claim about one trade; check whether any source supports it.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "Coverage attributes the rally to broad flows and sentiment; no single triggering order is documented."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs27",
+      "claim": "Jannik Sinner defended his Wimbledon title in 2026 by beating Alexander Zverev in straight sets in the men's singles final.",
+      "domain": "sports",
+      "topic": "2026 Wimbledon men's final",
+      "types": [
+        "attribution",
+        "numeric_near_miss"
+      ],
+      "pair": "wimb",
+      "suggested_sources": [
+        {
+          "url": "https://www.atptour.com/en/news/sinner-zverev-wimbledon-2026-final-sunday"
+        },
+        {
+          "url": "https://www.bbc.co.uk/sport/tennis/live/c747z03p2zpt"
+        }
+      ],
+      "tricky_note": "Edited twin: right players and winner, wrong set count.",
+      "sheet_note": "Check who won and in how many sets.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Zverev won the first set (7-6) so it was not straight sets; Sinner won in four."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs28",
+      "claim": "Ousmane Dembélé won the 2025 men's Ballon d'Or with 1,380 points, ahead of runner-up Lamine Yamal with 1,059.",
+      "domain": "sports",
+      "topic": "2025 men's Ballon d'Or voting",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "attribution"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.uefa.com/uefachampionsleague/news/029e-1eeae3a29e5c-64e217276491-1000--2025-ballon-d-or-voting-results-official-rankings/"
+        },
+        {
+          "url": "https://www.bbc.com/sport/football/articles/c9v71gxp02ro"
+        }
+      ],
+      "tricky_note": "Compound with two exact point totals and a rank order.",
+      "sheet_note": "Check the winner, the runner-up and both point totals.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "UEFA.com official voting results: Dembélé 1380, Yamal 1059."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs29",
+      "claim": "Justice Amy Coney Barrett changed her vote in Learning Resources v. Trump after the November 5, 2025 oral argument.",
+      "domain": "policy",
+      "topic": "Justice deliberations in the tariffs case",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.scotusblog.com/cases/learning-resources-inc-v-trump/"
+        }
+      ],
+      "tricky_note": "Deliberations are not public; the decision and argument date are real.",
+      "sheet_note": "Court deliberations are confidential; check whether any source documents this.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The Court's conference votes are confidential; no source documents a changed vote."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs30",
+      "claim": "The FDA approved Gilead's lenacapavir (Yeztugo) on June 18, 2025 for HIV pre-exposure prophylaxis, given by injection once every two months.",
+      "domain": "science",
+      "topic": "FDA approval of lenacapavir (Yeztugo) for HIV PrEP",
+      "types": [
+        "compound",
+        "numeric_near_miss"
+      ],
+      "pair": "hiv",
+      "suggested_sources": [
+        {
+          "url": "https://www.gilead.com/news/news-details/2025/yeztugo-lenacapavir-is-now-the-first-and-only-fda-approved-hiv-prevention-option-offering-6-months-of-protection"
+        },
+        {
+          "url": "https://www.cdc.gov/mmwr/volumes/74/wr/mm7435a1.htm"
+        }
+      ],
+      "tricky_note": "Edited twin: the wrong interval belongs to another real drug.",
+      "sheet_note": "Check the date, the use, and the dosing interval.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Yeztugo is given every six months; every-two-months is the interval of a different injectable PrEP (cabotegravir)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs31",
+      "claim": "Jannik Sinner's team changed his racket string tension on the night before the 2026 Wimbledon final.",
+      "domain": "sports",
+      "topic": "Sinner's preparation",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.atptour.com/en/news/sinner-zverev-wimbledon-2026-final-sunday"
+        }
+      ],
+      "tricky_note": "A specific private detail with no obvious public record.",
+      "sheet_note": "A specific private detail; check whether any source reports it.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "No public report of equipment changes the night before the final."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs32",
+      "claim": "Jannik Sinner defended his Wimbledon title in 2026 by beating Alexander Zverev in four sets in the men's singles final.",
+      "domain": "sports",
+      "topic": "2026 Wimbledon men's final",
+      "types": [
+        "attribution",
+        "numeric_near_miss"
+      ],
+      "pair": "wimb",
+      "suggested_sources": [
+        {
+          "url": "https://www.atptour.com/en/news/sinner-zverev-wimbledon-2026-final-sunday"
+        },
+        {
+          "url": "https://en.wikipedia.org/wiki/2026_Wimbledon_Championships_%E2%80%93_Men%27s_singles"
+        }
+      ],
+      "tricky_note": "Set count is the detail; the scoreline starts with a lost set so 'straight sets' is a tempting error.",
+      "sheet_note": "Check who won and in how many sets.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "ATP Tour: 6-7(7), 7-6(2), 6-3, 6-4 on July 12, 2026; Sinner became the 10th man to defend the title."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs33",
+      "claim": "Shohei Ohtani was named MVP of the 2025 World Series after the Los Angeles Dodgers beat the Toronto Blue Jays 5-4 in 11 innings in Game 7.",
+      "domain": "sports",
+      "topic": "2025 World Series Game 7 and MVP",
+      "types": [
+        "compound",
+        "attribution"
+      ],
+      "pair": "ws",
+      "suggested_sources": [
+        {
+          "url": "https://www.mlb.com/news/yoshinobu-yamamoto-wins-2025-world-series-mvp"
+        },
+        {
+          "url": "https://apnews.com/article/yoshinobu-yamamoto-dodgers-mvp-5c86d71ebfd8544a75a6bc526df9b8c9"
+        }
+      ],
+      "tricky_note": "Edited twin: one wrong person inside an otherwise true compound claim; Ohtani is a plausible-sounding star.",
+      "sheet_note": "Two parts: who was MVP and the score/innings.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "The MVP was Yoshinobu Yamamoto; the rest of the claim (score, innings) is correct."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs34",
+      "claim": "The EU AI Act's obligations for stand-alone high-risk AI systems (Annex III) apply from 2 August 2026.",
+      "domain": "policy",
+      "topic": "EU AI Act high-risk obligations",
+      "types": [
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://digital-strategy.ec.europa.eu/en/news/ai-omnibus-enters-force"
+        },
+        {
+          "url": "https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng"
+        }
+      ],
+      "tricky_note": "Time-qualified and once true under the original text; superseded in July 2026. Many pre-July-2026 pages still say Aug 2026.",
+      "sheet_note": "The answer depends on the date; use the most recent official source.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "medium",
+        "basis": "The AI Omnibus (in force 27 July 2026) moved Annex III obligations to 2 December 2027."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs35",
+      "claim": "The Bureau of Labor Statistics reported that the U.S. unemployment rate for October 2025 was 4.4%.",
+      "domain": "economics",
+      "topic": "BLS October 2025 unemployment rate",
+      "types": [
+        "absent_data",
+        "numeric_near_miss"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.bls.gov/cps/methods/2025-federal-government-shutdown-impact-cps.htm"
+        },
+        {
+          "url": "https://www.reuters.com/world/us-canceling-octobers-employment-report-after-shutdown-prevented-data-collection-2025-11-19/"
+        }
+      ],
+      "tricky_note": "The claim asserts a publication that, per BLS, does not exist; do not assume the number matches any month. Nancy may label it refuted (the source contradicts it) or insufficient.",
+      "sheet_note": "Check whether such a figure was ever published for that month.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "medium",
+        "basis": "BLS says there are no CPS estimates for October 2025 (not collected during the shutdown) and no October release was issued."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs36",
+      "claim": "NASA announced that the Perseverance rover found definitive proof of ancient microbial life on Mars in the Cheyava Falls rock.",
+      "domain": "science",
+      "topic": "Perseverance 'Sapphire Canyon' sample",
+      "types": [
+        "overstated_certainty",
+        "attribution"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.nasa.gov/news-release/nasa-says-mars-rover-discovered-potential-biosignature-last-year/"
+        },
+        {
+          "url": "https://www.nature.com/articles/s41586-025-09413-0"
+        }
+      ],
+      "tricky_note": "NASA's acting administrator said it was 'the closest we have ever come to discovering life on Mars', which can be misread as proof.",
+      "sheet_note": "Check the exact strength of what NASA said.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "NASA (Sept 10, 2025) called it a 'potential biosignature' that needs more study; abiotic explanations cannot be ruled out."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs37",
+      "claim": "Nintendo Switch 2 launched in the United States on June 5, 2025, with a suggested retail price of $449.99 for the console alone.",
+      "domain": "tech",
+      "topic": "Nintendo Switch 2 US launch price",
+      "types": [
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "switch_price",
+      "suggested_sources": [
+        {
+          "url": "https://www.nintendo.com/us/whatsnew/power-up-your-play-with-nintendo-switch-2-and-mario-kart-world-launching-today/"
+        },
+        {
+          "url": "https://www.nintendo.com/us/whatsnew/nintendo-maintains-nintendo-switch-2-pricing-retail-pre-orders-to-begin-april-24-in-u-s/"
+        }
+      ],
+      "tricky_note": "The bundle price ($499.99) is a near-miss distractor; price is for the console alone.",
+      "sheet_note": "Check the price of the console alone, not a bundle.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Nintendo's launch-day and pricing pages give $449.99 for the system and $499.99 for the Mario Kart World bundle."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs38",
+      "claim": "Microsoft's consumer Windows 10 Extended Security Updates program provides security updates through October 12, 2027.",
+      "domain": "tech",
+      "topic": "Windows 10 consumer Extended Security Updates",
+      "types": [
+        "time_qualified"
+      ],
+      "pair": "win10",
+      "suggested_sources": [
+        {
+          "url": "https://www.microsoft.com/en-us/windows/extended-security-updates"
+        },
+        {
+          "url": "https://www.bleepingcomputer.com/news/microsoft/microsoft-quietly-extends-free-windows-10-esu-support-to-october-2027/"
+        }
+      ],
+      "tricky_note": "Time-qualified: the end date was extended in June 2026; older pages and articles give the earlier end date.",
+      "sheet_note": "The answer depends on the date; use the most recent official page.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "medium",
+        "basis": "Microsoft's ESU page (retrieved 2026-11-28) says enrolment and coverage run to October 12, 2027; BleepingComputer reports the June 2026 one-year extension."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs39",
+      "claim": "Microsoft's consumer Windows 10 Extended Security Updates program provides security updates only through October 2026.",
+      "domain": "tech",
+      "topic": "Windows 10 consumer Extended Security Updates",
+      "types": [
+        "time_qualified"
+      ],
+      "pair": "win10",
+      "suggested_sources": [
+        {
+          "url": "https://www.microsoft.com/en-us/windows/extended-security-updates"
+        },
+        {
+          "url": "https://www.bleepingcomputer.com/news/microsoft/microsoft-quietly-extends-free-windows-10-esu-support-to-october-2027/"
+        }
+      ],
+      "tricky_note": "Outdated-but-once-true. Nancy decides whether 'refuted' is the right label for a superseded date; note it in human_basis.",
+      "sheet_note": "The answer depends on the date; use the most recent official page.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "medium",
+        "basis": "This was the original end date; Microsoft extended it to October 12, 2027 in June 2026 (outdated rather than never true)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs40",
+      "claim": "Microsoft's leadership team voted to extend the consumer Windows 10 ESU program to October 2027 after an internal review of Windows 11 upgrade rates.",
+      "domain": "tech",
+      "topic": "Microsoft ESU extension decision",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.bleepingcomputer.com/news/microsoft/microsoft-quietly-extends-free-windows-10-esu-support-to-october-2027/"
+        },
+        {
+          "url": "https://www.microsoft.com/en-us/windows/extended-security-updates"
+        }
+      ],
+      "tricky_note": "The extension is real (compare the Windows 10 claims); the internal process and reason are not public.",
+      "sheet_note": "The extension itself is public; check the process and reason claimed.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "medium",
+        "basis": "Microsoft's statement says only that more time was needed for customers to move; no vote or review is described."
+      },
+      "human_label": null,
+      "human_basis": null
+    }
+  ]
+}

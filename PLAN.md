@@ -165,9 +165,16 @@ Built: **(1) follow-ups on article claims** — `POST /api/articles/{id}/followu
 
 Not done / open: independent coverage auditor, structured attribution/time/place/qualifier fields and chunked-vs-whole comparison (each needs a prompt change and a live, labelled evaluation); robots.txt policy; legacy-reader retirement (decisions for Nancy); `/chat` has no article mode, so the report header is on `/article` only; the expiry default (24 h) is a judgement, not measured; no multi-document evidence; a screen-reader pass.
 
+## Slice 16 — fresh held-out set — drafted, **waiting on Nancy's labels** (2026-11-28)
+
+Built: `data/dev/eval/fresh_set_v1/` — 40 candidate claims (2025-2026; sports, policy, economics, science, tech; no overlap with the 23-claim hard set or dev fixtures), `candidates.json`, a blind `labelling_sheet.csv` (no drafter suggestion, shuffled rows), a README with the label definitions and fill-in steps, and the generator. `pipeline/fresh_set.py` validates the sheet and `pipeline/eval_hard.py --set fresh_set_v1` refuses to run unless all 40 have a valid `human_label`, claims are unedited and labels are unchanged since the first run; only `direct`, `shipped`, `iterative` may run, each once (ledger). Tests: `tests/test_fresh_set.py`. Protocol and the pre-registered decision rule: `docs/evaluation.md` §3A.9b. No model API was called; web research only.
+Purpose: confirm the Slice 7 iterative gain (0.74 vs 0.65 on the reused hard set) and later test article-mode prompt changes. **Held out: never tune on it.**
+Next (after labels): `fresh_set.py validate`, then one live run of the three systems (free tier / Cerebras trial credit only), report paired iterative-vs-shipped against the §3A.9 criterion; flip iterative to off if it fails.
+Not done: Nancy's labels; the live run; an NLI comparator; article-mode prompt changes (need this set first).
+
 ## Open decisions for Nancy
 
-1. (Resolved: the skeptic / multi-passage A/B ran on the free tier, results in `docs/evaluation.md` §3A.7.) Whether to label a larger confirmation set for the rescue rule S5.
+1. (Resolved: the skeptic / multi-passage A/B ran on the free tier, results in `docs/evaluation.md` §3A.7.) Whether to label a larger confirmation set for the rescue rule S5. **Open now: label `data/dev/eval/fresh_set_v1/labelling_sheet.csv` (40 claims, ~40 min; see its README) so the Slice 7 gain can be confirmed.**
    Also: the passage fixture reads real third-party pages from the local, untracked page cache (`data/dev/url/cache/pages`); decide whether to vendor a copy (copyright) or keep the passage rows local-only (current).
 2. Whether to retire the legacy first-generation server (`web/server.py`) and `fetch_article.py` (Jina fallback).
    Also: whether a user-initiated article fetch should honour `robots.txt` (it currently does not).

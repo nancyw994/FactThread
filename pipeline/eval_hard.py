@@ -37,6 +37,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import eval_loaders as loaders  # noqa: E402
+import fresh_set  # noqa: E402
 import eval_metrics as m  # noqa: E402
 import eval_run  # noqa: E402
 
@@ -53,6 +54,18 @@ def load_hard(path: Path = HARD_SET, limit: int | None = None) -> dict[str, Any]
         raise SystemExit("hard set is not marked as frozen before any system run")
     cases = doc["cases"][:limit] if limit else doc["cases"]
     return {**doc, "cases": cases}
+
+
+def load_cases(set_name: str = "hard_set", limit: int | None = None) -> dict[str, Any]:
+    """The frozen hard set, or the held-out fresh set (refuses to load until every claim has a human label)."""
+    if set_name == "hard_set":
+        return load_hard(limit=limit)
+    if set_name == fresh_set.SET_NAME:
+        try:
+            return fresh_set.load_for_run(limit=limit)
+        except fresh_set.FreshSetError as exc:
+            raise SystemExit(str(exc)) from None
+    raise SystemExit(f"unknown --set {set_name!r}; known: hard_set, {fresh_set.SET_NAME}")
 
 
 def gold_hosts(case: dict[str, Any]) -> set[str]:
@@ -358,10 +371,9 @@ def paired(a: list[dict[str, Any]], b: list[dict[str, Any]], opts: dict[str, Any
             "b_only_correct": sum(1 for x, y in both if _correct(y) and not _correct(x))}
 
 
-def evaluate_run_dir(run_dir: Path, opts: dict[str, Any], cases: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def evaluate_run_dir(run_dir: Path, opts: dict[str, Any], cases: list[dict[str, Any]] | None = None, set_name: str = "hard_set") -> dict[str, Any]:
     """Offline: score every saved system file in ``run_dir``."""
-    doc = load_hard()
-    cases = cases or doc["cases"]
+    cases = cases or load_hard()["cases"]
     systems: dict[str, dict[str, Any]] = {}
     for path in sorted(run_dir.glob("*.json")):
         if path.name.startswith("direct"):
@@ -388,7 +400,7 @@ def evaluate_run_dir(run_dir: Path, opts: dict[str, Any], cases: list[dict[str, 
                     "era": systems[name]["era"], "records": rescue_records(records, data), "usage": {"served_models": served},
                     "file": path.name + " (rescue policy applied offline)", "pipeline_version": data.get("pipeline_version"),
                     "seeded_from": data.get("seeded_from"), "arm": None}
-    out: dict[str, Any] = {"n_claims": len(cases), "systems": {}, "paired_vs_direct": {}, "paired_vs_shipped": {}}
+    out: dict[str, Any] = {"n_claims": len(cases), "set": set_name, "systems": {}, "paired_vs_direct": {}, "paired_vs_shipped": {}}
     for name, system in systems.items():
         wanted = {c["id"] for c in cases}
         records = [r for r in system["records"] if r["id"] in wanted]
@@ -406,8 +418,10 @@ def evaluate_run_dir(run_dir: Path, opts: dict[str, Any], cases: list[dict[str, 
 
 
 def render(results: dict[str, Any]) -> str:
-    L = ["# Hard-set results (Slice 9b)", "",
-         f"N = {results['n_claims']} frozen labelled claims (`data/dev/eval/hard_set.json`). Intervals are 95% percentile bootstrap over claims "
+    held_out = results.get("set") == fresh_set.SET_NAME
+    where = "data/dev/eval/fresh_set_v1, labels from the human-filled sheet" if held_out else "`data/dev/eval/hard_set.json`"
+    L = ["# Held-out fresh-set results" if held_out else "# Hard-set results (Slice 9b)", "",
+         f"N = {results['n_claims']} frozen labelled claims ({where}). Intervals are 95% percentile bootstrap over claims "
          "(seeded); false-supported also shows a Wilson interval. N is small: read these as effect sizes with wide uncertainty.", "",
          "| system | era | N | accuracy [95% CI] | macro-F1 [95% CI] | false-supported k/n (Wilson) | coverage [95% CI] | selective risk [95% CI] | refuted caught | supported found | unverifiable abstained | cites verbatim (recheck) |",
          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -461,14 +475,19 @@ def render(results: dict[str, Any]) -> str:
                   f"EXTRA model cost over the shipped pipeline: {arm['extra_model_calls']} calls, {arm['extra_tokens_total']} tokens "
                   f"({m.fmt(arm['extra_tokens_per_claim_mean'], 0)} per claim), "
                   f"{m.fmt(arm['extra_model_seconds_per_claim_p50'], 1)} s p50 / {m.fmt(arm['extra_model_seconds_per_claim_p95'], 1)} s p95 of model time per claim (search and fetch time not included)."]
-    L += ["", "Weak labels: 3 of 5 unverifiable items are `search-negative` (no source found as of 2026-11-19); `primary-source` accuracy is reported in results.json (`primary_source_only`).", ""]
+    if held_out:
+        L += ["", "Held-out set: each pre-registered system was run once; nothing was tuned on it. `insufficient_evidence` rows are scored with label_strength "
+              "`search-negative` and the others `primary-source`, so `primary_source_only` in results.json is the supported+refuted subset.", ""]
+    else:
+        L += ["", "Weak labels: 3 of 5 unverifiable items are `search-negative` (no source found as of 2026-11-19); `primary-source` accuracy is reported in results.json (`primary_source_only`).", ""]
     return "\n".join(L)
 
 
 # -------------------------------------------------------------------- main
 
 def run_direct(doc: dict[str, Any], out_path: Path, pacer: eval_run.Pacer | None = None, ask: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
-    cases = [{"id": c["id"], "claim": c["claim"], "gold": c["gold"], "origin": "data/dev/eval/hard_set.json"} for c in doc["cases"]]
+    origin = "data/dev/eval/fresh_set_v1" if doc.get("held_out") else "data/dev/eval/hard_set.json"
+    cases = [{"id": c["id"], "claim": c["claim"], "gold": c["gold"], "origin": origin} for c in doc["cases"]]
     pacer = pacer or (eval_run.Pacer(min_interval=15.0) if ask is None else None)
     system = eval_run.run_direct_baseline(None, ask=ask, pacer=pacer, cases=cases, dataset_id="hard_set_direct", role="hard-set")
     data = system["systems"]["direct_llm_no_retrieval"]
@@ -486,20 +505,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--score", type=Path, help="OFFLINE: re-score the saved system files in this directory")
     parser.add_argument("--seed-retrieval", type=Path, help="reuse search results and pages from this saved pipeline run")
     parser.add_argument("--limit", type=int, help="LIVE debug: only the first N claims")
+    parser.add_argument("--set", dest="set_name", default="hard_set", choices=["hard_set", fresh_set.SET_NAME],
+                        help="claim set: the frozen hard set (default) or the held-out fresh set (refuses to run until every claim has a human label)")
     parser.add_argument("--seed", type=int, default=m.DEFAULT_SEED)
     parser.add_argument("--n-boot", type=int, default=m.DEFAULT_BOOT)
     args = parser.parse_args(argv)
     opts = {"seed": args.seed, "n_boot": args.n_boot}
-    doc = load_hard(limit=args.limit)
+    doc = load_cases(args.set_name, limit=args.limit)
+    held_out = args.set_name == fresh_set.SET_NAME
+    if held_out and args.limit and not args.score:
+        parser.error("--limit is not allowed on the held-out set (each system runs once, on all claims)")
     if args.score:
         run_dir = args.score
     else:
         if not args.systems:
             parser.error("give --systems (live) or --score DIR (offline)")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        run_dir = args.run_dir or (ROOT / "data/dev/eval" / stamp / "hard_set")
+        run_dir = args.run_dir or (ROOT / "data/dev/eval" / stamp / ("fresh_set_v1" if held_out else "hard_set"))
         run_dir.mkdir(parents=True, exist_ok=True)
         for name in [s.strip() for s in args.systems.split(",") if s.strip()]:
+            if held_out:
+                try:
+                    fresh_set.reserve_run(name, run_dir)
+                except fresh_set.FreshSetError as exc:
+                    parser.error(str(exc))
             if name == "direct":
                 run_direct(doc, run_dir / "direct.json")
             elif name in VARIANTS:
@@ -507,7 +536,7 @@ def main(argv: list[str] | None = None) -> int:
                 run_pipeline(doc["cases"], name=name, out_path=run_dir / f"pipeline_{name}.json", seed=seed_path)
             else:
                 parser.error(f"unknown system {name!r}; known: direct, {', '.join(VARIANTS)}")
-    results = evaluate_run_dir(run_dir, opts, doc["cases"])
+    results = evaluate_run_dir(run_dir, opts, doc["cases"], set_name=args.set_name)
     records = results.pop("records")
     (run_dir / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
     with (run_dir / "records.jsonl").open("w", encoding="utf-8") as handle:

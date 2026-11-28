@@ -242,6 +242,24 @@ Compound policy: on the 2 compound claims it changed one label, `hard_worldcup_s
 
 Caveats: (a) the hard set has now been used for four changes, so this is a reuse/overfitting risk and the gain must be confirmed on newly labelled claims before it is trusted; (b) round 2 searched the web on 2026-11-27, about a week after round 1, so part of the gain may come from new pages, not the method; (c) the gain comes from 4 discordant claims; (d) the one new error is a confident wrong `refuted` on a gold-insufficient claim, which is the main risk of turning abstentions into verdicts.
 
+### 3A.9b Held-out fresh set (fresh_set_v1; protocol only, not yet labelled or run)
+
+**Status (2026-11-28): drafted, awaiting Nancy's labels. No system has run on it.** Purpose: confirm the Slice 7 iterative-retrieval gain (§3A.9: +0.09 [−0.09, +0.26] on the reused hard set) and later serve article-mode prompt changes. The hard set has been reused for four changes, so it cannot settle either.
+
+- **Set.** `data/dev/eval/fresh_set_v1/` (`candidates.json`, `labelling_sheet.csv`, `README.md`, generator `build_candidates.py`). 40 claims on 2025-2026 events in sports, policy, economics, science and tech, with no topic shared with the hard set or the dev fixtures. Drafted from public web pages (no model API was called; no page text is stored, only URLs). Types: numeric near-misses (16 tags), time-qualified (14), compound (14), attribution (8), unverifiable private decisions or internal numbers (14), plus single absent-data and overstated-certainty items. 10 supported/refuted twin pairs (minimal edits, like the hard set) and 20 single claims.
+- **Labels.** Only Nancy's `human_label` is gold. The drafter's guess (`drafter_suggestion`, 13 supported / 13 refuted / 14 insufficient) lives only in `candidates.json`, is not in the CSV (blind labelling), and no loader reads it. Rows are shuffled with a fixed seed so neighbours and id order do not reveal pairs. Because the labels are Nancy's, the final class mix may differ from the drafter's.
+- **Held out.** Never tune prompts, retrieval, thresholds or code on this set. Pre-registered systems, each run **once** on all claims: `direct`, `shipped` (single round), `iterative` (round 1 seeded from `shipped`, as in §3A.9). Nothing else may run on it (`skeptic`, `multi_passage`, compound policy, rescue and any new arm are refused by the ledger). `--limit` is refused.
+- **Gate.** `pipeline/fresh_set.py` validates the sheet and `pipeline/eval_hard.py --set fresh_set_v1` refuses to run if any `human_label` is empty or not one of the three labels, a claim text differs from `candidates.json`, an id is missing/extra/duplicated, or the labels change after a run started (sha256 in `labels_frozen.json`; `runs_ledger.json` records each system once). Its `sources` list stays empty so the drafter's suggested URLs do not become a "gold source fetched" retrieval metric. Offline tests: `tests/test_fresh_set.py`.
+- **Pre-registered decision (same criterion as §3A.9, point estimates, CIs alongside):** iterative stays default-on only if (1) its false-supported k is not above `shipped`'s, (2) the paired accuracy difference vs `shipped` is ≥ 0, (3) accuracy improves, or is equal with strictly higher decisive recall, and (4) no claim loses a verdict. If not, the flag goes back to off and the result is recorded as negative. At N=40 the intervals will still be wide; report them, do not round a pass up. A confident wrong `refuted` or `supported` on an `insufficient_evidence` claim is reported separately (the failure seen in §3A.9). Round 2 searches the live web, which changes; the run date is recorded.
+- **Limits.** The drafter, not the system, chose these claims, and the pairs and unverifiable items follow the hard-set recipe, so the same blind spots may repeat. Some claims are time-qualified (a once-true date now superseded, a number that depends on the time zone): labels depend on the labelling date, which the sheet fixes at 2026-11-28. The drafter's sources were read quickly; a few facts (e.g. exact vote counts) come from search summaries and are for Nancy to check.
+
+Run command once labelled (live, free tier or the Cerebras trial credit only; Nancy's budget rules still apply):
+
+```bash
+.venv/bin/python pipeline/fresh_set.py validate
+FACTTHREAD_OPENROUTER_FALLBACK=false FACTTHREAD_ALLOW_PAID=false caffeinate -i .venv/bin/python -u pipeline/eval_hard.py --set fresh_set_v1 --systems direct,shipped,iterative --run-dir data/dev/eval/<UTC>/fresh_set_v1
+```
+
 ### 3A.10 Provenance / syndication clustering (Slice 8; offline; labels fixed before scoring)
 
 **Pre-registered before the scorer ran (2026-11-27).**
