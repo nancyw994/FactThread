@@ -68,3 +68,10 @@ ranking that official sources phrase differently). Pick one label and explain th
 
 The evaluation (`pipeline/eval_hard.py --set fresh_set_v2 ...`) refuses to start while any `human_label` is empty or
 invalid, if a claim was edited, or if labels change after a run started.
+
+## Label provenance
+
+All 40 `human_label` / `human_basis` values in `labelling_sheet.csv` are Nancy's own manual labels (confirmed by her in chat on 2026-11-28),
+merged verbatim by id from her chat reply; `id`, `claim`, sources and notes were not touched. Distribution: 14 supported / 11 refuted /
+15 insufficient_evidence. The drafter's guess (`candidates.json`) agreed on 38 of 40; Nancy differed on `fs30` (Ubuntu "supported for 10 years":
+drafter refuted, Nancy supported) and `fs31` (WMO "third-warmest": drafter refuted, Nancy insufficient_evidence). Gold is only the human label.
