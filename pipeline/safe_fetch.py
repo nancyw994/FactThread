@@ -22,10 +22,11 @@ keeps using the OS trust store, as before):
   stopped and the result is marked ``truncated``), and ``MAX_REDIRECTS`` bounds
   the chain.
 
-Known limit: if the process environment configures an HTTP proxy, curl sends
-the request to that proxy and the proxy resolves the name; the pinned address is
-then not used. Do not run this against untrusted URLs behind a proxy you do not
-control.
+Proxies (Slice 14): curl is run with ``--noproxy '*'`` and an environment with
+every proxy variable removed, so a configured HTTP(S)/ALL proxy can no longer
+resolve the name itself and bypass the pinned, validated address. A deployment
+that *must* egress through a proxy needs a proxy that enforces the same rules;
+this module does not support one.
 
 A blocked or failed fetch is returned (``error`` set, ``blocked`` true for
 policy refusals), never raised, so callers record a status instead of crashing.
@@ -36,6 +37,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import os
 import subprocess
 import tempfile
 import threading
@@ -126,6 +128,16 @@ def validate_url(url: str, *, resolver: Resolver | None = None) -> dict[str, Any
     return {"url": text, "scheme": scheme, "host": host, "port": port, "addresses": addresses}
 
 
+_PROXY_VARS = {"http_proxy", "https_proxy", "all_proxy", "ftp_proxy", "no_proxy", "curl_home", "curl_ca_bundle_proxy"}
+
+
+def _no_proxy_env() -> dict[str, str]:
+    """The process environment without proxy settings (any case) and without curl config files."""
+    env = {k: v for k, v in os.environ.items() if k.lower() not in _PROXY_VARS}
+    env["CURL_HOME"] = "/nonexistent"  # never read a user ~/.curlrc (could add -x or -L)
+    return env
+
+
 def _run_curl(argv: list[str], max_bytes: int, timeout: float) -> dict[str, Any]:
     """Run curl, stream stdout, stop at ``max_bytes``. Headers come from the -D file."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -134,6 +146,7 @@ def _run_curl(argv: list[str], max_bytes: int, timeout: float) -> dict[str, Any]
             [*argv, "-D", str(header_path), "-o", "-"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=_no_proxy_env(),
         )
         chunks: list[bytes] = []
         total = 0
@@ -215,7 +228,8 @@ def fetch(
         except UnsafeUrl as exc:
             return _result(None, current, "", False, f"blocked: {exc}", True, hops)
         argv = [
-            "curl", "-sS",
+            "curl", "-q", "-sS",  # -q first: never read a ~/.curlrc
+            "--noproxy", "*",
             "--proto", "=http,https",
             "--proto-redir", "=http,https",
             "-A", user_agent,

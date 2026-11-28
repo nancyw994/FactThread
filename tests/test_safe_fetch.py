@@ -226,3 +226,25 @@ class NoThirdPartyReaderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProxyBypassTests(unittest.TestCase):
+    """Slice 14: a configured proxy must not resolve the name instead of the pinned address."""
+
+    def test_curl_ignores_proxy_settings_and_curlrc(self) -> None:
+        import os
+        from unittest import mock
+
+        import safe_fetch
+
+        with mock.patch.dict(os.environ, {"HTTPS_PROXY": "http://proxy.invalid:3128", "http_proxy": "http://p:1",
+                                          "ALL_PROXY": "socks5://p:1", "NO_PROXY": "x"}):
+            env = safe_fetch._no_proxy_env()
+        self.assertFalse({k for k in env if k.lower() in {"https_proxy", "http_proxy", "all_proxy", "no_proxy"}})
+        self.assertEqual(env["CURL_HOME"], "/nonexistent")
+        script = Script([{"headers": headers(200, content_type="text/html"), "body": b"<p>x</p>"}])
+        safe_fetch.fetch("https://example.com/", user_agent="UA", resolver=resolver_for({"example.com": [PUBLIC]}),
+                         runner=script)
+        argv = script.calls[0]
+        self.assertEqual(argv[1], "-q")
+        self.assertEqual(argv[argv.index("--noproxy") + 1], "*")
