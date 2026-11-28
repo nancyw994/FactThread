@@ -310,7 +310,7 @@ class RealCandidatesV2Tests(unittest.TestCase):
         self.assertNotIn("drafter", text)
         for r, c in zip(rows, self.cases):
             self.assertEqual(r["claim"], c["claim"])
-            self.assertEqual((r.get("human_label") or "").strip(), "")
+            self.assertIn((r.get("human_label") or "").strip(), ("",) + tuple(fresh_set.LABELS))  # blank until labelled, then human labels only
 
     def test_twins_are_not_adjacent_in_the_sheet(self) -> None:
         pairs: dict[str, list[int]] = {}
@@ -321,15 +321,18 @@ class RealCandidatesV2Tests(unittest.TestCase):
             self.assertEqual(len(idx), 2, name)
         self.assertGreater(sum(1 for idx in pairs.values() if abs(idx[0] - idx[1]) > 1), len(pairs) // 2)
 
-    def test_real_set_is_unlabelled_and_refused(self) -> None:
+    def test_real_set_is_labelled_or_refused(self) -> None:
         result = fresh_set.check(fresh_set.read_candidates(REAL_V2 / "candidates.json"), fresh_set.read_sheet(REAL_V2 / "labelling_sheet.csv"))
-        self.assertEqual(len(result["unlabelled"]), 40)
-        with self.assertRaises(fresh_set.FreshSetError):
-            fresh_set.validate(set_name="fresh_set_v2")
+        if result["unlabelled"]:
+            with self.assertRaises(fresh_set.FreshSetError):
+                fresh_set.validate(set_name="fresh_set_v2")
+        else:
+            self.assertEqual(fresh_set.validate(set_name="fresh_set_v2")["n"], 40)
 
     def test_status_cli_distinguishes_the_two_sets(self) -> None:
-        self.assertIn("fresh_set_v2:", fresh_set.status(set_name="fresh_set_v2"))
-        self.assertIn("NOT ready", fresh_set.status(set_name="fresh_set_v2"))
+        status = fresh_set.status(set_name="fresh_set_v2")
+        self.assertIn("fresh_set_v2:", status)
+        self.assertTrue("NOT ready" in status or "READY to run" in status)
 
 
 class V2LedgerAndEvalGateTests(unittest.TestCase):
@@ -399,6 +402,52 @@ class V2LedgerAndEvalGateTests(unittest.TestCase):
         self.assertNotIn("iterative_subspan", eval_hard.KEEP_JUDGEMENT)
         self.assertEqual(eval_hard.DEFAULT_SEED_FILE["iterative_subspan"], "pipeline_iterative.json")
         self.assertEqual(eval_hard.DEFAULT_SEED_FILE["iterative_both"], "pipeline_iterative.json")
+
+
+
+class FlagArmSeedingTests(unittest.TestCase):
+    """The flag arms reuse the round-1 SEARCH of the iterative run but re-read pages and re-select passages."""
+
+    def test_reselect_seed_keeps_search_drops_pages_and_round2(self) -> None:
+        import json as _json
+        import eval_hard
+
+        row = {"id": "c1", "queries": [{"query": "q"}], "candidates": [{"url": "u"}], "selected": [{"url": "u"}],
+               "fetches": [{"url": "u", "passage": None}], "passages": [{"quote": "x"}], "sources": [1],
+               "retrieval_rounds": {"status": "adopted"}, "fetch_status": "ok", "verdict": "supported", "judge_status": "completed"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pipeline_iterative.json"
+            path.write_text(_json.dumps({"claims": [row]}), encoding="utf-8")
+            seeded = eval_hard.seed_from(path, "v", keep_judgement=False, reselect_pages=True)["claims"][0]
+        self.assertEqual((seeded["queries"], seeded["candidates"], seeded["selected"]), (row["queries"], row["candidates"], row["selected"]))
+        for key in ("fetches", "passages", "sources", "retrieval_rounds", "fetch_status", "verdict"):
+            self.assertNotIn(key, seeded)
+        self.assertEqual(seeded["judge_status"], "not_run")
+        self.assertEqual(eval_hard.RESELECT_PAGES, {"iterative_subspan", "iterative_both"})
+        self.assertNotIn("iterative", eval_hard.RESELECT_PAGES)
+
+    def test_flag_arm_does_not_search_round_one_again(self) -> None:
+        import eval_hard
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_slice7 import CLAIM, Script, html
+
+        cases = [{"id": "c1", "claim": CLAIM, "gold": "supported", "kind": "supported", "label_strength": "primary-source",
+                  "sources": [{"url": "https://gov.example/c"}]}]
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            live = Script()
+            eval_hard.run_pipeline(cases, name="iterative", out_path=base / "pipeline_iterative.json", search=live.search,
+                                   getter=html, complete=live.complete, cache_dir=base / "cache")
+            round1_queries = len(live.queries) - len(live.round2_queries)
+            arm = Script()
+            saved = eval_hard.run_pipeline(cases, name="iterative_subspan", out_path=base / "pipeline_iterative_subspan.json",
+                                           seed=base / "pipeline_iterative.json", search=arm.search, getter=html,
+                                           complete=arm.complete, cache_dir=base / "cache")
+            self.assertEqual(len(arm.queries), len(arm.round2_queries), "the seeded arm searched only for round 2")
+            self.assertGreaterEqual(round1_queries, 1)
+            self.assertEqual(saved["claims"][0]["judge_status"], "completed")
+            self.assertTrue(saved["claims"][0]["fetches"], "pages were read again from the cache")
 
 if __name__ == "__main__":
     unittest.main()

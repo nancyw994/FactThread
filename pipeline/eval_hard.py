@@ -90,7 +90,11 @@ def _strip_judgement(record: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def seed_from(path: Path, current_version: str, *, keep_judgement: bool = False) -> dict[str, Any]:
+RESELECT_STATE = ("fetches", "passages", "sources", "retrieval_rounds", "fetch_status", "page_fetch_succeeded",
+                  "relevant_passage_found", "sufficient_evidence_found", "compound", "provenance", "injection")
+
+
+def seed_from(path: Path, current_version: str, *, keep_judgement: bool = False, reselect_pages: bool = False) -> dict[str, Any]:
     """Reuse search results and fetched pages of a saved run; drop every judgement unless ``keep_judgement``.
 
     ``keep_judgement`` is for the skeptic arm, which is layered ON the saved primary judgement so the
@@ -100,6 +104,12 @@ def seed_from(path: Path, current_version: str, *, keep_judgement: bool = False)
     claims = [copy.deepcopy(row) if keep_judgement else _strip_judgement(row) for row in saved["claims"]]
     for row in claims:
         row["pipeline_version"] = current_version  # retrieval is deliberately carried over from the seed run
+        if reselect_pages:
+            # Keep only the round-1 SEARCH (queries, candidates, selected URLs). Fetched pages, passages and the
+            # second round are dropped so the pages are read again from the page cache (no new search) and
+            # passages are re-selected under the current flags; round 2 then runs live as in any iterative run.
+            for key in RESELECT_STATE:
+                row.pop(key, None)
     return {"claims": claims}
 
 
@@ -158,7 +168,8 @@ VARIANTS: dict[str, Callable[[], contextlib.AbstractContextManager]] = {
 }
 SKEPTIC_VARIANTS = frozenset({"skeptic"})
 ITERATIVE_VARIANTS = frozenset({"iterative", "iterative_subspan", "iterative_both"})
-KEEP_JUDGEMENT = frozenset({"skeptic", "iterative"})  # flag arms re-select passages and re-judge from the seeded pages
+KEEP_JUDGEMENT = frozenset({"skeptic", "iterative"})
+RESELECT_PAGES = frozenset({"iterative_subspan", "iterative_both"})  # flag arms: same round-1 search, passages re-selected, re-judged
 DEFAULT_SEED_FILE = {"multi_passage": "pipeline_shipped.json", "skeptic": "pipeline_shipped.json",
                      "iterative": "pipeline_shipped.json", "iterative_subspan": "pipeline_iterative.json",
                      "iterative_both": "pipeline_iterative.json"}
@@ -207,7 +218,8 @@ def run_pipeline(
         previous = loaders.read_json(out_path)
         calls_by_id.update(previous.get("live_calls") or {})
     elif seed is not None:
-        previous = seed_from(seed, search_evidence.PIPELINE_VERSION, keep_judgement=name in KEEP_JUDGEMENT)
+        previous = seed_from(seed, search_evidence.PIPELINE_VERSION, keep_judgement=name in KEEP_JUDGEMENT,
+                             reselect_pages=name in RESELECT_PAGES)
     variant = VARIANTS[name]
 
     def progress(stage: str, record: dict[str, Any]) -> None:
