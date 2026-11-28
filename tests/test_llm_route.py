@@ -274,3 +274,77 @@ class RouteModelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CerebrasProviderTests(unittest.TestCase):
+    """FACTTHREAD_PROVIDER=cerebras swaps the primary provider; the default stays Groq."""
+
+    def setUp(self) -> None:
+        import os
+
+        self._os = os
+        self._saved = {k: os.environ.get(k) for k in ("FACTTHREAD_PROVIDER",)}
+        self._flags = (llm_client.ALLOW_OPENROUTER_FALLBACK, llm_client.ALLOW_PAID)
+        llm_client.configure_providers(allow_openrouter_fallback=False, allow_paid=False)
+
+    def tearDown(self) -> None:
+        for key, value in self._saved.items():
+            if value is None:
+                self._os.environ.pop(key, None)
+            else:
+                self._os.environ[key] = value
+        llm_client.ALLOW_OPENROUTER_FALLBACK, llm_client.ALLOW_PAID = self._flags
+
+    def test_default_provider_is_unchanged(self) -> None:
+        self._os.environ.pop("FACTTHREAD_PROVIDER", None)
+        self.assertEqual(llm_client.selected_provider(), "groq")
+        self.assertEqual([t["provider"] for t in llm_client.provider_chain(llm_client.DEFAULT_MODEL)], ["groq"])
+
+    def test_cerebras_chain_uses_its_own_url_model_and_key_name(self) -> None:
+        self._os.environ["FACTTHREAD_PROVIDER"] = "cerebras"
+        chain = llm_client.provider_chain(llm_client.DEFAULT_MODEL)
+        self.assertEqual(len(chain), 1)
+        self.assertEqual(chain[0]["provider"], "cerebras")
+        self.assertEqual(chain[0]["model"], "gpt-oss-120b")
+        self.assertEqual(chain[0]["base_url"], "https://api.cerebras.ai/v1")
+        self.assertEqual(chain[0]["key_name"], "CEREBRAS_API_KEY")
+        self.assertEqual(chain[0]["route_reason"], "cerebras_primary")
+
+    def test_cerebras_never_adds_openrouter_or_paid_routes(self) -> None:
+        self._os.environ["FACTTHREAD_PROVIDER"] = "cerebras"
+        self.assertFalse(llm_client.ALLOW_PAID)
+        self.assertEqual([t["provider"] for t in llm_client.provider_chain(llm_client.DEFAULT_MODEL)], ["cerebras"])
+
+    def test_unknown_provider_is_refused(self) -> None:
+        self._os.environ["FACTTHREAD_PROVIDER"] = "openrouter"
+        with self.assertRaises(RuntimeError):
+            llm_client.provider_chain(llm_client.DEFAULT_MODEL)
+
+    def test_a_missing_cerebras_key_names_the_variable_without_a_key(self) -> None:
+        self._os.environ["FACTTHREAD_PROVIDER"] = "cerebras"
+        saved = self._os.environ.pop("CEREBRAS_API_KEY", None)
+        real_lookup = llm_client.lookup_key
+        llm_client.lookup_key = lambda name: ("", "missing")
+        try:
+            with self.assertRaises(RuntimeError) as ctx:
+                llm_client.available_targets(llm_client.DEFAULT_MODEL)
+            self.assertIn("CEREBRAS_API_KEY", str(ctx.exception))
+        finally:
+            llm_client.lookup_key = real_lookup
+            if saved is not None:
+                self._os.environ["CEREBRAS_API_KEY"] = saved
+
+    def test_era_and_served_check_follow_the_provider(self) -> None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
+        import eval_loaders
+        import eval_run
+
+        self.assertEqual(eval_loaders.era_of(["cerebras/gpt-oss-120b"]), "cerebras")
+        self._os.environ["FACTTHREAD_PROVIDER"] = "cerebras"
+        eval_run._check_served(["cerebras/gpt-oss-120b"])
+        with self.assertRaises(SystemExit):
+            eval_run._check_served(["groq/openai/gpt-oss-120b"])
+        self._os.environ.pop("FACTTHREAD_PROVIDER")
+        eval_run._check_served(["groq/openai/gpt-oss-120b"])
+        with self.assertRaises(SystemExit):
+            eval_run._check_served(["cerebras/gpt-oss-120b"])

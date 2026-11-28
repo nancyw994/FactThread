@@ -16,6 +16,8 @@ import yaml
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1"
+CEREBRAS_MODEL = "gpt-oss-120b"  # Cerebras's id for the same open-weight model Groq serves as openai/gpt-oss-120b
 GROQ_MODEL = "openai/gpt-oss-120b"
 GEMINI_FREE_MODEL = "gemini-3.8-flash"
 DEFAULT_MODEL = GROQ_MODEL
@@ -45,6 +47,8 @@ def confirmed_free(provider: str, model: str) -> bool:
         return True
     if provider == "gemini" and model == GEMINI_FREE_MODEL:
         return True
+    if provider == "cerebras" and model == CEREBRAS_MODEL:
+        return True  # free-trial credits only; nothing here buys more (ALLOW_PAID stays false)
     return provider == "openrouter" and is_free_model(model)
 
 
@@ -72,6 +76,14 @@ def configure_providers(*, allow_openrouter_fallback: bool | None = None, allow_
         ALLOW_OPENROUTER_FALLBACK = allow_openrouter_fallback
     if allow_paid is not None:
         ALLOW_PAID = allow_paid
+
+
+def selected_provider() -> str:
+    """Primary provider for GROQ_MODEL requests: FACTTHREAD_PROVIDER = groq (default) | cerebras."""
+    raw = (os.environ.get("FACTTHREAD_PROVIDER") or "groq").strip().lower()
+    if raw not in {"groq", "cerebras"}:
+        raise RuntimeError(f"FACTTHREAD_PROVIDER must be groq or cerebras, not {raw!r}.")
+    return raw
 
 
 def route_models(model: str) -> list[str]:
@@ -106,7 +118,19 @@ def provider_chain(model: str) -> list[dict]:
         ]
     if model == GROQ_MODEL:
         chain = []
-        if _route_allowed("groq", model):
+        if selected_provider() == "cerebras":
+            if _route_allowed("cerebras", CEREBRAS_MODEL):
+                chain.append(
+                    {
+                        "provider": "cerebras",
+                        "model": CEREBRAS_MODEL,
+                        "base_url": CEREBRAS_BASE_URL,
+                        "key_name": "CEREBRAS_API_KEY",
+                        "models": [CEREBRAS_MODEL],
+                        "route_reason": "cerebras_primary",
+                    }
+                )
+        elif _route_allowed("groq", model):
             chain.append(
                 {
                     "provider": "groq",
@@ -221,7 +245,7 @@ def require_provider_key(model: str = DEFAULT_MODEL) -> None:
         missing.append(f"{target['key_name']} is {status}")
     raise RuntimeError(
         "No model key is configured (" + "; ".join(missing) + "). "
-        "Set the API key for the selected provider (GROQ_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY)."
+        "Set the API key for the selected provider (GROQ_API_KEY, CEREBRAS_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY)."
     )
 
 
@@ -385,7 +409,7 @@ def should_fallback(exc: BaseException) -> bool:
 def _no_route_message(model: str) -> str:
     if not ALLOW_PAID and not any(
         confirmed_free(provider, model)
-        for provider in ("groq", "gemini", "openrouter")
+        for provider in ("groq", "cerebras", "gemini", "openrouter")
     ):
         return (
             f"{model} is not a confirmed free model. Paid models are not allowed, so it was not called. "
@@ -420,7 +444,7 @@ def available_targets(model: str) -> list[dict]:
     if not ready:
         raise RuntimeError(
             "No model key is configured (" + "; ".join(missing) + "). "
-            "Set the API key for the selected provider (GROQ_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY)."
+            "Set the API key for the selected provider (GROQ_API_KEY, CEREBRAS_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY)."
         )
     return ready
 

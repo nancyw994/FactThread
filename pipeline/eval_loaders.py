@@ -51,6 +51,8 @@ def era_of(served_models: list[str] | None, *, fallback: str = "unknown") -> str
         return "openrouter"
     if any(name.startswith("groq") for name in names):
         return "groq"
+    if any(name.startswith("cerebras") for name in names):
+        return "cerebras"
     return fallback
 
 

@@ -321,9 +321,12 @@ def _require_free_groq() -> Any:
 
 
 def _check_served(served: list[str]) -> None:
-    bad = [item for item in served if not str(item).lower().startswith("groq")]
+    import llm_client
+
+    want = llm_client.selected_provider()  # groq unless FACTTHREAD_PROVIDER=cerebras
+    bad = [item for item in served if not str(item).lower().startswith(want)]
     if bad:
-        raise SystemExit(f"refusing to record: served by a non-Groq provider: {bad}")
+        raise SystemExit(f"refusing to record: served by a provider other than {want}: {bad}")
 
 
 def run_live_judge(set_names: list[str], limit: int | None, workdir: Path) -> list[dict[str, Any]]:

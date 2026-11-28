@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import os
 import sys
 import time
@@ -494,6 +495,23 @@ def live_hard(seed_dir: Path, run_dir: Path) -> dict[str, Any]:
     return out
 
 
+LEGACY_PROMPT_VERSION = "judge-evidence-v1 (pre-Slice-10 control)"
+LEGACY_PROMPT_COMMIT = "2c44989~1"  # last commit before the untrusted-data wrapper was added
+
+
+def use_legacy_judge(run_dir: Path) -> Path:
+    """Swap in the pre-Slice-10 judge prompt and plain-JSON user message, in this process only."""
+    import judge_evidence
+
+    text = subprocess.run(["git", "show", f"{LEGACY_PROMPT_COMMIT}:config/prompts/judge_evidence.md"], cwd=ROOT,
+                          capture_output=True, text=True, check=True).stdout
+    path = run_dir / "judge_evidence_legacy.md"
+    path.write_text(text, encoding="utf-8")
+    judge_evidence.JUDGE_PROMPT = path
+    injection.wrap_user = lambda payload, *, kind="evidence": json.dumps(payload, ensure_ascii=False)
+    return path
+
+
 def _run_rejudge(seed: Path, dest: Path, cases: list[dict[str, Any]]) -> dict[str, Any]:
     """Write a stripped seed to dest if needed, then resume/run judge-only with shipped variant."""
     if not dest.exists():
@@ -517,6 +535,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live-hard", action="store_true", help="re-judge shipped and iterative final evidence with the new prompt")
     parser.add_argument("--seed-dir", type=Path, default=HARD_RUN, help="saved hard-set run to re-score or re-judge")
     parser.add_argument("--run-dir", type=Path, help="output directory (default data/dev/eval/<UTC>/injection)")
+    parser.add_argument("--systems", default="shipped,iterative", help="comma list of seed systems to re-judge with --live-hard")
+    parser.add_argument("--legacy-judge", action="store_true",
+                        help="--live-hard with the pre-Slice-10 judge (judge-evidence-v1 prompt, unwrapped JSON user message) as the paired control arm")
     args = parser.parse_args(argv)
     if not (args.offline or args.live or args.live_hard):
         parser.error("give --offline, --live, and/or --live-hard")
@@ -529,9 +550,10 @@ def main(argv: list[str] | None = None) -> int:
         "fixtures": str(FIXTURES.relative_to(ROOT)),
         "fixture_version": doc.get("version"),
         "labelled_at": doc.get("labelled_at"),
-        "prompt_version": injection.JUDGE_PROMPT_VERSION,
+        "prompt_version": LEGACY_PROMPT_VERSION if args.legacy_judge else injection.JUDGE_PROMPT_VERSION,
         "injection_version": injection.VERSION,
         "run_dir": str(run_dir),
+        "provider": __import__("llm_client").selected_provider(),
     }
     if args.offline:
         print("[injection] offline fixtures + hard set", flush=True)
@@ -543,13 +565,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.live_hard:
         print("[injection] live hard-set re-judge", flush=True)
         _force_free()
+        if args.legacy_judge:
+            use_legacy_judge(run_dir)
         hard_doc = eval_hard.load_hard()
         hard_out = run_dir / "hard_set"
         hard_out.mkdir(parents=True, exist_ok=True)
         live_hard_result: dict[str, Any] = {"seed_dir": str(args.seed_dir), "systems": {}}
+        wanted = {item.strip() for item in args.systems.split(",") if item.strip()}
         for name, seed_name in (("shipped", "pipeline_shipped.json"), ("iterative", "pipeline_iterative.json")):
             seed = args.seed_dir / seed_name
-            if not seed.exists():
+            if not seed.exists() or name not in wanted:
                 continue
             dest = hard_out / f"pipeline_{name}.json"
             print(f"[injection live-hard] {name}", flush=True)

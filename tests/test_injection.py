@@ -376,3 +376,22 @@ class SchemaStillValidTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LegacyJudgeControlTests(unittest.TestCase):
+    def test_legacy_judge_restores_the_v1_prompt_and_plain_json_message(self) -> None:
+        import tempfile
+        import judge_evidence
+        import eval_injection
+
+        saved_prompt, saved_wrap = judge_evidence.JUDGE_PROMPT, injection.wrap_user
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = eval_injection.use_legacy_judge(Path(tmp))
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("judge-evidence-v2", text)
+                self.assertNotIn("BEGIN_UNTRUSTED_DATA", text)
+                self.assertEqual(judge_evidence.JUDGE_PROMPT, path)
+                self.assertEqual(injection.wrap_user({"a": 1}), '{"a": 1}')
+        finally:
+            judge_evidence.JUDGE_PROMPT, injection.wrap_user = saved_prompt, saved_wrap
