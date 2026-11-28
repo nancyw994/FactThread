@@ -44,6 +44,7 @@ import injection  # noqa: E402
 import ingest_document  # noqa: E402
 import iterative  # noqa: E402
 import orchestrator  # noqa: E402
+import security  # noqa: E402
 import articles as article_mode  # noqa: E402
 import claim_card  # noqa: E402
 import search_evidence  # noqa: E402
@@ -417,6 +418,8 @@ class App:
         self.db_path = db_path or ((jobs_dir.parent / "factthread.db") if jobs_dir is not None else DB)
         self.store = run_store.Store(self.db_path)
         self.events_cond = threading.Condition()
+        self.auth = security.Auth()
+        self.limiter = security.RateLimiter()
         self._restore()
         self.articles = article_mode.ArticleBook(
             view=public_view,
@@ -488,6 +491,7 @@ class App:
 
     def start(
         self, claim: str, *, idempotency_key: Any = None, conversation_id: str | None = None, mode: Any = None,
+        owner: str | None = None,
     ) -> dict[str, Any]:
         text = _claim(claim)
         run_mode = orchestrator.mode(mode)
@@ -506,6 +510,7 @@ class App:
                     job for job in self.jobs.values()
                     if job["claim"] == text and job.get("pipeline") and job.get("kind", "check") == "check"
                     and job["status"] in {"done", "running"} and _job_mode(job) == run_mode
+                    and self._mine("run", job["id"], owner)
                 ),
                 None,
             )
@@ -533,6 +538,7 @@ class App:
                     job for job in reversed(list(self.jobs.values()))
                     if job["claim"] == text and job.get("pipeline") and job.get("kind", "check") == "check"
                     and job["status"] in {"cancelled", "interrupted"} and _job_mode(job) == run_mode
+                    and self._mine("run", job["id"], owner)
                 ),
                 None,
             )
@@ -802,12 +808,18 @@ class App:
     def create_conversation(self, title: Any = "") -> dict[str, Any]:
         return self.store.create_conversation(_job_id(), str(title or "").strip()[:200])
 
-    def list_conversations(self, limit: Any = 50, offset: Any = 0) -> dict[str, Any]:
+    def list_conversations(self, limit: Any = 50, offset: Any = 0, owner: str | None = None) -> dict[str, Any]:
         try:
             limit_n, offset_n = int(limit or 50), int(offset or 0)
         except (TypeError, ValueError) as exc:
             raise ValueError("分页参数不对。") from exc
-        return {"conversations": self.store.list_conversations(limit_n, offset_n)}
+        return {"conversations": self.store.list_conversations(limit_n, offset_n, owner=owner if self.auth.enabled else None)}
+
+    def _mine(self, kind: str, object_id: str, owner: str | None) -> bool:
+        """Ownership is enforced only with auth on; reuse across users is never allowed then."""
+        if owner is None or not self.auth.enabled:
+            return True
+        return self.store.owner_of(kind, object_id) == owner
 
     def conversation(self, conversation_id: str) -> dict[str, Any]:
         conv = self.store.get_conversation(conversation_id)
@@ -821,7 +833,7 @@ class App:
                 runs[run_id] = self.snapshot(run_id)
         return {**conv, "messages": messages, "runs": runs}
 
-    def post_message(self, conversation_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def post_message(self, conversation_id: str, payload: dict[str, Any], owner: str | None = None) -> dict[str, Any]:
         if self.store.get_conversation(conversation_id) is None:
             raise KeyError(conversation_id)
         key = _idem(payload.get("idempotency_key"))
@@ -844,7 +856,7 @@ class App:
             user_text = text or FOLLOWUPS.get(ftype, ftype)
             kind = "followup"
         else:
-            view = self.start(text, idempotency_key=key, conversation_id=conversation_id, mode=payload.get("mode"))
+            view = self.start(text, idempotency_key=key, conversation_id=conversation_id, mode=payload.get("mode"), owner=owner)
             user_text = text
             kind = "claim"
         meta = {"followup_type": view.get("followup_type"), "reused_run": bool(view.get("reused"))}
@@ -860,6 +872,7 @@ class App:
         runs = self.store.delete_conversation(conversation_id)
         for run in runs:
             self._drop_run_artifacts(run["id"], run.get("upload_id"))
+        self.store.drop_owner("conversation", conversation_id)
         return {"deleted": True, "runs_deleted": len(runs)}
 
     def delete_run(self, job_id: str) -> dict[str, Any]:
@@ -882,6 +895,7 @@ class App:
             except OSError:
                 pass
         shutil.rmtree(self.runs_dir / job_id, ignore_errors=True)
+        self.store.drop_owner("run", job_id)
         if upload_id and re.fullmatch(r"[0-9a-f]{16}", upload_id) and not self.store.upload_in_use(upload_id):
             if not self._upload_used_by_article(upload_id):
                 self.uploads.pop(upload_id, None)
@@ -1289,15 +1303,146 @@ def _job_id() -> str:
 def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        user: str | None = None
+        _payload: dict[str, Any] | None = None
+        _started: float = 0.0
+        _status: int = 0
 
+        # ---------------------------------------------------------- Slice 14 request guard
         def do_GET(self) -> None:  # noqa: N802
+            self._guarded("GET", self._get)
+
+        def do_POST(self) -> None:  # noqa: N802
+            self._guarded("POST", self._post)
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            self._guarded("DELETE", self._delete)
+
+        def _guarded(self, method: str, action: Callable[[], None]) -> None:
+            self._started = time.monotonic()
+            self._payload = None
+            path = _alias(urlparse(self.path).path)
+            try:
+                if self._admit(method, path):
+                    action()
+            except Exception:  # noqa: BLE001 — never a stack trace to the client
+                security.log_exception(f"{method} {path}")
+                try:
+                    self._send_json(500, {"error": "服务器内部错误，已记录（不含密钥）。"})
+                except Exception:  # noqa: BLE001
+                    pass
+            finally:
+                security.log(
+                    f"[access] {method} {path} {self._status} {int((time.monotonic() - self._started) * 1000)}ms "
+                    f"user={self.user or '-'}"
+                )
+
+        def _admit(self, method: str, path: str) -> bool:
+            port = self.server.server_address[1]
+            host = self.headers.get("Host")
+            if not security.host_ok(host, security.allowed_hosts(port)):
+                self._send_json(421, {"error": "Host 不被允许。"})
+                return False
+            if method != "GET" and not security.origin_ok(self.headers.get("Origin"), self.headers.get("Referer"), host):
+                self._send_json(403, {"error": "跨站请求被拒绝。"})
+                return False
+            if not path.startswith("/api/"):
+                self.user = app.auth.user(self.headers.get("Authorization"), self.headers.get("Cookie")) or "-"
+                return True  # static pages carry no data; the API calls they make are checked
+            self.user = app.auth.user(self.headers.get("Authorization"), self.headers.get("Cookie"))
+            if self.user is None:
+                self._send_json(401, {"error": "需要登录令牌。"})
+                return False
+            parts = [part for part in path.split("/") if part]
+            if len(parts) >= 3 and not security.valid_id(parts[2]):
+                self._send_json(404, {"error": "没有这项内容。"})
+                return False
+            if method == "POST" and path != "/api/upload":
+                ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if int(self.headers.get("Content-Length") or "0") > 0 and ctype != "application/json":
+                    self._send_json(415, {"error": "请求必须是 JSON（Content-Type: application/json）。"})
+                    return False
+                try:
+                    self._payload = self._read_body_json()
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return False
+            if method == "POST" and _starts_work(path):
+                wait = app.limiter.take(self.user if app.auth.enabled else self.client_address[0])
+                if wait is not None:
+                    self.send_response(429)
+                    self._status = 429
+                    body = json.dumps({"error": "请求太频繁，请稍后再试。", "retry_after_s": round(wait, 1)},
+                                      ensure_ascii=False).encode("utf-8")
+                    self.send_header("Retry-After", str(max(1, int(wait + 0.999))))
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self._security_headers("application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return False
+            if app.auth.enabled:
+                return self._owns(path)
+            return True
+
+        def _owns(self, path: str) -> bool:
+            """With auth on, another user's object is reported as missing (404), never as forbidden."""
+            resource = _resource(path)
+            if resource and app.store.owner_of(*resource) != self.user:
+                self._send_json(404, {"error": "没有这项内容。"})
+                return False
+            payload = self._payload or {}
+            refs: list[tuple[str, str]] = []
+            if payload.get("upload_id"):
+                refs.append(("upload", str(payload["upload_id"])))
+            followup = payload.get("followup") if isinstance(payload.get("followup"), dict) else None
+            if followup:
+                if followup.get("run_id"):
+                    refs.append(("run", str(followup["run_id"])))
+                if followup.get("upload_id"):
+                    refs.append(("upload", str(followup["upload_id"])))
+            for kind, object_id in refs:
+                if app.store.owner_of(kind, object_id) != self.user:
+                    self._send_json(404, {"error": "没有这项内容。"})
+                    return False
+            if payload.get("idempotency_key"):
+                payload["idempotency_key"] = f"{self.user}:{payload['idempotency_key']}"[:200]
+            return True
+
+        def _adopt(self, status: int, payload: dict[str, Any]) -> None:
+            """Record the owner of whatever a successful POST created (first writer wins)."""
+            if self.command != "POST" or status >= 300 or not self.user or self.user == "-":
+                return
+            path = _alias(urlparse(self.path).path)
+            claims: list[tuple[str, Any]] = []
+            if path == "/api/conversations":
+                claims.append(("conversation", payload.get("id")))
+            elif path == "/api/upload":
+                claims.append(("upload", payload.get("upload_id")))
+            elif path == "/api/articles":
+                claims.append(("article", payload.get("id")))
+            elif path == "/api/jobs" or path.endswith("/followup"):
+                claims.append(("run", payload.get("id")))
+            elif path.endswith("/messages"):
+                claims.append(("run", (payload.get("run") or {}).get("id")))
+            for kind, object_id in claims:
+                if object_id:
+                    app.store.set_owner(kind, str(object_id), self.user)
+
+        def _security_headers(self, content_type: str) -> None:
+            for name, value in security.HEADERS.items():
+                self.send_header(name, value)
+            if content_type.startswith("text/html"):
+                self.send_header("Content-Security-Policy", security.CSP)
+
+        def _get(self) -> None:
             parsed = urlparse(self.path)
             path = _alias(parsed.path)
             query = parse_qs(parsed.query)
             if path == "/api/conversations":
                 try:
                     return self._send_json(200, app.list_conversations(
-                        (query.get("limit") or [50])[0], (query.get("offset") or [0])[0]))
+                        (query.get("limit") or [50])[0], (query.get("offset") or [0])[0], owner=self.user))
                 except ValueError as exc:
                     return self._send_json(400, {"error": str(exc)})
             if path.startswith("/api/conversations/"):
@@ -1342,7 +1487,7 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                     return self._send_json(404, {"error": "没有这项核查。"})
             return self._send_json(404, {"error": "没有这个页面。"})
 
-        def do_DELETE(self) -> None:  # noqa: N802
+        def _delete(self) -> None:
             path = _alias(urlparse(self.path).path)
             try:
                 if path.startswith("/api/conversations/"):
@@ -1353,7 +1498,7 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 return self._send_json(404, {"error": "没有找到要删除的内容。"})
             return self._send_json(404, {"error": "没有这个页面。"})
 
-        def do_POST(self) -> None:  # noqa: N802
+        def _post(self) -> None:
             path = _alias(urlparse(self.path).path)
             if path == "/api/upload":
                 return self._upload()
@@ -1364,12 +1509,13 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             try:
                 if path == "/api/jobs":
                     return self._send_json(202, app.start(
-                        payload.get("claim"), idempotency_key=payload.get("idempotency_key"), mode=payload.get("mode")))
+                        payload.get("claim"), idempotency_key=payload.get("idempotency_key"), mode=payload.get("mode"),
+                        owner=self.user))
                 if path == "/api/conversations":
                     return self._send_json(201, app.create_conversation(payload.get("title")))
                 if path.startswith("/api/conversations/") and path.endswith("/messages"):
                     conversation_id = path.removeprefix("/api/conversations/").removesuffix("/messages").strip("/")
-                    return self._send_json(202, app.post_message(conversation_id, payload))
+                    return self._send_json(202, app.post_message(conversation_id, payload, owner=self.user))
                 if path.startswith("/api/jobs/") and path.endswith("/cancel"):
                     job_id = path.removeprefix("/api/jobs/").removesuffix("/cancel").strip("/")
                     try:
@@ -1393,7 +1539,8 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                     return self._send_json(
                         202,
                         app.articles.start_extract(
-                            payload.get("text"), payload.get("article_source_url"), payload.get("upload_id")
+                            payload.get("text"), payload.get("article_source_url"), payload.get("upload_id"),
+                            can_reuse=(lambda article_id: app._mine("article", article_id, self.user)),
                         ),
                     )
                 if path.startswith("/api/articles/") and path.endswith("/check"):
@@ -1472,6 +1619,8 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             if job_id not in app.jobs:
                 return self._send_json(404, {"error": "没有这项核查。"})
             self.send_response(200)
+            self._status = 200
+            self._security_headers("text/event-stream")
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
@@ -1505,6 +1654,11 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 return
 
         def _read_json(self) -> dict[str, Any]:
+            if self._payload is not None:
+                return self._payload
+            return self._read_body_json()
+
+        def _read_body_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length") or "0")
             if length < 0 or length > MAX_BODY:
                 raise ValueError("请求太大。")
@@ -1518,18 +1672,42 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             return data
 
         def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+            try:
+                self._adopt(status, payload)
+            except Exception:  # noqa: BLE001 — ownership bookkeeping must not hide the answer
+                security.log_exception("adopt")
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self._send(status, body, "application/json; charset=utf-8")
 
         def _send(self, status: int, body: bytes, content_type: str) -> None:
             self.send_response(status)
+            self._status = status
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self._security_headers(content_type)
             self.end_headers()
             self.wfile.write(body)
 
     return Handler
+
+
+_WORK = ("/api/jobs", "/api/articles", "/api/upload", "/api/fetch-article")
+
+
+def _starts_work(path: str) -> bool:
+    """POSTs that can start searches, fetches, parsing or model calls (rate limited)."""
+    if path in _WORK:
+        return True
+    return path.endswith(("/messages", "/followup", "/continue", "/check"))
+
+
+def _resource(path: str) -> tuple[str, str] | None:
+    parts = [part for part in path.split("/") if part]
+    if len(parts) < 3 or parts[0] != "api":
+        return None
+    kind = {"conversations": "conversation", "jobs": "run", "articles": "article"}.get(parts[1])
+    return (kind, parts[2]) if kind else None
 
 
 def _alias(path: str) -> str:

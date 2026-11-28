@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: owners table (Slice 14); additive, created on open
 TERMINAL = frozenset({"done", "error", "cancelled", "interrupted"})
 
 _SCHEMA = """
@@ -66,6 +66,14 @@ CREATE TABLE IF NOT EXISTS events (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_by_run ON events(run_id, seq);
+CREATE TABLE IF NOT EXISTS owners (
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (kind, id)
+);
+CREATE INDEX IF NOT EXISTS owners_by_owner ON owners(owner, kind);
 CREATE TABLE IF NOT EXISTS feedback (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -131,10 +139,36 @@ class Store:
         rows = self._rows("SELECT * FROM conversations WHERE id = ?", (conversation_id,))
         return rows[0] if rows else None
 
-    def list_conversations(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
+    def list_conversations(self, limit: int = 50, offset: int = 0, owner: str | None = None) -> list[dict[str, Any]]:
+        bounds = (max(1, min(limit, 200)), max(0, offset))
+        if owner is None:
+            return self._rows("SELECT * FROM conversations ORDER BY updated_at DESC LIMIT ? OFFSET ?", bounds)
         return self._rows(
-            "SELECT * FROM conversations ORDER BY updated_at DESC LIMIT ? OFFSET ?", (max(1, min(limit, 200)), max(0, offset))
+            "SELECT c.* FROM conversations c JOIN owners o ON o.kind = 'conversation' AND o.id = c.id "
+            "WHERE o.owner = ? ORDER BY c.updated_at DESC LIMIT ? OFFSET ?",
+            (owner, *bounds),
         )
+
+    # ------------------------------------------------------------ ownership (Slice 14)
+    def set_owner(self, kind: str, object_id: str, owner: str) -> None:
+        """First writer wins: an object never changes owner."""
+        self._exec(
+            "INSERT OR IGNORE INTO owners (kind, id, owner, created_at) VALUES (?, ?, ?, ?)",
+            (kind, object_id, owner, now()),
+        )
+
+    def owner_of(self, kind: str, object_id: str) -> str | None:
+        rows = self._rows("SELECT owner FROM owners WHERE kind = ? AND id = ?", (kind, object_id))
+        return rows[0]["owner"] if rows else None
+
+    def drop_owner(self, kind: str, object_id: str) -> None:
+        self._exec("DELETE FROM owners WHERE kind = ? AND id = ?", (kind, object_id))
+
+    def runs_older_than(self, cutoff_iso: str) -> list[dict[str, Any]]:
+        return self._rows("SELECT id, conversation_id, upload_id, status, created_at FROM runs WHERE created_at < ?", (cutoff_iso,))
+
+    def conversations_older_than(self, cutoff_iso: str) -> list[dict[str, Any]]:
+        return self._rows("SELECT id, updated_at FROM conversations WHERE updated_at < ?", (cutoff_iso,))
 
     def touch_conversation(self, conversation_id: str, title: str | None = None) -> None:
         if title:

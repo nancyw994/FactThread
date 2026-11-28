@@ -159,7 +159,10 @@ class ArticleBook:
         self.lock = threading.Lock()
         self._restore()
 
-    def start_extract(self, text: str, article_source_url: Any = None, upload_id: Any = None) -> dict[str, Any]:
+    def start_extract(
+        self, text: str, article_source_url: Any = None, upload_id: Any = None,
+        can_reuse: Callable[[str], bool] | None = None,
+    ) -> dict[str, Any]:
         article_text = _article(text)
         document = None
         if upload_id:
@@ -182,6 +185,7 @@ class ArticleBook:
                     and item.get("source_document_id") == upload_id
                     and item["status"] in {"extracted", "done"}
                     and item.get("extraction_fingerprint") == fingerprint
+                    and (can_reuse is None or can_reuse(item["id"]))
                 ),
                 None,
             )
