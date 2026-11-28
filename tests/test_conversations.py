@@ -357,6 +357,12 @@ class ConversationTests(unittest.TestCase):
         status, _ = self.env.req("GET", f"/api/conversations/{cid}")
         self.assertEqual(status, 404)
 
+    def test_chat_page_uses_server_history_sse_cancel_and_follow_ups(self) -> None:
+        page = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
+        for needle in ("EventSource", "/cancel", "/api/conversations", "idempotency_key", "compare_evidence",
+                       "find_primary_source", "challenge", "recheck", "upload_evidence", "export?format=md"):
+            self.assertIn(needle, page)
+
     def test_db_is_gitignored(self) -> None:
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("data/web/factthread.db", ignore)

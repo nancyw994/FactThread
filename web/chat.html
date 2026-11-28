@@ -167,8 +167,9 @@
   const safeUrl = (u) => /^https?:\/\//i.test(u || "");
   const link = (u, text) => safeUrl(u) ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: text || u }) : el("span", { text: text || u || "" });
 
-  async function api(path, body) {
-    const res = await fetch(path, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  async function api(path, body, method) {
+    const opts = body === undefined && !method ? undefined : { method: method || "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) };
+    const res = await fetch(path, opts);
     let data = {};
     try { data = await res.json(); } catch (e) { /* non-JSON error body */ }
     if (!res.ok) { const err = new Error(data.error || data.message || ("HTTP " + res.status)); err.status = res.status; err.data = data; throw err; }
@@ -191,6 +192,9 @@
     resumeIfNeeded();
   }
   function remove(id) {
+    const gone = state.conversations.find((x) => x.id === id);
+    if (gone && gone.server_id) api("/api/conversations/" + gone.server_id, undefined, "DELETE").catch(() => {});  // server history + run artifacts
+    for (const m of (gone ? gone.messages : [])) stop(m);
     state.conversations = state.conversations.filter((x) => x.id !== id);
     save();
     if (current && current.id === id) current = state.conversations[0] || null;
@@ -326,13 +330,102 @@
     const v = m.view;
     if (!v) { box.append(el("div", { class: "note", text: "正在提交核查…" })); return; }
     if (m.error) { box.append(el("div", { class: "note err", text: m.error })); return; }
-    const running = v.status === "running";
+    const running = v.status === "running" || v.status === "cancelling";
+    if (v.followup_label) box.append(el("div", { class: "summary", text: "追问：" + v.followup_label }));
+    for (const n of (v.notices || [])) box.append(el("div", { class: "note", text: n }));
+    if (v.status === "cancelled" || v.status === "interrupted") { box.append(el("div", { class: "note err", text: v.status_note || "已停止，没有发布结论。" })); renderReuse(box, v); return; }
+    if (v.answer) { renderAnswer(box, v.answer); renderReuse(box, v); renderRunActions(box, m); return; }
     if (running || (v.assessment && v.assessment.workflow_state !== "completed")) box.append(stagesRow(v.stages));
-    if (running) box.append(el("div", { class: "note", text: "进行中——以下进度来自服务器的真实状态。" }));
+    if (running) box.append(el("div", { class: "note", text: v.status === "cancelling" ? "正在取消：不会再发出新的搜索、读取或模型请求。" : "进行中——以下进度来自服务器的真实状态。" }));
+    if (v.can_cancel) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "取消这项核查", onclick: () => cancelJob(m) })));
     if (v.error) box.append(el("div", { class: "note err", text: v.error }));
+    if (v.evidence_scope === "user_upload") box.append(el("div", { class: "note", text: "证据范围：只用了你上传的文件" + (v.upload && v.upload.filename ? "《" + v.upload.filename + "》" : "") + "。" }));
     if (!running || (v.card && v.card.q2_evidence && v.card.q2_evidence.items.length)) box.append(renderCard(v));
     if (v.can_continue && !running) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "继续（接着上次限流处）", onclick: () => continueJob(m) })));
     else if (v.retry_at && !running) box.append(el("div", { class: "note", text: "模型限流冷却中，预计 " + v.retry_at + " 之后可继续。" }));
+    if (!running) { renderUploadLocators(box, v); renderReuse(box, v); renderRunActions(box, m); }
+  }
+
+  /* ---------- Slice 12: follow-ups, reuse, cancel, export ---------- */
+  function renderAnswer(box, a) {
+    box.append(el("div", { class: "summary", text: a.title + "：" + (a.summary || "") }));
+    if ((a.items || []).length) {
+      const ul = el("ul", { class: "cands" });
+      for (const it of a.items) ul.append(el("li", {}, link(it.url), el("span", { class: "why", text: " · " + (it.role_label || "") + " · " + (it.read || "") + (it.cited ? " · 被引用" : " · 未引用") + (it.fetched_at ? " · 读取于 " + it.fetched_at : "") }), ...(it.quotes || []).map((q) => el("div", { class: "note", text: "“" + q + "”" }))));
+      box.append(ul);
+    }
+    for (const o of (a.originals || [])) box.append(el("div", { class: "note" }, "原始文档：", link(o.url), " · " + (o.detail || "")));
+  }
+  function renderReuse(box, v) {
+    if (!(v.reuse || []).length) return;
+    const ul = el("ul", { class: "cands" });
+    for (const r of v.reuse) ul.append(el("li", {}, r.url ? link(r.url) : el("span", { text: "上传的文件" }), el("span", { class: "why", text: " · " + r.label + (r.fetched_at ? "（读取于 " + r.fetched_at + "）" : "") })));
+    box.append(el("details", {}, el("summary", { text: "复用的证据（" + v.reuse.filter((r) => r.status === "reused").length + " 个页面来自之前保存的副本）" }), ul));
+  }
+  function renderUploadLocators(box, v) {
+    for (const c of (v.citations || [])) if (c.source_locator) box.append(el("div", { class: "note", text: "引文位置：" + (c.source_locator.located ? c.source_locator.label : (c.source_locator.reason || "无法定位")) }));
+  }
+  function renderRunActions(box, m) {
+    const v = m.view;
+    if (!v || v.status !== "done" || !m.ref) return;
+    const row = el("div", { class: "actions" });
+    const ask = (type, extra) => followup(m, type, extra);
+    if (!v.answer) {
+      row.append(el("button", { type: "button", class: "btn", text: "对比证据", onclick: () => ask("compare_evidence") }));
+      row.append(el("button", { type: "button", class: "btn", text: "找原始来源", onclick: () => ask("find_primary_source") }));
+      row.append(el("button", { type: "button", class: "btn", text: "质疑结论", onclick: () => { const why = prompt("你为什么觉得结论不对？（只记录在对话里，不发给模型）") || ""; ask("challenge", { text: why }); } }));
+      row.append(el("button", { type: "button", class: "btn", text: "重新核查", onclick: () => { const d = prompt("按哪天的情况核查？留空为今天（YYYY-MM-DD）") || ""; ask("recheck", { as_of: d.trim() || undefined }); } }));
+      const file = el("input", { type: "file", accept: "application/pdf,image/png,image/jpeg,image/webp", style: "display:none" });
+      file.addEventListener("change", () => file.files[0] && uploadEvidence(m, file.files[0]));
+      row.append(file, el("button", { type: "button", class: "btn", text: "上传文件作证据", onclick: () => file.click() }));
+    }
+    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=md", download: "factthread-" + m.ref + ".md", text: "导出 Markdown" }));
+    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=json", download: "factthread-" + m.ref + ".json", text: "导出 JSON" }));
+    box.append(row);
+  }
+  async function ensureServerConversation() {
+    if (current.server_id) return current.server_id;
+    const conv = await api("/api/conversations", { title: current.title === "新的核查" ? "" : current.title });
+    current.server_id = conv.id; save();
+    return conv.id;
+  }
+  async function followup(parent, type, extra) {
+    extra = extra || {};
+    const label = { compare_evidence: "对比证据", find_primary_source: "找原始来源", challenge: "质疑结论", recheck: "重新核查", upload_evidence: "用上传的文件作证据" }[type];
+    addMessage({ role: "user", kind: "text", text: label + (extra.text ? "：" + extra.text : "") });
+    const m = addMessage({ role: "assistant", kind: "job", ref: null, claim: parent.claim });
+    try {
+      const sid = await ensureServerConversation();
+      const out = await api("/api/conversations/" + sid + "/messages", { text: extra.text || "", idempotency_key: "msg-" + m.id, followup: { type, run_id: parent.ref, as_of: extra.as_of, upload_id: extra.upload_id } });
+      m.ref = out.run.id; m.view = out.run; refresh(m); watchJob(m);
+    } catch (e) { m.error = e.message; refresh(m); }
+  }
+  async function uploadEvidence(parent, file) {
+    let res, data = {};
+    try {
+      res = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
+      data = await res.json();
+    } catch (e) { addMessage({ role: "assistant", kind: "note", text: "上传失败：" + e.message, error: true }); return; }
+    if (!res.ok || !data.upload_id) { addMessage({ role: "assistant", kind: "note", text: "文件没有读出来：" + (data.reason || data.error || res.status), error: true }); return; }
+    followup(parent, "upload_evidence", { upload_id: data.upload_id });
+  }
+  async function cancelJob(m) {
+    try { m.view = await api("/api/jobs/" + m.ref + "/cancel", {}); refresh(m); } catch (e) { m.error = e.message; refresh(m); }
+  }
+  function watchJob(m) {
+    stop(m);
+    if (!window.EventSource) return pollJob(m);
+    const src = new EventSource("/api/jobs/" + m.ref + "/events");
+    let done = false;
+    const pull = async () => { try { m.view = await api("/api/jobs/" + m.ref); refresh(m); } catch (e) { /* next event retries */ } };
+    src.addEventListener("stage", pull);
+    src.addEventListener("result", (e) => { try { m.view = JSON.parse(e.data).view; refresh(m); } catch (err) { pull(); } });
+    src.addEventListener("status", (e) => {
+      let st = ""; try { st = JSON.parse(e.data).status; } catch (err) { /* ignore */ }
+      if (["done", "error", "cancelled", "interrupted"].includes(st)) { done = true; src.close(); pull(); } else pull();
+    });
+    src.onerror = () => { if (done) return; src.close(); pollJob(m); };  // fall back to polling
+    pollers.set(m.id, { close: () => src.close() });
   }
 
   function renderArticle(box, m) {
@@ -397,7 +490,12 @@
     try {
       if (kind === "claim") {
         const m = addMessage({ role: "assistant", kind: "job", ref: null, claim: text });
-        try { const view = await api("/api/jobs", { claim: text }); m.ref = view.id; m.view = view; refresh(m); pollJob(m); }
+        try {
+          let view;
+          try { const sid = await ensureServerConversation(); view = (await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "msg-" + m.id })).run; }
+          catch (e) { if (e.status && e.status !== 404) throw e; view = await api("/api/jobs", { claim: text }); }
+          m.ref = view.id; m.view = view; refresh(m); watchJob(m);
+        }
         catch (e) { m.error = e.message; refresh(m); }
       } else {
         const m = addMessage({ role: "assistant", kind: "article", ref: null, source: null });
@@ -426,12 +524,12 @@
       try {
         const view = await api("/api/jobs/" + m.ref);
         m.view = view; refresh(m);
-        if (view.status === "running") pollers.set(m.id, setTimeout(tick, 1000));
+        if (view.status === "running" || view.status === "cancelling") pollers.set(m.id, setTimeout(tick, 1000));
       } catch (e) { m.error = e.status === 404 ? "服务器已不再保存这项核查（可能重启过）。下方是上次保存的结果。" : e.message; if (e.status !== 404) m.view = m.view; refresh(m); }
     };
     tick();
   }
-  async function continueJob(m) { try { m.view = await api("/api/jobs/" + m.ref + "/continue", {}); refresh(m); pollJob(m); } catch (e) { m.error = e.message; refresh(m); } }
+  async function continueJob(m) { try { m.view = await api("/api/jobs/" + m.ref + "/continue", {}); refresh(m); watchJob(m); } catch (e) { m.error = e.message; refresh(m); } }
   function pollArticle(m) {
     stop(m);
     const tick = async () => {
@@ -448,10 +546,10 @@
     catch (e) { m.error = e.message; refresh(m); }
   }
   async function continueArticle(m) { try { m.view = await api("/api/articles/" + m.ref + "/continue", {}); refresh(m); pollArticle(m); } catch (e) { m.error = e.message; refresh(m); } }
-  function stop(m) { clearTimeout(pollers.get(m.id)); pollers.delete(m.id); }
+  function stop(m) { const p = pollers.get(m.id); if (p && p.close) p.close(); else clearTimeout(p); pollers.delete(m.id); }
   function resumeIfNeeded() {
     for (const m of current.messages) {
-      if (m.kind === "job" && m.ref && m.view && m.view.status === "running") pollJob(m);
+      if (m.kind === "job" && m.ref && m.view && (m.view.status === "running" || m.view.status === "cancelling")) watchJob(m);
       if (m.kind === "article" && m.ref && m.view && m.view.status === "running") pollArticle(m);
     }
   }
@@ -478,8 +576,30 @@
   if (state.theme) document.documentElement.dataset.theme = state.theme;
   else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
 
+  /* History lives on the server (SQLite); this browser keeps a view cache. Import server
+     conversations this browser has not seen (e.g. after clearing storage). */
+  async function importServerHistory() {
+    try {
+      const list = (await api("/api/conversations")).conversations || [];
+      const known = new Set(state.conversations.map((c) => c.server_id).filter(Boolean));
+      let added = false;
+      for (const conv of list.reverse()) {
+        if (known.has(conv.id)) continue;
+        const full = await api("/api/conversations/" + conv.id);
+        const c = { id: uid(), server_id: conv.id, title: (conv.title || "新的核查").slice(0, 40), created: conv.created_at, messages: [] };
+        for (const msg of full.messages || []) {
+          if (msg.role === "user") c.messages.push({ id: uid(), role: "user", kind: "text", text: msg.text });
+          else if (msg.run_id) c.messages.push({ id: uid(), role: "assistant", kind: "job", ref: msg.run_id, view: (full.runs || {})[msg.run_id] || null });
+        }
+        state.conversations.unshift(c); added = true;
+      }
+      if (added) { save(); renderHistory(); }
+    } catch (e) { /* server history unavailable: keep the local cache */ }
+  }
+
   current = state.conversations[0] || null;
   if (!current) newConversation(); else { renderAll(); resumeIfNeeded(); }
+  importServerHistory();
 })();
 </script>
 </body>
