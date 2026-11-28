@@ -60,6 +60,13 @@
     .url-row { display: flex; gap: 0.5rem; margin-bottom: 0.6rem; }
     .url-row input { flex: 1; padding: 0.7rem 0.8rem; border: 1px solid #d0d5dd; border-radius: 8px; }
     .url-row button { white-space: nowrap; }
+    .upload-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.6rem; flex-wrap: wrap; }
+    .upload-row input[type=file] { flex: 1; min-width: 12rem; }
+    .doc-note { background: #fffaeb; border: 1px solid #fedf89; border-radius: 8px; padding: 0.7rem 0.9rem; margin: 0 0 0.6rem; line-height: 1.5; font-size: 0.92rem; }
+    .doc-note.low { background: #fef3f2; border-color: #fda29b; }
+    .doc-note ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
+    .locator { font-size: 0.85rem; color: #475467; margin: 0.2rem 0; }
+    .locator.ocr { color: #93370d; font-weight: 600; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -75,6 +82,11 @@
         <input id="source-url" type="url" placeholder="文章网址：可自动抓取正文，也可只作为来源">
         <button id="fetch-url" type="button" class="secondary">抓取正文</button>
       </div>
+      <div class="upload-row">
+        <input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp" aria-label="上传 PDF 或图片（最大 10 MB）">
+        <button id="upload" type="button" class="secondary">上传并读取文字</button>
+      </div>
+      <div id="doc-note" class="doc-note" role="status" hidden></div>
       <textarea id="article" maxlength="12000" placeholder="粘贴一篇短文，或在上方输入网址后点“抓取正文”"></textarea>
       <div class="row">
         <span class="note">修改原文后需要重新提取。</span>
@@ -126,6 +138,7 @@
     const extractNote = document.querySelector("#extract-note");
     const billing = document.querySelector("#billing");
     let articleId = "";
+    let uploadId = "";
     let extractedText = "";
     let extractedSourceUrl = "";
     let currentCandidates = [];
@@ -138,6 +151,86 @@
     let clock = 0;
 
     const fetchButton = document.querySelector("#fetch-url");
+    const fileInput = document.querySelector("#file");
+    const uploadButton = document.querySelector("#upload");
+    const docNote = document.querySelector("#doc-note");
+    const MAX_UPLOAD = 10 * 1024 * 1024;
+    const STATUS_LABEL = {
+      parsed: "已读取 PDF 文字层",
+      ocr: "已用 OCR 识别（需核对）",
+      ocr_low_confidence: "OCR 识别置信度低或不可验证，请逐句对照原件",
+      partial: "只读出了部分页面",
+    };
+
+    function showDocument(payload) {
+      docNote.replaceChildren();
+      docNote.classList.toggle("low", payload.parse_status === "ocr_low_confidence" || payload.parse_status === "partial");
+      const head = document.createElement("strong");
+      const pages = payload.kind === "pdf" ? `，共 ${payload.page_count} 页` : "";
+      head.textContent = `${payload.filename || "上传的文件"}：${STATUS_LABEL[payload.parse_status] || payload.parse_status}${pages}`;
+      docNote.append(head);
+      const lines = [...(payload.warnings || [])];
+      if (payload.authenticity_notice) lines.push(payload.authenticity_notice);
+      if (payload.injection && payload.injection.status === "flagged") lines.push("文件中含有疑似对 AI 下指令的文字；它只会被当作待核查的文本。");
+      if (lines.length) {
+        const ul = document.createElement("ul");
+        for (const line of lines) { const li = document.createElement("li"); li.textContent = line; ul.append(li); }
+        docNote.append(ul);
+      }
+      docNote.hidden = false;
+    }
+
+    function uploadFile() {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return Promise.reject(new Error("请先选择一个 PDF 或图片。"));
+      if (file.size > MAX_UPLOAD) return Promise.reject(new Error("文件超过 10 MB 上限。"));
+      errorBox.hidden = true;
+      extractNote.hidden = true;
+      uploadButton.disabled = true;
+      extractButton.disabled = true;
+      uploadButton.textContent = "读取中…";
+      return fetch("/api/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
+        body: file,
+      }).then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) {
+          docNote.hidden = true;
+          throw new Error(payload.reason || payload.error || "没有读出文字。");
+        }
+        articleBox.value = payload.text;
+        uploadId = payload.upload_id;
+        invalidateIfChanged();
+        showDocument(payload);
+        return payload;
+      }).finally(() => {
+        uploadButton.disabled = false;
+        extractButton.disabled = false;
+        uploadButton.textContent = "上传并读取文字";
+      });
+    }
+
+    uploadButton.addEventListener("click", () => {
+      uploadFile().catch((error) => fail(error.message));
+    });
+
+    function locatorLine(locator) {
+      if (!locator) return null;
+      const line = document.createElement("p");
+      line.className = "locator" + (locator.ocr ? " ocr" : "");
+      if (!locator.located) {
+        line.textContent = `来源位置：${locator.reason || "无法定位"}`;
+      } else {
+        const pages = (locator.pages || []).map((page) => {
+          const conf = page.method === "ocr" && page.ocr_confidence != null && page.confidence_reliable
+            ? `，OCR 置信度 ${Math.round(page.ocr_confidence * 100)}%` : "";
+          return conf;
+        }).join("");
+        line.textContent = `来源位置：${locator.filename ? locator.filename + " " : ""}${locator.label}${pages}`;
+      }
+      return line;
+    }
 
     function fetchArticle() {
       const url = sourceBox.value.trim();
@@ -187,9 +280,12 @@
       candidates.hidden = true;
       results.hidden = true;
       extractNote.hidden = true;
-      post("/api/articles", { text: articleBox.value, article_source_url: sourceBox.value });
+      post("/api/articles", { text: articleBox.value, article_source_url: sourceBox.value, upload_id: articleBox.value.trim() ? uploadId : "" });
     });
-    articleBox.addEventListener("input", invalidateIfChanged);
+    articleBox.addEventListener("input", () => {
+      if (!articleBox.value.trim()) { uploadId = ""; docNote.hidden = true; }
+      invalidateIfChanged();
+    });
     sourceBox.addEventListener("input", invalidateIfChanged);
     runButton.addEventListener("click", () => {
       const picked = selected();
@@ -350,7 +446,10 @@
           note.textContent = notes.join("；");
           card.appendChild(note);
         }
-        card.append(pick, quote, claim, missing);
+        const where = locatorLine(item.source_locator);
+        card.append(pick, quote);
+        if (where) card.append(where);
+        card.append(claim, missing);
         list.append(card);
       }
     }
@@ -375,6 +474,8 @@
         const title = document.createElement("h2");
         title.textContent = `本次核查的规范化 claim：${item.claim || ""}`;
         card.append(title);
+        const where = locatorLine(item.source_locator);
+        if (where) card.append(where);
         const stateBadge = document.createElement("span");
         stateBadge.className = `state-badge state-${state.code}`;
         stateBadge.textContent = state.label;
