@@ -143,7 +143,9 @@ class ArticleBook:
         sleeper: Callable[[float], None] | None = None,
         rng: Callable[[], float] | None = None,
         documents: Callable[[str], dict[str, Any] | None] | None = None,
+        fetch_lookup: Callable[[str], dict[str, Any] | None] | None = None,
     ) -> None:
+        self.fetch_lookup = fetch_lookup
         self.documents = documents
         self.view = view
         self.extract_complete = extract or provider_extract
@@ -191,6 +193,9 @@ class ArticleBook:
                 None,
             )
         if existing:
+            if existing.get("source_fetch") is None and self.fetch_lookup:
+                with self.lock:
+                    existing["source_fetch"] = self.fetch_lookup(digest)
             return self.snapshot(existing["id"])
         article_id = _id()
         article = {
@@ -201,6 +206,9 @@ class ArticleBook:
             "article_source_url": source_url,
             "source_document_id": upload_id,
             "source_document": document,
+            # Slice 15: read time and page fingerprint of the fetched web page, recorded by the server when
+            # *it* fetched this exact text (a pasted or edited text has none).
+            "source_fetch": (self.fetch_lookup(digest) if self.fetch_lookup else None),
             "status": "running",
             "phase": "extract",
             "error": None,
@@ -340,6 +348,7 @@ class ArticleBook:
             }
             article_text_now = article["text"]
             document = article.get("source_document")
+            source_fetch = article.get("source_fetch")
         claims = []
         cooling = False
         retry_at = None
@@ -384,6 +393,7 @@ class ArticleBook:
             "article_source_url": shown_article.get("article_source_url"),
             "candidates": [_candidate_with_locator(item, document, article_text_now) for item in shown_article["candidates"]],
             "source_document": ingest_document.public_summary(document) if document else None,
+            "source_fetch": source_fetch,
             "selected": [item["candidate_id"] for item in selection],
             "mode": shown_article["mode"],
             "cancelled": shown_article["cancelled"],
@@ -571,6 +581,7 @@ class ArticleBook:
             "article_source_url": article.get("article_source_url"),
             "source_document_id": article.get("source_document_id"),
             "source_document": article.get("source_document"),
+            "source_fetch": article.get("source_fetch"),
             "candidates": article.get("candidates") or [],
             "selection": article.get("selection") or [],
             "records": article.get("records") or {},
@@ -647,6 +658,7 @@ class ArticleBook:
                     "article_source_url": _source_url(saved.get("article_source_url")),
                     "source_document_id": saved.get("source_document_id") if isinstance(saved.get("source_document"), dict) else None,
                     "source_document": saved.get("source_document") if isinstance(saved.get("source_document"), dict) else None,
+                    "source_fetch": saved.get("source_fetch") if isinstance(saved.get("source_fetch"), dict) else None,
                     "status": status,
                     "phase": None,
                     "error": saved.get("error"),

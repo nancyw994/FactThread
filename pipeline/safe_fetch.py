@@ -248,14 +248,16 @@ def fetch(
             current = urljoin(current, headers["location"])
             continue
         body = out.get("body") or b""
+        ctype = (headers.get("content-type") or "").split(";")[0].strip().lower() or None
         truncated = bool(out.get("exceeded")) or (declared is not None and declared > len(body))
         if status is not None and status >= 400:
-            return _result(status, current, "", truncated, f"HTTP {status}", False, hops)
-        return _result(status, current, body.decode(charset, errors="replace"), truncated, None, False, hops)
+            return _result(status, current, "", truncated, f"HTTP {status}", False, hops, ctype)
+        return _result(status, current, body.decode(charset, errors="replace"), truncated, None, False, hops, ctype)
     return _result(None, current, "", False, "重定向次数过多。", False, hops)
 
 
-def _result(status: int | None, final: str, raw: str, truncated: bool, error: str | None, blocked: bool, hops: list[str]) -> dict[str, Any]:
+def _result(status: int | None, final: str, raw: str, truncated: bool, error: str | None, blocked: bool, hops: list[str],
+            content_type: str | None = None) -> dict[str, Any]:
     parts = urlsplit(final)
     if parts.scheme and parts.netloc and not parts.path:
         final = urlunsplit(parts._replace(path="/"))  # same spelling curl's url_effective used
@@ -267,4 +269,5 @@ def _result(status: int | None, final: str, raw: str, truncated: bool, error: st
         "error": error,
         "blocked": blocked,
         "redirects": list(hops),
+        "content_type": content_type,
     }

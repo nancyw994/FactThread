@@ -51,6 +51,7 @@
     .legend span, .state-badge { display: inline-block; border-radius: 999px; padding: 0.18rem 0.55rem; font-size: 0.78rem; font-weight: 700; }
     .claim-card { cursor: pointer; scroll-margin: 1rem; }
     .claim-card:hover, .claim-card:focus { outline: 2px solid var(--blue); }
+    .claim-card > button.secondary { padding: 0.3rem 0.8rem; font-size: 0.85rem; margin: 0.2rem 0 0.4rem; }
     .comparison { margin: 0.55rem 0; padding: 0.6rem 0.75rem; background: #f2f4f7; border-radius: 8px; }
     .comparison strong { display: block; margin-bottom: 0.25rem; font-size: 0.8rem; color: #475467; }
     .why { font-family: Georgia, "Times New Roman", serif; line-height: 1.55; }
@@ -70,6 +71,9 @@
     .followups button { padding: 0.35rem 0.8rem; font-size: 0.85rem; background: #344054; }
     .followup-item { margin: 0.5rem 0; padding: 0.55rem 0.75rem; background: #f2f4f7; border-radius: 8px; }
     .followup-item.stale { opacity: 0.75; border: 1px dashed #98a2b3; }
+    .report-head { background: #f2f4f7; border-radius: 8px; padding: 0.7rem 0.9rem; margin-bottom: 0.6rem; line-height: 1.5; font-size: 0.92rem; }
+    .report-head ul { margin: 0.3rem 0 0; padding-left: 1.2rem; color: #475467; }
+    a.export { color: var(--blue); font-size: 0.9rem; }
     .locator { font-size: 0.85rem; color: #475467; margin: 0.2rem 0; }
     .locator.ocr { color: #93370d; font-weight: 600; }
     [hidden] { display: none !important; }
@@ -125,6 +129,19 @@
     </section>
     <section id="results" hidden>
       <h2>核查结果</h2>
+      <div id="report-head" class="report-head" role="status" hidden></div>
+      <div class="row">
+        <label for="filter" class="note">显示</label>
+        <select id="filter" aria-label="按结果筛选">
+          <option value="all" selected>全部</option>
+          <option value="supported">支持</option>
+          <option value="refuted">反驳</option>
+          <option value="insufficient_evidence">证据不足</option>
+          <option value="waiting">等待或未完成</option>
+        </select>
+        <a id="export-md" class="export" href="#" hidden>导出 Markdown</a>
+        <a id="export-json" class="export" href="#" hidden>导出 JSON</a>
+      </div>
       <div id="cards"></div>
       <p id="wait" class="meta" hidden></p>
       <div class="row">
@@ -148,6 +165,10 @@
     const resume = document.querySelector("#resume");
     const wait = document.querySelector("#wait");
     const errorBox = document.querySelector("#error");
+    const reportHead = document.querySelector("#report-head");
+    const filterBox = document.querySelector("#filter");
+    const exportMd = document.querySelector("#export-md");
+    const exportJson = document.querySelector("#export-json");
     const extractNote = document.querySelector("#extract-note");
     const billing = document.querySelector("#billing");
     let articleId = "";
@@ -264,7 +285,9 @@
         invalidateIfChanged();
         extractNote.textContent = `已从网页抓取 ${payload.paragraph_count} 段正文` +
           (payload.truncated ? "（超过 12000 字符，后面的段落没有放进来）" : "") +
-          "。提取前请检查内容是否完整、有没有混入无关文字。";
+          (payload.fetched_at ? `，读取于 ${payload.fetched_at}（UTC），页面指纹 ${(payload.content_sha256 || "").slice(0, 12)}` : "") +
+          "。提取前请检查内容是否完整、有没有混入无关文字。" +
+          (payload.paywall_suspected ? ` 这个页面疑似有订阅墙（${(payload.paywall_signals || []).join("；")}），可能只有文章的一部分。` : "");
         extractNote.hidden = false;
         return payload;
       }).finally(() => {
@@ -416,6 +439,8 @@
       currentClaims = payload.claims || [];
       selectedCandidateIds = (payload.selected || []).map((item) => item.candidate_id || item);
       drawClaims(payload.claims || []);
+      applyFilter();
+      loadReport(payload);
       drawSource(articleBox.value.trim(), currentCandidates, currentClaims, payload.status);
       results.hidden = !(payload.claims || []).length;
       const pending = (payload.claims || []).some((item) => item.verdict_label === "判断：等待重试" && !item.verdict);
@@ -491,20 +516,22 @@
         const card = document.createElement("article");
         card.id = `result-${item.candidate_id}`;
         card.className = "claim-card";
-        card.tabIndex = 0;
-        card.setAttribute("role", "button");
+        card.tabIndex = -1; // focus target for "jump to result"; the card holds buttons, so it is not itself a button
         const state = resultState(item);
         card.classList.add(`result-${state.code}`);
         card.addEventListener("click", (event) => {
           if (event.target.closest("a, button")) return;
           scrollToSource(item.candidate_id);
         });
-        card.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); scrollToSource(item.candidate_id); }
-        });
         const title = document.createElement("h2");
         title.textContent = `本次核查的规范化 claim：${item.claim || ""}`;
         card.append(title);
+        const locate = document.createElement("button");
+        locate.type = "button";
+        locate.className = "secondary";
+        locate.textContent = "在原文中定位";
+        locate.addEventListener("click", () => scrollToSource(item.candidate_id));
+        card.append(locate);
         const where = locatorLine(item.source_locator);
         if (where) card.append(where);
         const stateBadge = document.createElement("span");
@@ -710,6 +737,58 @@
         if (!response.ok || !data.upload_id) throw new Error("文件没有读出来：" + (data.reason || data.error || response.status));
         askFollowup(item, "upload_evidence", { upload_id: data.upload_id });
       } catch (error) { fail(error.message); }
+    }
+
+    /* ---------- Slice 15: report header, filter, export ---------- */
+    let reportKey = "";
+    filterBox.addEventListener("change", applyFilter);
+
+    function applyFilter() {
+      const wanted = filterBox.value;
+      for (const card of cards.querySelectorAll("article")) {
+        card.hidden = wanted !== "all" && !card.classList.contains(`result-${wanted}`);
+      }
+    }
+
+    function loadReport(payload) {
+      const settled = payload.claims && payload.claims.length && payload.status !== "running" && !followupsActive(payload);
+      exportMd.hidden = exportJson.hidden = !payload.claims || !payload.claims.length;
+      if (payload.id) {
+        exportMd.href = `/api/articles/${payload.id}/report?format=md`;
+        exportMd.download = `factthread-article-${payload.id}.md`;
+        exportJson.href = `/api/articles/${payload.id}/report?format=json`;
+        exportJson.download = `factthread-article-${payload.id}.json`;
+      }
+      if (!settled) { reportHead.hidden = true; return; }
+      const key = `${payload.id}|${JSON.stringify((payload.claims || []).map((c) => [c.verdict, c.verdict_label, (c.followups || []).length]))}`;
+      if (key === reportKey) { reportHead.hidden = false; return; }
+      reportKey = key;
+      fetch(`/api/articles/${payload.id}/report`).then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) return;
+        drawReportHead(data.report);
+      }).catch(() => {});
+    }
+
+    function drawReportHead(report) {
+      const h = report.header;
+      reportHead.replaceChildren();
+      const line = document.createElement("div");
+      const labels = { supported: "支持", refuted: "反驳", insufficient_evidence: "证据不足", disputed: "证据冲突", not_verifiable: "无法核查" };
+      const verdicts = Object.entries(h.by_verdict || {}).map(([k, v]) => `${labels[k] || k} ${v}`).join("、");
+      line.textContent = `提取 ${h.detected} 条 · 已核查 ${h.checked} · 未选择 ${h.skipped} · 未完成 ${h.failed} · 进行中或等待 ${h.pending}` + (verdicts ? ` · 结果：${verdicts}` : "");
+      reportHead.append(line);
+      const fetchInfo = report.source_fetch;
+      if (fetchInfo && fetchInfo.fetched_at) {
+        const f = document.createElement("div");
+        f.className = "meta";
+        f.textContent = `网页读取于 ${fetchInfo.fetched_at}（UTC）· 页面指纹 ${(fetchInfo.content_sha256 || "").slice(0, 12)}`;
+        reportHead.append(f);
+      }
+      const ul = document.createElement("ul");
+      for (const c of report.caveats || []) { const li = document.createElement("li"); li.textContent = c; ul.append(li); }
+      reportHead.append(ul);
+      reportHead.hidden = false;
     }
 
     function showWait(payload) {

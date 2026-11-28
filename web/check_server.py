@@ -48,6 +48,7 @@ import iterative  # noqa: E402
 import orchestrator  # noqa: E402
 import security  # noqa: E402
 import articles as article_mode  # noqa: E402
+import article_report  # noqa: E402
 import claim_card  # noqa: E402
 import search_evidence  # noqa: E402
 import verdicts as verdict_rules  # noqa: E402
@@ -404,6 +405,7 @@ class App:
         self.ingest = ingest or ingest_document.ingest
         self.uploads_dir = uploads_dir or ((jobs_dir.parent / "uploads") if jobs_dir is not None else UPLOADS)
         self.uploads: dict[str, dict[str, Any]] = {}
+        self._fetches: dict[str, dict[str, Any]] = {}
         self._ingest_slots = threading.BoundedSemaphore(2)
         self.search = search
         self.getter = getter
@@ -434,6 +436,7 @@ class App:
             sleeper=sleeper,
             rng=rng,
             documents=self.get_document,
+            fetch_lookup=self._fetch_record,
         )
 
     def upload_info(self) -> dict[str, Any]:
@@ -489,7 +492,23 @@ class App:
         """Fetch a user-supplied article URL and return its body text for review."""
         if not isinstance(url, str):
             raise ValueError("请提供文章网址。")
-        return article_text.fetch_article(url, getter=self.getter)
+        result = article_text.fetch_article(url, getter=self.getter)
+        if result.get("ok"):
+            record = {k: result.get(k) for k in (
+                "url", "final_url", "http_status", "fetched_at", "content_type", "content_sha256", "text_sha256",
+                "truncated", "paywall_suspected", "paywall_signals")}
+            key = article_mode._sha(result["text"])
+            with self.lock:
+                self._fetches[key] = record
+                while len(self._fetches) > 64:
+                    self._fetches.pop(next(iter(self._fetches)))
+        return result
+
+    def _fetch_record(self, text_digest: str) -> dict[str, Any] | None:
+        """The server's own record of fetching this exact article text, or None (pasted or edited text)."""
+        with self.lock:
+            record = self._fetches.get(text_digest)
+        return dict(record) if record else None
 
     def start(
         self, claim: str, *, idempotency_key: Any = None, conversation_id: str | None = None, mode: Any = None,
@@ -1203,6 +1222,14 @@ class App:
             rows.sort(key=lambda row: row.get("created_at") or "")
         return out
 
+    def article_report(self, article_id: str, fmt: str = "json") -> tuple[str, str]:
+        view = self.article_view(self.articles.snapshot(article_id))
+        report = article_report.build(view)
+        if fmt == "md":
+            return article_report.markdown(report), "text/markdown; charset=utf-8"
+        payload = {"export_version": 1, "exported_at": run_store.now(), "report": report}
+        return json.dumps(payload, ensure_ascii=False, indent=2), "application/json; charset=utf-8"
+
     def article_view(self, view: dict[str, Any]) -> dict[str, Any]:
         """An article snapshot plus each claim's follow-ups (display data only; never changes a verdict)."""
         followups = self.article_followups(view["id"])
@@ -1674,6 +1701,14 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 return self._send(200, body, "text/html; charset=utf-8")
             if path == "/api/upload-info":
                 return self._send_json(200, app.upload_info())
+            if path.startswith("/api/articles/") and path.endswith("/report"):
+                article_id = path.removeprefix("/api/articles/").removesuffix("/report").strip("/")
+                fmt = (query.get("format") or ["json"])[0]
+                try:
+                    body, content_type = app.article_report(article_id, "md" if fmt == "md" else "json")
+                except KeyError:
+                    return self._send_json(404, {"error": "没有这篇文章。"})
+                return self._send(200, body.encode("utf-8"), content_type)
             if path.startswith("/api/articles/"):
                 article_id = path.removeprefix("/api/articles/").strip("/")
                 if not article_id or "/" in article_id:
