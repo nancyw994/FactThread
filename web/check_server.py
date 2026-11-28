@@ -958,6 +958,53 @@ class App:
             report["uploads"] += 1
         return report
 
+    def purge_expired_pages(self, *, apply: bool = False) -> dict[str, Any]:
+        """Slice 15: delete saved page copies older than the page-cache TTL that no saved run or article
+        refers to. A copy a saved run read is kept even when expired: the citation audit re-checks that
+        run's quotes against it, so deleting it would weaken the audit of an answer already shown.
+        (A *reused* copy is another matter: past the TTL it is read again, see ``acquire_url``.)"""
+        ttl = acquire_url.page_ttl_seconds()
+        report: dict[str, Any] = {"ttl_hours": None if ttl is None else ttl / 3600, "apply": apply,
+                                  "expired": 0, "kept_referenced": 0, "deleted": 0}
+        if ttl is None:
+            return report
+        cache = self._cache()
+        expired = acquire_url.expired_pages(cache, ttl)
+        report["expired"] = len(expired)
+        referenced = self._referenced_pages(cache)
+        doomed = [path for path in expired if path not in referenced]
+        report["kept_referenced"] = len(expired) - len(doomed)
+        if not apply:
+            report["deleted"] = len(doomed)
+            return report
+        for path in doomed:
+            with acquire_url._page_lock(path):
+                try:  # re-check under the lock: a read may have just refreshed it
+                    page = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    page = None
+                if acquire_url.page_expired(page, ttl):
+                    path.unlink(missing_ok=True)
+                    report["deleted"] += 1
+        return report
+
+    def _referenced_pages(self, cache: Path) -> set[Path]:
+        records: list[dict[str, Any]] = []
+        with self.lock:
+            for job in self.jobs.values():
+                records += list(((job.get("pipeline") or {}).get("claims")) or [])
+        with self.articles.lock:
+            for article in self.articles.articles.values():
+                records += list((article.get("records") or {}).values())
+                for history in (article.get("attempt_history") or {}).values():
+                    records += list(history)
+        out: set[Path] = set()
+        for record in records:
+            for fetch in (record or {}).get("fetches") or []:
+                for url in {fetch.get("url"), fetch.get("final_url")} - {None}:
+                    out.add(acquire_url._page_cache_path(cache, str(url)))
+        return out
+
     def _upload_used_by_article(self, upload_id: str) -> bool:
         folder = self.articles.articles_dir if hasattr(self.articles, "articles_dir") else None
         if not folder or not Path(folder).exists():
@@ -1024,7 +1071,7 @@ class App:
             if record is None or not record.get("fetches"):
                 raise ValueError("这项核查还没有读到的页面，可以先重新核查。")
             notices = [
-                "重新判断用的是已保存的页面原文（列在“复用的证据”里），并另做一轮独立的反向搜索。",
+                "重新判断用的是已保存且未过期的页面原文，并另做一轮独立的反向搜索；超过保存期限的页面会重新读取（每个页面是复用还是重读，列在“复用的证据”里）。",
                 "你写的质疑理由已记录在对话里，但没有发给模型：未经核实的说法不能当证据。",
             ]
             job = self._new_job(base_claim, kind="followup", meta={"notices": notices, "challenge_text": text[:2000]}, **common)
@@ -1036,8 +1083,9 @@ class App:
             rec["evidence_refs"] = []
             for field in ("counter_search", "adjudication", "primary_outcome"):
                 rec.pop(field, None)
+            times = {url: _cache_time(self._cache(), url) for url in _fetch_rows(record)}
             self._spawn(job, previous, skeptic=True,
-                        after=lambda j, result: self._after_reuse(j, result, record, parent_id, self._cache()))
+                        after=lambda j, result: self._after_reuse(j, result, record, parent_id, self._cache(), times))
             return self.snapshot(job["id"])
         if ftype == "recheck":
             notices = ["重新搜索并重新读取所有页面，不使用之前保存的页面副本。"]
@@ -1167,9 +1215,11 @@ class App:
 
     def _after_reuse(
         self, job: dict[str, Any], result: dict[str, Any], before: dict[str, Any] | None, parent_id: str, cache_after: Path,
+        times_before: dict[str, str | None] | None = None,
     ) -> None:
         after = (result.get("claims") or [None])[0]
-        job.setdefault("meta", {})["reuse"] = _reuse_rows(before, after, parent_id, self._cache(), cache_after)
+        job.setdefault("meta", {})["reuse"] = _reuse_rows(
+            before, after, parent_id, self._cache(), cache_after, times_before)
 
     def _view(self, record: dict[str, Any], pipeline: dict[str, Any] | None = None, active: str | None = None) -> dict[str, Any]:
         """Show the switches used for this run. A stored verdict is not rewritten."""
@@ -1279,6 +1329,7 @@ def _cache_time(cache_dir: Path | None, url: str) -> str | None:
 def _reuse_rows(
     before: dict[str, Any] | None, after: dict[str, Any] | None, parent_id: str | None,
     cache_before: Path | None = None, cache_after: Path | None = None,
+    times_before: dict[str, str | None] | None = None,
 ) -> list[dict[str, Any]]:
     """Which pages a follow-up took from the earlier run and which it read again, with read times."""
     old = _fetch_rows(before)
@@ -1293,7 +1344,10 @@ def _reuse_rows(
     same_store = cache_before is not None and cache_after is not None and Path(cache_before) == Path(cache_after)
     for url, item in _fetch_rows(after).items():
         was = old.get(url)
-        then, now_at = _cache_time(cache_before, url), _cache_time(cache_after, url)
+        # With one shared cache the "before" read time must be captured before the run (times_before):
+        # read afterwards it would just equal the time after, and a page read again would look reused.
+        then = (times_before or {}).get(url) if times_before is not None else _cache_time(cache_before, url)
+        now_at = _cache_time(cache_after, url)
         if was is not None and same_store and then and then == now_at and was.get("content_sha256") == item.get("content_sha256"):
             status, label = "reused", "复用之前保存的页面副本，没有重新读取"
         elif was is not None:
@@ -1886,10 +1940,22 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--purge-older-than-days", type=float, default=None,
                         help="retention: delete history older than N days, print a summary and exit")
-    parser.add_argument("--dry-run", action="store_true", help="with --purge-older-than-days: only report")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="with --purge-older-than-days or --purge-expired-pages: only report")
+    parser.add_argument("--purge-expired-pages", action="store_true",
+                        help="delete saved page copies past FACTTHREAD_PAGE_CACHE_TTL_HOURS that no saved run uses, then exit")
     args = parser.parse_args()
     security.ACCESS_LOG = True  # one redacted line per request on stderr (tests keep it off)
+    # A server reads pages for people asking about today's claims: reuse a saved copy for 24 h by default.
+    # Set FACTTHREAD_PAGE_CACHE_TTL_HOURS=0 to keep copies forever (offline replay).
+    os.environ.setdefault(acquire_url.PAGE_TTL_ENV, "24")
+    raw_ttl = os.environ.get(acquire_url.PAGE_TTL_ENV, "").strip().lower()
+    if raw_ttl not in {"", "0", "off", "none", "false"} and acquire_url.page_ttl_seconds() is None:
+        security.log(f"[warn] {acquire_url.PAGE_TTL_ENV} must be a positive number of hours or 0; page expiry is off")
     app = App()
+    if args.purge_expired_pages:
+        print(json.dumps(app.purge_expired_pages(apply=not args.dry_run)))
+        return
     if args.purge_older_than_days is not None:
         print(json.dumps(app.purge_older_than(args.purge_older_than_days, apply=not args.dry_run)))
         return

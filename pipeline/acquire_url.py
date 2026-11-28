@@ -392,6 +392,67 @@ def _page_cache_path(cache_dir: Path, url: str) -> Path:
     return cache_dir / "pages" / f"{hashlib.sha256(url.encode('utf-8')).hexdigest()}.json"
 
 
+PAGE_TTL_ENV = "FACTTHREAD_PAGE_CACHE_TTL_HOURS"
+
+
+def page_ttl_seconds() -> float | None:
+    """How long a saved page copy may be reused, from FACTTHREAD_PAGE_CACHE_TTL_HOURS.
+
+    Unset, empty, 0, "off" or "none" (and any value that is not a positive number) mean no expiry,
+    which is what evaluation runs and the command-line tools rely on to replay saved pages offline.
+    The web server turns a 24 h default on (``web/check_server.py``). Expiry only decides whether a
+    copy is *reused*; it never edits a copy, and a saved run keeps its own record of what was read."""
+    raw = os.environ.get(PAGE_TTL_ENV, "").strip().lower()
+    if raw in {"", "0", "off", "none", "false"}:
+        return None
+    try:
+        hours = float(raw)
+    except ValueError:
+        return None
+    return hours * 3600 if hours > 0 else None
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def page_age_seconds(page: Any, now: datetime | None = None) -> float | None:
+    """Seconds since the copy was read (its own ``fetched_at``); None when that is missing or unreadable."""
+    raw = page.get("fetched_at") if isinstance(page, dict) else None
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return ((now or _now()) - moment).total_seconds()
+
+
+def page_expired(page: Any, ttl_s: float | None, now: datetime | None = None) -> bool:
+    """A copy with no readable read time cannot be shown to be fresh, so with a TTL it counts as expired."""
+    if ttl_s is None:
+        return False
+    age = page_age_seconds(page, now)
+    return age is None or age > ttl_s
+
+
+def expired_pages(cache_dir: Path, ttl_s: float | None, now: datetime | None = None) -> list[Path]:
+    folder = Path(cache_dir) / "pages"
+    if ttl_s is None or not folder.is_dir():
+        return []
+    out: list[Path] = []
+    for path in sorted(folder.glob("*.json")):
+        try:
+            page = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            page = None
+        if page_expired(page, ttl_s, now):
+            out.append(path)
+    return out
+
+
 def _cached_page(
     url: str,
     *,
@@ -403,13 +464,24 @@ def _cached_page(
     # Slice 13: claims fetched in parallel share the page cache. One lock per cache file makes a
     # second claim wait for the first read of the same URL and then use it ("hit"), instead of
     # fetching the page twice; the write is atomic so a reader never sees half a file.
+    # Slice 15: with a TTL, a copy older than it is read again instead of reused. The old file stays
+    # until a successful new read replaces it, so a site that is down does not erase what was saved.
     with _page_lock(path):
+        replaced: str | None = None
         if path.is_file() and not refresh:
-            page = json.loads(path.read_text(encoding="utf-8"))
-            return page, "hit"
+            try:
+                page = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                page = None  # unreadable copy: read the page again
+            if isinstance(page, dict):
+                if not page_expired(page, page_ttl_seconds()):
+                    return page, "hit"
+                replaced = page.get("fetched_at") if isinstance(page.get("fetched_at"), str) else None
         page = fetch_page(url, getter=getter)
         page["source_id"] = _source_id(page)
         if page.get("fetch_status") in {"ok", "truncated"}:
+            if replaced:
+                page["replaced_fetched_at"] = replaced
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps(page, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
