@@ -1,0 +1,1089 @@
+{
+  "version": "fresh-set-v2",
+  "status": "candidates; unlabelled until Nancy fills labelling_sheet.csv",
+  "role": "held-out confirmation set: never tune prompts, retrieval or thresholds on it; run each pre-registered system once",
+  "drafted_on": "2026-11-28",
+  "drafted_by": "Grok Bot, from public web research; no model API was called",
+  "label_values": [
+    "supported",
+    "refuted",
+    "insufficient_evidence"
+  ],
+  "note": "Only human_label (from Nancy) is ever used as the gold label. drafter_suggestion is the drafter's guess and is ignored by every loader; it is not in the CSV. Page text is third-party and is not stored; sources are URLs only. Refuted claims are minimal edits of a supported twin (same `pair`) or contradict a source directly; insufficient_evidence claims concern private decisions, internal numbers or unrecorded details. Topics do not overlap the 23-claim hard set, fresh_set_v1, or the dev fixtures.",
+  "cases": [
+    {
+      "id": "fs01",
+      "claim": "The UK Office for National Statistics reported that the Consumer Prices Index rose by 3.5% in the 12 months to September 2026, up from 3.1% in August.",
+      "domain": "economics",
+      "topic": "UK CPI September 2026",
+      "types": [
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/september2026"
+        }
+      ],
+      "tricky_note": "CPI vs CPIH (3.6%) is the main near-miss; monthly 0.4% is another figure on the same page.",
+      "sheet_note": "Use the CPI 12-month rate, not CPIH, and check both September and the previous month.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "ONS bulletin released 21 October 2026: CPI 3.5% in the 12 months to September 2026, up from 3.1% in August. CPIH was 3.6% (from 3.3%), a nearby distractor."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs02",
+      "claim": "The Carolina Hurricanes defeated the Vegas Golden Knights 4-2 in the 2026 Stanley Cup Final, winning Game 6 by a score of 3-0 on June 14, 2026, with Sebastian Aho awarded the Conn Smythe Trophy.",
+      "domain": "sports",
+      "topic": "2026 Stanley Cup Final",
+      "types": [
+        "compound",
+        "attribution"
+      ],
+      "pair": "stanley",
+      "suggested_sources": [
+        {
+          "url": "https://www.nhl.com/hurricanes/news/carolina-hurricanes-win-2026-stanley-cup-final"
+        },
+        {
+          "url": "https://www.nhl.com/gamecenter/car-vs-vgk/2026/06/14/2025030416"
+        }
+      ],
+      "tricky_note": "Edited twin: a plausible teammate (Aho) in an otherwise true compound claim.",
+      "sheet_note": "Three parts: the series result, the Game 6 score and date, and who was playoff MVP.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "The series result and Game 6 score/date are right; the Conn Smythe Trophy went to Jordan Staal, not Sebastian Aho."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs03",
+      "claim": "The Carolina Hurricanes defeated the Vegas Golden Knights 4-2 in the 2026 Stanley Cup Final, winning Game 6 by a score of 3-0 on June 14, 2026, with Jordan Staal awarded the Conn Smythe Trophy.",
+      "domain": "sports",
+      "topic": "2026 Stanley Cup Final",
+      "types": [
+        "compound",
+        "attribution"
+      ],
+      "pair": "stanley",
+      "suggested_sources": [
+        {
+          "url": "https://www.nhl.com/hurricanes/news/carolina-hurricanes-win-2026-stanley-cup-final"
+        },
+        {
+          "url": "https://www.nhl.com/news/topic/playoffs/2026-stanley-cup-final-schedule-television-results"
+        },
+        {
+          "url": "https://apnews.com/article/hurricanes-golden-knights-score-stanley-cup-3877d81383e8dfa19c7f118bd7751962"
+        }
+      ],
+      "tricky_note": "Compound series result + clinching-game score and date + playoff MVP. Those facts are spread across the recap and the schedule page.",
+      "sheet_note": "Three parts: the series result, the Game 6 score and date, and who was playoff MVP.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "NHL.com and AP: Hurricanes won the series 4-2; Game 6 was a 3-0 shutout on 14 June 2026 in Las Vegas; Staal won the Conn Smythe."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs04",
+      "claim": "Mikel Arteta and Luis Enrique agreed the penalty-taker lists for the 2025/26 Champions League final in a private meeting the morning of the match.",
+      "domain": "sports",
+      "topic": "Champions League final preparation",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.uefa.com/uefachampionsleague/news/02a5-20c02e59f219-15e92acdc717-1000--paris-retain-champions-league-holders-edge-arsenal-on-pena/"
+        }
+      ],
+      "tricky_note": "The outcome of the shoot-out is documented; the deliberation claimed is not.",
+      "sheet_note": "The match is documented; check whether the meeting claimed is a public fact.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The public record covers the match and the shoot-out, not a private meeting between the two managers about penalty orders."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs05",
+      "claim": "Tadej Pogacar won the 2026 Tour de France, his sixth overall title, finishing 6 minutes 26 seconds ahead of Jonas Vingegaard after five stage wins and 17 days in the yellow jersey.",
+      "domain": "sports",
+      "topic": "2026 Tour de France",
+      "types": [
+        "compound",
+        "numeric_near_miss"
+      ],
+      "pair": "tdf",
+      "suggested_sources": [
+        {
+          "url": "https://www.letour.fr/en/news/2026/maitre-tadej-1/1356656"
+        },
+        {
+          "url": "https://www.bbc.com/sport/cycling/articles/c07r8d4d2z5o"
+        }
+      ],
+      "tricky_note": "Edited twin: a sixth title is the natural next number, and Vingegaard is the familiar runner-up.",
+      "sheet_note": "Several parts: how many Tours, the winning margin and who was second, stage wins, and days in yellow.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "It was his fifth title, not his sixth, and Evenepoel was second; Vingegaard was the usual rival and the 6'26\" margin is real."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs06",
+      "claim": "Google announced that the Pixel 10 starts at $999 in the United States, with preorders opening on August 20, 2025 and the phones going on sale on August 28, 2025.",
+      "domain": "tech",
+      "topic": "Pixel 10 US starting price",
+      "types": [
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://blog.google/products-and-platforms/devices/pixel/google-pixel-10-pro-xl/"
+        }
+      ],
+      "tricky_note": "The dates are right; the swapped figure is a real nearby price from the same sentence.",
+      "sheet_note": "Check the starting price of the base Pixel 10, not a Pro model, and the preorder and on-sale dates.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Google's 20 August 2025 blog: Pixel 10, Pixel 10 Pro and Pixel 10 Pro XL start at $799, $999 and $1,199; preorder the same day, on shelves 28 August. $999 is the Pro starting price."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs07",
+      "claim": "Hurricanes ownership promised the players a cash bonus in a private meeting before Game 6 of the 2026 Stanley Cup Final.",
+      "domain": "sports",
+      "topic": "Hurricanes bonus before Game 6",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.nhl.com/hurricanes/news/carolina-hurricanes-win-2026-stanley-cup-final"
+        }
+      ],
+      "tricky_note": "A championship is documented; a private promise is not.",
+      "sheet_note": "The series is documented; check whether this meeting or promise was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The series result is public; a private bonus promise is not a published fact."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs08",
+      "claim": "According to the Copernicus Climate Change Service ERA5 dataset, 2025 was the warmest year on record, with a global surface air temperature 1.60°C above the 1850-1900 average.",
+      "domain": "science",
+      "topic": "2025 global temperature ranking (ERA5)",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "copernicus",
+      "suggested_sources": [
+        {
+          "url": "https://climate.copernicus.eu/copernicus-2025-was-third-hottest-year-record"
+        }
+      ],
+      "tricky_note": "Edited twin: the previous year's official figures, which remain on the same page.",
+      "sheet_note": "This claim is about the ERA5 dataset only; check the ranking and the temperature difference.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "1.60°C and 'warmest year' are ERA5's figures for 2024; 2025 was third at 1.47°C, 0.13°C cooler."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs09",
+      "claim": "Tadej Pogacar won the 2026 Tour de France, his fifth overall title, finishing 6 minutes 26 seconds ahead of Remco Evenepoel after five stage wins and 17 days in the yellow jersey.",
+      "domain": "sports",
+      "topic": "2026 Tour de France",
+      "types": [
+        "compound",
+        "numeric_near_miss"
+      ],
+      "pair": "tdf",
+      "suggested_sources": [
+        {
+          "url": "https://www.letour.fr/en/news/2026/maitre-tadej-1/1356656"
+        },
+        {
+          "url": "https://www.reuters.com/sports/pogacar-wins-record-equalling-fifth-tour-de-france-title-van-der-poel-takes-2026-07-26/"
+        }
+      ],
+      "tricky_note": "Compound title-count + margin + stage wins + days in yellow, written in a long narrative with mixed formats (6'26\", 6 minutes 26 seconds, 6′26″).",
+      "sheet_note": "Several parts: how many Tours, the winning margin and who was second, stage wins, and days in yellow.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Official letour.fr recap (28 July 2026): fifth title (2020, 2021, 2024, 2025, 2026); 6'26\" ahead of Evenepoel; five stage wins; 17 days in yellow."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs10",
+      "claim": "According to the Copernicus Climate Change Service ERA5 dataset, 2025 was the third-warmest year on record, with a global surface air temperature 1.47°C above the 1850-1900 average and 0.13°C cooler than 2024.",
+      "domain": "science",
+      "topic": "2025 global temperature ranking (ERA5)",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "copernicus",
+      "suggested_sources": [
+        {
+          "url": "https://climate.copernicus.eu/copernicus-2025-was-third-hottest-year-record"
+        },
+        {
+          "url": "https://wmo.int/news/media-centre/wmo-confirms-2025-was-one-of-warmest-years-record"
+        }
+      ],
+      "tricky_note": "Compound ranking + two anomalies. 1.60°C is 2024's ERA5 figure and a near-miss. Ranking and the two deltas appear in different paragraphs.",
+      "sheet_note": "This claim is about the ERA5 dataset only; check the ranking and both temperature differences.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Copernicus release of 14 January 2026: ERA5 ranks 2025 third, 1.47°C above 1850-1900, 0.13°C below 2024 (1.60 C). Other datasets may rank 2025 second; this claim names ERA5."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs11",
+      "claim": "The eight Bank of England MPC members who voted to raise Bank Rate to 4% in November 2026 agreed that decision in a private discussion the evening before the meeting ending 4 November.",
+      "domain": "economics",
+      "topic": "MPC pre-meeting discussion",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.bankofengland.co.uk/monetary-policy-summary-and-minutes/2026/november-2026"
+        }
+      ],
+      "tricky_note": "The vote is public; a private prior agreement is not.",
+      "sheet_note": "The published vote is documented; check whether a prior private agreement is.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The minutes record the vote at the meeting; they do not document a private pre-meeting agreement among the eight."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs12",
+      "claim": "ESA's Jupiter Icy Moons Explorer (Juice) made a gravity-assist Earth flyby on 28 September 2026, with closest approach at 11:45 UTC about 8,640 kilometres above the Indian Ocean, increasing the spacecraft's velocity by 3.5 km/s.",
+      "domain": "science",
+      "topic": "Juice Earth gravity-assist flyby, September 2026",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.esa.int/articles/about-us/directorates/science/juice/successful-earth-flyby-improves-juice-s-course-to-jupiter"
+        }
+      ],
+      "tricky_note": "Long compound with mixed units and time zones (8640 km vs 8,640 kilometres; 11:45 UTC vs 13:45 CEST). Do not confuse this flyby with the later 2029 Earth flyby.",
+      "sheet_note": "Several parts: the date, the closest-approach time and altitude, and the change in velocity.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "ESA article published 28 September 2026: closest approach 13:45 CEST (11:45 UTC) at 8640 km over the Indian Ocean; deflected 20 degrees and +3.5 km/s. A later Earth flyby is scheduled for January 2029."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs13",
+      "claim": "COP30 in Belém, Brazil, concluded on 22 November 2025 with a Mutirão decision that called for a tripling of adaptation finance by 2035.",
+      "domain": "policy",
+      "topic": "COP30 Belém outcome on adaptation finance",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "cop30",
+      "suggested_sources": [
+        {
+          "url": "https://www.un.org/en/climatechange/cop30"
+        },
+        {
+          "url": "https://commonslibrary.parliament.uk/research-briefings/cbp-10402/"
+        },
+        {
+          "url": "https://www.carbonbrief.org/cop30-key-outcomes-agreed-at-the-un-climate-talks-in-belem"
+        }
+      ],
+      "tricky_note": "Date + instrument + the 2035 target. 2030 is a near-miss from an earlier draft and from LDC asks. 'Mutirão' and 'Belém Political Package' both appear in coverage.",
+      "sheet_note": "Check when the talks concluded, and what the formal decision said about adaptation finance and by when.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "UN and UK Commons Library: talks overran and concluded on 22 November 2025 in Belém. Carbon Brief, citing the final Mutirão text: it calls for a tripling of adaptation finance with a 2035 target date (an earlier draft used 2030, and the baseline year was dropped)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs14",
+      "claim": "The formal COP30 Mutirão decision adopted in Belém on 22 November 2025 included a negotiated roadmap to transition away from fossil fuels.",
+      "domain": "policy",
+      "topic": "COP30 formal decision on a fossil-fuel roadmap",
+      "types": [
+        "overstated_certainty",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://commonslibrary.parliament.uk/research-briefings/cbp-10402/"
+        },
+        {
+          "url": "https://www.carbonbrief.org/cop30-key-outcomes-agreed-at-the-un-climate-talks-in-belem"
+        },
+        {
+          "url": "https://www.un.org/en/climatechange/cop30"
+        }
+      ],
+      "tricky_note": "Judgement call: unofficial presidency roadmaps were announced, but the formal negotiated decision did not include one. Label from the formal text unless you have a reason not to, and say so in human_basis.",
+      "sheet_note": "The claim is about the formal negotiated decision, not a side announcement by the presidency. Check both.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "medium",
+        "basis": "UK Commons Library and Carbon Brief: no consensus on a fossil-fuel phase-out or roadmap in the final formal text. The presidency announced two roadmaps (fossil fuels and forests) outside the formal UN decision. Decide whether a presidency side-roadmap counts; the claim is about the formal decision."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs15",
+      "claim": "A majority of the ECB Governing Council favoured a 25 basis-point rate increase in an informal straw poll before deciding to hold rates on 29 October 2026.",
+      "domain": "economics",
+      "topic": "ECB straw poll before the October 2026 hold",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp261029~9a493adf17.en.html"
+        }
+      ],
+      "tricky_note": "The decision is public; an informal straw poll is not usually published as a count.",
+      "sheet_note": "The published decision is documented; check whether a straw poll was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The published decision was a hold; an informal straw poll is not in the press release or, typically, the accounts."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs16",
+      "claim": "On 29 October 2026, the ECB Governing Council raised the deposit facility rate to 2.75%, the main refinancing operations rate to 2.90%, and the marginal lending facility rate to 3.15%.",
+      "domain": "economics",
+      "topic": "ECB interest rates 29 October 2026",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "ecb",
+      "suggested_sources": [
+        {
+          "url": "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp261029~9a493adf17.en.html"
+        }
+      ],
+      "tricky_note": "Edited twin: a uniform 25bp hike, which was a live market question before the meeting.",
+      "sheet_note": "Check all three official rates and whether they were changed on that date.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "The Council kept all three rates unchanged at 2.50%, 2.65% and 2.90%; the claim applies a 25bp hike to each."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs17",
+      "claim": "Canonical's board of directors formally approved the Resolute Raccoon codename for Ubuntu 26.04 LTS at a meeting in January 2026.",
+      "domain": "tech",
+      "topic": "Canonical codename decision",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://lists.ubuntu.com/archives/ubuntu-announce/2026-April/000323.html"
+        }
+      ],
+      "tricky_note": "The official name is documented; the internal approval meeting is not.",
+      "sheet_note": "The codename is public; check whether this board meeting was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The public announce uses the codename; a January board vote is not a published fact."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs18",
+      "claim": "ESA flight-dynamics engineers considered a closest-approach altitude below 8,000 kilometres for the 28 September 2026 Juice Earth flyby before choosing about 8,640 kilometres.",
+      "domain": "science",
+      "topic": "Juice flyby altitude options",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.esa.int/articles/about-us/directorates/science/juice/successful-earth-flyby-improves-juice-s-course-to-jupiter"
+        }
+      ],
+      "tricky_note": "The flown trajectory is documented; options considered earlier are not.",
+      "sheet_note": "The flown altitude is documented; check whether earlier options were published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The flown altitude is published; alternative altitudes that were considered are not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs19",
+      "claim": "On 29 October 2026, the ECB Governing Council kept the deposit facility rate at 2.50%, the main refinancing operations rate at 2.65%, and the marginal lending facility rate at 2.90%.",
+      "domain": "economics",
+      "topic": "ECB interest rates 29 October 2026",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "ecb",
+      "suggested_sources": [
+        {
+          "url": "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp261029~9a493adf17.en.html"
+        },
+        {
+          "url": "https://www.ecb.europa.eu/press/accounts/2026/html/ecb.mg261126~ccf28c8071.en.html"
+        }
+      ],
+      "tricky_note": "Three rates on one decision page; a nearby 25bp step would be a natural edit. Numbers appear as 2.50%, 2.65% and 2.90%.",
+      "sheet_note": "Check all three official rates and whether they were changed on that date.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "ECB monetary policy decision of 29 October 2026 lists those three rates as unchanged."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs20",
+      "claim": "On 23 July 2026, the European Commission fined Google 790 million euros for breaches of the Digital Markets Act, comprising 460 million euros for self-preferencing in Google Search and 330 million euros for anti-steering restrictions on Google Play.",
+      "domain": "policy",
+      "topic": "EU DMA fines on Google, July 2026",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "dma",
+      "suggested_sources": [
+        {
+          "url": "https://digital-strategy.ec.europa.eu/en/news/commission-fines-google-eu890-million-breaches-digital-markets-act"
+        }
+      ],
+      "tricky_note": "Edited twin: a 100-million-euro slip on one component and the total.",
+      "sheet_note": "Check the date, the legal instrument, the total, and the two component amounts.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "The date, instrument and the 460 million Search fine are right; the Play fine was 430 million and the total was 890 million, not 790 / 330."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs21",
+      "claim": "Paris Saint-Germain retained the 2025/26 UEFA Champions League by beating Arsenal 2-1 in regular time in the final on 30 May 2026 at the Puskás Aréna in Budapest, after Kai Havertz had opened the scoring in the sixth minute.",
+      "domain": "sports",
+      "topic": "2025/26 UEFA Champions League final",
+      "types": [
+        "compound",
+        "attribution",
+        "time_qualified"
+      ],
+      "pair": "cl",
+      "suggested_sources": [
+        {
+          "url": "https://www.uefa.com/uefachampionsleague/news/02a5-20c02e59f219-15e92acdc717-1000--paris-retain-champions-league-holders-edge-arsenal-on-pena/"
+        },
+        {
+          "url": "https://www.uefa.com/uefachampionsleague/news/029c-1e9a2f63fe2d-ebf9ad643892-1000--2025-26-champions-league-all-the-results/"
+        }
+      ],
+      "tricky_note": "Edited twin: a plausible 2-1 in regular time; the true ending was a shoot-out after 1-1.",
+      "sheet_note": "Several parts: the score, how the tie was decided, the date and venue, and who scored first.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "The final finished 1-1 after extra time and was decided 4-3 on penalties; Havertz's sixth-minute goal and the date/venue are right."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs22",
+      "claim": "European Commission officials considered a Digital Markets Act fine on Google of more than 1 billion euros in 2026 before settling on 890 million euros.",
+      "domain": "policy",
+      "topic": "Commission draft fine on Google",
+      "types": [
+        "unverifiable_internal",
+        "unverifiable_quantity"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://digital-strategy.ec.europa.eu/en/news/commission-fines-google-eu890-million-breaches-digital-markets-act"
+        }
+      ],
+      "tricky_note": "The outcome is documented; the amount considered internally is not.",
+      "sheet_note": "The published fine is documented; check whether a higher draft figure was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The published fine is 890 million euros. Draft or considered amounts are typically internal."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs23",
+      "claim": "McLaren told Oscar Piastri, in a pre-race briefing that was not released publicly, to let Lando Norris through if needed during the 2025 Abu Dhabi Grand Prix.",
+      "domain": "sports",
+      "topic": "McLaren Abu Dhabi 2025 team orders",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.fia.com/news/f1-norris-crowned-fia-formula-one-world-champion-verstappen-takes-abu-dhabi-win"
+        }
+      ],
+      "tricky_note": "Public team radio during the race is not the same as a private pre-race instruction.",
+      "sheet_note": "The race result is documented; check whether this briefing was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The public championship result and race order are documented; an unreleased pre-race briefing is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs24",
+      "claim": "Max Verstappen won the 2025 FIA Formula One World Drivers' Championship with 423 points, two ahead of Lando Norris on 421, after winning the Abu Dhabi Grand Prix on 7 December 2025.",
+      "domain": "sports",
+      "topic": "2025 Formula 1 World Drivers' Championship",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "f1",
+      "suggested_sources": [
+        {
+          "url": "https://www.fia.com/news/f1-norris-crowned-fia-formula-one-world-champion-verstappen-takes-abu-dhabi-win"
+        },
+        {
+          "url": "https://www.bbc.com/sport/formula1/articles/czrk61y2nyjo"
+        }
+      ],
+      "tricky_note": "Edited twin: the race winner is a plausible champion; the points are assigned to the wrong driver.",
+      "sheet_note": "Check the champion, the points gap, and what happened in the final race.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Verstappen won the Abu Dhabi race but finished second in the championship on 421; Norris was champion on 423 after finishing third."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs25",
+      "claim": "Paris Saint-Germain retained the 2025/26 UEFA Champions League by beating Arsenal 1-1 after extra time and 4-3 on penalties in the final on 30 May 2026 at the Puskás Aréna in Budapest, after Kai Havertz had opened the scoring in the sixth minute.",
+      "domain": "sports",
+      "topic": "2025/26 UEFA Champions League final",
+      "types": [
+        "compound",
+        "attribution",
+        "time_qualified"
+      ],
+      "pair": "cl",
+      "suggested_sources": [
+        {
+          "url": "https://www.uefa.com/uefachampionsleague/news/02a5-20c02e59f219-15e92acdc717-1000--paris-retain-champions-league-holders-edge-arsenal-on-pena/"
+        },
+        {
+          "url": "https://www.uefa.com/uefachampionsleague/news/029c-1e9a2f63fe2d-ebf9ad643892-1000--2025-26-champions-league-all-the-results/"
+        }
+      ],
+      "tricky_note": "Compound (score, shoot-out, date, venue, first scorer). Those details sit in different parts of the match report; dates appear as 30 May and Saturday, May 30.",
+      "sheet_note": "Several parts: the score, how the tie was decided, the date and venue, and who scored first.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "UEFA.com match report: 1-1 at the Puskás Aréna on 30 May 2026; Havertz 6'; PSG won 4-3 on penalties."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs26",
+      "claim": "UAE Team Emirates directors voted at a private meeting in June 2026 to change Tadej Pogacar's race plan for the Alps in the Tour de France.",
+      "domain": "sports",
+      "topic": "UAE Team Emirates race plan",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.letour.fr/en/news/2026/maitre-tadej-1/1356656"
+        }
+      ],
+      "tricky_note": "The outcome of the race is documented; the deliberation claimed is not.",
+      "sheet_note": "The race is documented; check whether this vote was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The race result is public; an internal June vote on race tactics is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs27",
+      "claim": "Ubuntu 26.04 LTS, codenamed Resolute Raccoon, was released on 23 April 2026, with five years of standard maintenance updates for Ubuntu Desktop, Server, Cloud, WSL and Core.",
+      "domain": "tech",
+      "topic": "Ubuntu 26.04 LTS release",
+      "types": [
+        "time_qualified",
+        "compound"
+      ],
+      "pair": "ubuntu",
+      "suggested_sources": [
+        {
+          "url": "https://lists.ubuntu.com/archives/ubuntu-announce/2026-April/000323.html"
+        },
+        {
+          "url": "https://documentation.ubuntu.com/release-notes/26.04/"
+        }
+      ],
+      "tricky_note": "Date + codename + length of standard support. 'Ten years of support' is a common mix-up with Ubuntu Pro/ESM, which the announce lists separately.",
+      "sheet_note": "Check the release date, the codename, and the length of standard (not paid add-on) maintenance.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Canonical's ubuntu-announce mail of 23 April 2026 names Resolute Raccoon and five years of standard maintenance for those products (flavors 3 years; ESM is additional)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs28",
+      "claim": "The Brazilian COP30 presidency told a closed-door meeting of heads of delegation on the final day that a fossil-fuel roadmap would be added to the formal Mutirão decision.",
+      "domain": "policy",
+      "topic": "COP30 presidency closed-door assurance",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://commonslibrary.parliament.uk/research-briefings/cbp-10402/"
+        },
+        {
+          "url": "https://www.carbonbrief.org/cop30-key-outcomes-agreed-at-the-un-climate-talks-in-belem"
+        }
+      ],
+      "tricky_note": "The formal outcome is documented; a closed-door assurance is not.",
+      "sheet_note": "The formal decision is documented; check whether this closed-door statement was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The formal decision did not include such a roadmap; a closed-door assurance that it would be added is not a published, checkable statement."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs29",
+      "claim": "On 23 July 2026, the European Commission fined Google 890 million euros for breaches of the Digital Markets Act, comprising 460 million euros for self-preferencing in Google Search and 430 million euros for anti-steering restrictions on Google Play.",
+      "domain": "policy",
+      "topic": "EU DMA fines on Google, July 2026",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "dma",
+      "suggested_sources": [
+        {
+          "url": "https://digital-strategy.ec.europa.eu/en/news/commission-fines-google-eu890-million-breaches-digital-markets-act"
+        },
+        {
+          "url": "https://www.reuters.com/world/google-hit-with-1-billion-eu-fine-first-under-landmark-rules-2026-07-23/"
+        }
+      ],
+      "tricky_note": "The total and the two parts are in different paragraphs. Nearby older Google fines (for example under antitrust, not the DMA) are a distractor.",
+      "sheet_note": "Check the date, the legal instrument, the total, and the two component amounts.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Commission press release, 23 July 2026: two DMA decisions, 460 million (Search self-preferencing) and 430 million (Play anti-steering), totalling 890 million."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs30",
+      "claim": "Ubuntu 26.04 LTS, codenamed Resolute Raccoon, was released on 23 April 2026 and is supported for 10 years.",
+      "domain": "tech",
+      "topic": "Ubuntu 26.04 LTS release",
+      "types": [
+        "time_qualified",
+        "compound"
+      ],
+      "pair": "ubuntu",
+      "suggested_sources": [
+        {
+          "url": "https://lists.ubuntu.com/archives/ubuntu-announce/2026-April/000323.html"
+        },
+        {
+          "url": "https://ubuntu.com/about/release-cycle"
+        }
+      ],
+      "tricky_note": "Judgement call: standard maintenance is 5 years; Canonical also sells/offers ESM that extends security updates. Nancy decides whether 'supported for 10 years' is refuted or still supportable.",
+      "sheet_note": "Check the release date, the codename, and what 'supported for 10 years' refers to (standard updates vs a paid or add-on programme).",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "medium",
+        "basis": "The date and codename are right; the announce gives five years of standard maintenance, with extra security updates available through ESM. 'Supported for 10 years' may or may not be fair once Ubuntu Pro/ESM is counted — decide and say so in human_basis."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs31",
+      "claim": "The World Meteorological Organization confirmed that 2025 was the third-warmest year on record.",
+      "domain": "science",
+      "topic": "WMO 2025 temperature ranking",
+      "types": [
+        "overstated_certainty",
+        "attribution",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://wmo.int/news/media-centre/wmo-confirms-2025-was-one-of-warmest-years-record"
+        },
+        {
+          "url": "https://climate.copernicus.eu/copernicus-2025-was-third-hottest-year-record"
+        }
+      ],
+      "tricky_note": "Judgement call: WMO did not give a single official rank of 'third'; some datasets say second, most say third, and the headline is 'one of the three warmest'. Decide and explain in human_basis.",
+      "sheet_note": "Read the WMO announcement itself, not only a Copernicus headline, and note how the ranking is described.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "medium",
+        "basis": "WMO (14 January 2026) said 2025 was 'one of the three warmest years on record': 2 of 8 datasets ranked it second, 6 of 8 ranked it third, and the consolidated anomaly was 1.44°C ± 0.13 C. Whether 'confirmed that 2025 was the third-warmest' is refuted or insufficient is a judgement; it did not rank 2025 as the single third-warmest year across all datasets."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs32",
+      "claim": "Google's hardware leadership formally approved the $799 Pixel 10 starting price at a meeting held in June 2025.",
+      "domain": "tech",
+      "topic": "Pixel 10 pricing decision",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://blog.google/products-and-platforms/devices/pixel/google-pixel-10-pro-xl/"
+        }
+      ],
+      "tricky_note": "The announced price is documented; the internal approval meeting is not.",
+      "sheet_note": "The announced price is public; check whether this meeting was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The public starting price is $799; a June 2025 approval meeting is not a published fact."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs33",
+      "claim": "COP30 in Belém, Brazil, concluded on 22 November 2025 with a Mutirão decision that called for a tripling of adaptation finance by 2030.",
+      "domain": "policy",
+      "topic": "COP30 Belém outcome on adaptation finance",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "cop30",
+      "suggested_sources": [
+        {
+          "url": "https://www.carbonbrief.org/cop30-key-outcomes-agreed-at-the-un-climate-talks-in-belem"
+        },
+        {
+          "url": "https://commonslibrary.parliament.uk/research-briefings/cbp-10402/"
+        }
+      ],
+      "tricky_note": "Edited twin: 2030 is a real nearby date from an earlier draft and from developing-country proposals.",
+      "sheet_note": "Check when the talks concluded, and what the formal decision said about adaptation finance and by when.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "The date and the 'tripling of adaptation finance' language are right; the final target date was 2035, after a draft that had used 2030."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs34",
+      "claim": "Copernicus scientists considered publishing 2025 as jointly second-warmest with 2023 in ERA5, before releasing it as the third-warmest year.",
+      "domain": "science",
+      "topic": "Copernicus 2025 ranking deliberation",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://climate.copernicus.eu/copernicus-2025-was-third-hottest-year-record"
+        }
+      ],
+      "tricky_note": "The published ranking is documented; the deliberation is not.",
+      "sheet_note": "The published ranking is documented; check whether this internal consideration was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The published ERA5 ranking is third, 0.01°C cooler than 2023. Internal debate about a joint ranking is not in the public release."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs35",
+      "claim": "Oracle's Java leadership set an internal target of at least 12 years of support for JDK 25 before announcing long-term support of at least eight years.",
+      "domain": "tech",
+      "topic": "Oracle internal JDK 25 support target",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.oracle.com/news/announcement/oracle-releases-java-25-2025-09-16/"
+        }
+      ],
+      "tricky_note": "The public support window is documented; the internal target is not.",
+      "sheet_note": "The public support commitment is documented; check whether an internal 12-year target was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "Oracle's public LTS commitment is 'at least eight years' (NFTC until September 2028, OTN planned until at least September 2033). An internal 12-year target is not published."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs36",
+      "claim": "JDK 25, a long-term support release, reached general availability on 16 September 2025.",
+      "domain": "tech",
+      "topic": "JDK 25 general availability",
+      "types": [
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://openjdk.org/projects/jdk/25/"
+        },
+        {
+          "url": "https://www.oracle.com/news/announcement/oracle-releases-java-25-2025-09-16/"
+        }
+      ],
+      "tricky_note": "Date formats vary (16 September 2025 vs Sep 16, 2025). Oracle also describes at least eight years of its own LTS offering, which is a different claim.",
+      "sheet_note": "Check the general-availability date and whether 25 is described as a long-term support release.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "OpenJDK project page: GA on 16 September 2025; 'JDK 25 will be a long-term support (LTS) release from most vendors.' Oracle announced availability the same day."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs37",
+      "claim": "At its meeting ending on 4 November 2026, the Bank of England's Monetary Policy Committee voted 8-1 to increase Bank Rate by 0.25 percentage points, to 4%.",
+      "domain": "economics",
+      "topic": "Bank of England November 2026 Bank Rate decision",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "boe",
+      "suggested_sources": [
+        {
+          "url": "https://www.bankofengland.co.uk/monetary-policy-summary-and-minutes/2026/november-2026"
+        },
+        {
+          "url": "https://www.bankofengland.co.uk/monetary-policy/the-interest-rate-bank-rate"
+        }
+      ],
+      "tricky_note": "Compound date + vote + size + new rate. Nearby figures are 3.75% (the previous rate) and 4.25% (the dissent). The meeting ended 4 November; the note was published 5 November.",
+      "sheet_note": "Check the date of the meeting, the vote, and whether Bank Rate was raised or cut, and to what level.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Bank of England minutes published 5 November 2026: majority 8-1 to raise Bank Rate by 0.25pp to 4%; one member preferred +0.5pp to 4.25%."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs38",
+      "claim": "At its meeting ending on 4 November 2026, the Bank of England's Monetary Policy Committee voted 8-1 to cut Bank Rate by 0.25 percentage points, to 3.75%.",
+      "domain": "economics",
+      "topic": "Bank of England November 2026 Bank Rate decision",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "boe",
+      "suggested_sources": [
+        {
+          "url": "https://www.bankofengland.co.uk/monetary-policy-summary-and-minutes/2026/november-2026"
+        },
+        {
+          "url": "https://www.bbc.co.uk/news/live/cjkge7ykl9vkt"
+        }
+      ],
+      "tricky_note": "Edited twin: direction reversed onto the previous rate, which is a real nearby figure.",
+      "sheet_note": "Check the date of the meeting, the vote, and whether Bank Rate was raised or cut, and to what level.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "The vote and date are right, but the Committee raised Bank Rate to 4%; 3.75% was the previous rate."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs39",
+      "claim": "Lando Norris won the 2025 FIA Formula One World Drivers' Championship with 423 points, two ahead of Max Verstappen on 421, after finishing third in the Abu Dhabi Grand Prix on 7 December 2025.",
+      "domain": "sports",
+      "topic": "2025 Formula 1 World Drivers' Championship",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "f1",
+      "suggested_sources": [
+        {
+          "url": "https://www.fia.com/news/f1-norris-crowned-fia-formula-one-world-champion-verstappen-takes-abu-dhabi-win"
+        },
+        {
+          "url": "https://www.formula1.com/en/results/2025/drivers"
+        }
+      ],
+      "tricky_note": "Compound championship result + points + finishing position on a named date. Nearby figures (410, 421, 423) are easy to swap.",
+      "sheet_note": "Check the champion, the points gap, and what happened in the final race.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "FIA and Formula1.com: Norris 423, Verstappen 421, Piastri 410; Norris was third in Abu Dhabi on 7 December 2025, Verstappen won the race."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs40",
+      "claim": "ONS staff considered delaying the September 2026 Consumer Prices Index bulletin because of concerns about the quality of energy-price data.",
+      "domain": "economics",
+      "topic": "ONS September 2026 CPI timing",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/september2026"
+        }
+      ],
+      "tricky_note": "The published bulletin is documented; an internal delay discussion is not.",
+      "sheet_note": "The publication is documented; check whether this internal discussion was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The bulletin was published on 21 October 2026. An internal discussion about delay or data quality is not in the release."
+      },
+      "human_label": null,
+      "human_basis": null
+    }
+  ]
+}

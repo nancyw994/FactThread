@@ -248,5 +248,157 @@ class EvalHardGateTests(unittest.TestCase):
             eval_hard.main(["--set", "fresh_set_v1", "--systems", "direct", "--limit", "1"])
 
 
+# --- additions for fresh_set_v2 (appended to tests/test_fresh_set.py) ---
+
+REAL_V2 = ROOT / "data/dev/eval/fresh_set_v2"
+V1_TOPIC_BANNED = [
+    "Halzen", "IceCube", "Python 3.14", "Artemis", "Seahawks", "Hurricane Melissa", "iPhone 17",
+    "Milan Cortina", "Federal Open Market", "World Cup", "Super Bowl", "Chan Chan", "Heatwave",
+    "heatwave", "Donaldjohanson", "dengue", "Harbor", "Nobel",
+    "Nintendo", "Switch 2", "World Series", "Yamamoto", "Ohtani", "Dodgers", "Blue Jays",
+    "Knicks", "Spurs", "Brunson", "Windows 10", "Extended Security Updates",
+    "Yeztugo", "lenacapavir", "Gilead", "Ballon d'Or", "Dembélé", "Yamal",
+    "3I/ATLAS", "Learning Resources", "IEEPA", "Wimbledon", "Sinner", "Zverev",
+    "EU AI Act", "Cheyava", "Sapphire Canyon", "Perseverance",
+    "Bitcoin", "TikTok spent", "unemployment rate for October 2025",
+    "PFAS", "first-time homebuyer", "Rubio",
+]
+
+
+class RealCandidatesV2Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.doc = json.loads((REAL_V2 / "candidates.json").read_text(encoding="utf-8"))
+        cls.cases = cls.doc["cases"]
+
+    def test_shape_and_balance(self) -> None:
+        self.assertEqual(len(self.cases), 40)
+        self.assertEqual(len({c["id"] for c in self.cases}), 40)
+        counts = {k: sum(1 for c in self.cases if c["drafter_suggestion"]["label"] == k) for k in fresh_set.LABELS}
+        self.assertEqual(sum(counts.values()), 40)
+        self.assertLessEqual(max(counts.values()) - min(counts.values()), 4, counts)
+        self.assertEqual(counts["supported"], 13)
+        self.assertEqual(counts["refuted"], 13)
+        self.assertEqual(counts["insufficient_evidence"], 14)
+
+    def test_every_claim_has_sources_and_notes_and_no_human_label(self) -> None:
+        for c in self.cases:
+            self.assertTrue(1 <= len(c["suggested_sources"]) <= 3, c["id"])
+            for s in c["suggested_sources"]:
+                self.assertTrue(s["url"].startswith("https://"), c["id"])
+            self.assertTrue(c["tricky_note"].strip() and c["drafter_suggestion"]["basis"].strip(), c["id"])
+            self.assertIn(c["drafter_suggestion"]["label"], fresh_set.LABELS)
+            self.assertIn(c["domain"], {"science", "policy", "sports", "tech", "economics"})
+            self.assertIsNone(c["human_label"], "candidates.json never carries labels; Nancy's go in the sheet")
+        self.assertEqual(fresh_set.read_candidates(REAL_V2 / "candidates.json")["version"], "fresh-set-v2")
+
+    def test_no_overlap_with_hard_set_v1_or_fixtures(self) -> None:
+        hard = json.loads((ROOT / "data/dev/eval/hard_set.json").read_text(encoding="utf-8"))
+        v1 = json.loads((REAL / "candidates.json").read_text(encoding="utf-8"))
+        taken = {c["claim"] for c in hard["cases"]} | {c["claim"] for c in v1["cases"]}
+        for c in self.cases:
+            self.assertNotIn(c["claim"], taken, c["id"])
+            for word in V1_TOPIC_BANNED:
+                self.assertNotIn(word, c["claim"], f"{c['id']} contains banned topic {word!r}")
+
+    def test_sheet_is_blind_and_matches_candidates(self) -> None:
+        with (REAL_V2 / "labelling_sheet.csv").open(newline="", encoding="utf-8-sig") as h:
+            rows = list(csv.DictReader(h))
+        self.assertEqual(list(rows[0]), ["id", "claim", "suggested_sources", "notes", "human_label", "human_basis"])
+        self.assertEqual([r["id"] for r in rows], [c["id"] for c in self.cases])
+        text = (REAL_V2 / "labelling_sheet.csv").read_text(encoding="utf-8-sig").lower()
+        self.assertNotIn("drafter", text)
+        for r, c in zip(rows, self.cases):
+            self.assertEqual(r["claim"], c["claim"])
+            self.assertEqual((r.get("human_label") or "").strip(), "")
+
+    def test_twins_are_not_adjacent_in_the_sheet(self) -> None:
+        pairs: dict[str, list[int]] = {}
+        for i, c in enumerate(self.cases):
+            if c["pair"]:
+                pairs.setdefault(c["pair"], []).append(i)
+        for name, idx in pairs.items():
+            self.assertEqual(len(idx), 2, name)
+        self.assertGreater(sum(1 for idx in pairs.values() if abs(idx[0] - idx[1]) > 1), len(pairs) // 2)
+
+    def test_real_set_is_unlabelled_and_refused(self) -> None:
+        result = fresh_set.check(fresh_set.read_candidates(REAL_V2 / "candidates.json"), fresh_set.read_sheet(REAL_V2 / "labelling_sheet.csv"))
+        self.assertEqual(len(result["unlabelled"]), 40)
+        with self.assertRaises(fresh_set.FreshSetError):
+            fresh_set.validate(set_name="fresh_set_v2")
+
+    def test_status_cli_distinguishes_the_two_sets(self) -> None:
+        self.assertIn("fresh_set_v2:", fresh_set.status(set_name="fresh_set_v2"))
+        self.assertIn("NOT ready", fresh_set.status(set_name="fresh_set_v2"))
+
+
+class V2LedgerAndEvalGateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        _write_set(self.dir, ["supported", "refuted", "insufficient_evidence"])
+
+    def test_v2_only_accepts_its_preregistered_systems(self) -> None:
+        run = self.dir / "run1"
+        fresh_set.reserve_run("iterative", run, self.dir, set_name="fresh_set_v2")
+        fresh_set.reserve_run("iterative", run, self.dir, set_name="fresh_set_v2")
+        fresh_set.reserve_run("iterative_subspan", run, self.dir, set_name="fresh_set_v2")
+        fresh_set.reserve_run("iterative_both", run, self.dir, set_name="fresh_set_v2")
+        for name in ("direct", "shipped", "skeptic", "multi_passage"):
+            with self.assertRaises(fresh_set.FreshSetError):
+                fresh_set.reserve_run(name, run, self.dir, set_name="fresh_set_v2")
+        with self.assertRaises(fresh_set.FreshSetError):
+            fresh_set.reserve_run("iterative_subspan", self.dir / "run2", self.dir, set_name="fresh_set_v2")
+        ledger = json.loads((self.dir / "runs_ledger.json").read_text())
+        self.assertEqual([r["system"] for r in ledger["runs"]], ["iterative", "iterative_subspan", "iterative_both"])
+
+    def test_v1_still_refuses_the_v2_systems(self) -> None:
+        for name in ("iterative_subspan", "iterative_both"):
+            with self.assertRaises(fresh_set.FreshSetError):
+                fresh_set.reserve_run(name, self.dir / "run1", self.dir)  # default = v1
+
+    def test_eval_hard_v2_refuses_unlabelled_and_foreign_systems_and_limit(self) -> None:
+        _write_set(self.dir, [None, None])
+        with mock.patch.dict(fresh_set.SETS["fresh_set_v2"], {"dir": self.dir}):
+            with self.assertRaises(SystemExit) as ctx:
+                eval_hard.load_cases("fresh_set_v2")
+            self.assertIn("refusing to run", str(ctx.exception))
+            with mock.patch.object(eval_hard, "run_pipeline") as pipe, mock.patch.object(eval_hard, "run_direct"):
+                with self.assertRaises(SystemExit):
+                    eval_hard.main(["--set", "fresh_set_v2", "--systems", "iterative"])
+            pipe.assert_not_called()
+            self.assertFalse((self.dir / "runs_ledger.json").exists())
+            _write_set(self.dir, ["supported", "refuted"])
+            with mock.patch.object(eval_hard, "run_pipeline") as pipe, mock.patch.object(eval_hard, "run_direct"):
+                with self.assertRaises(SystemExit):
+                    eval_hard.main(["--set", "fresh_set_v2", "--systems", "direct", "--run-dir", str(self.dir / "r")])
+            pipe.assert_not_called()
+            with self.assertRaises(SystemExit):
+                eval_hard.main(["--set", "fresh_set_v2", "--systems", "iterative", "--limit", "1"])
+
+    def test_labelled_v2_loads_and_scores(self) -> None:
+        _write_set(self.dir, ["supported", "refuted", "insufficient_evidence"])
+        with mock.patch.dict(fresh_set.SETS["fresh_set_v2"], {"dir": self.dir}):
+            doc = eval_hard.load_cases("fresh_set_v2")
+        self.assertEqual(doc["version"], "fresh_set_v2")
+        self.assertEqual(len(doc["cases"]), 3)
+        recs = [{"id": c["id"], "gold": c["gold"], "pred": c["gold"], "pred_raw": c["gold"], "citation_saved_passed": None,
+                 "citation_recheck": None, "score": None, "latency_s": None, "tokens": None} for c in doc["cases"]]
+        s = eval_hard.score_system(recs, doc["cases"], OPTS)
+        self.assertEqual(s["n"], 3)
+        self.assertEqual(s["false_supported"]["k"], 0)
+        self.assertTrue((self.dir / "labels_frozen.json").exists())
+        frozen = json.loads((self.dir / "labels_frozen.json").read_text())
+        self.assertEqual(frozen["version"], "fresh_set_v2")
+
+    def test_recovery_flag_variants_are_registered_as_iterative(self) -> None:
+        self.assertIn("iterative_subspan", eval_hard.VARIANTS)
+        self.assertIn("iterative_both", eval_hard.VARIANTS)
+        self.assertTrue(eval_hard.ITERATIVE_VARIANTS >= {"iterative", "iterative_subspan", "iterative_both"})
+        self.assertNotIn("iterative_subspan", eval_hard.KEEP_JUDGEMENT)
+        self.assertEqual(eval_hard.DEFAULT_SEED_FILE["iterative_subspan"], "pipeline_iterative.json")
+        self.assertEqual(eval_hard.DEFAULT_SEED_FILE["iterative_both"], "pipeline_iterative.json")
+
 if __name__ == "__main__":
     unittest.main()

@@ -175,6 +175,12 @@ Not done: an NLI comparator; article-mode prompt changes (this set may be used o
 Root cause of the 15 iterative `no_verdict` on fresh_set_v1 (`docs/evaluation.md` §3A.9c): 5 citation failures were verbatim sub-quotes that kept the passage's offsets (1 was a real altered word); the 8 passage-not-found came from the shipped selector's all-anchors-in-one-paragraph gate (compound claims, other date/price formats, refuted values that cannot be on the page) and its 50% token share for anchorless claims. Two generic flags, default off: `FACTTHREAD_CITATION_SUBSPAN` (re-anchor offsets only after repair fails; quote never changed; exact check still required) and `FACTTHREAD_PASSAGE_FALLBACK` (gated BM25 unit when the shipped selector finds nothing). Offline: 5/6 citation failures and 8/8 passage-not-found recoverable; 0 existing verdicts or passages changed on the hard set; Slice 5 fixtures unchanged (L2 40/49, L1 all). Small live Cerebras re-judge of the 8 + 1 hard claim: 7 correct, 1 confident wrong `refuted` (`fs37`), 1 still validation_failed; false-supported 0. **Diagnostic only (consumed set); flags stay off** until one pre-registered run on a new labelled set.
 Not done: whitespace/Unicode-equivalent quote matching (0 cases on the fresh set; 1 in the off-by-default multi-passage arm; it would substitute page text for the model's quote); the 5 gold-supported claims published `insufficient_evidence` (judge decisions); `fs08` paywall/403 fetches.
 
+
+## Slice 18 — fresh held-out set v2 — **candidates drafted, awaiting labels** (2026-11-28)
+
+Built: `data/dev/eval/fresh_set_v2/` (40 claims, same tooling as v1: `candidates.json`, blind shuffled `labelling_sheet.csv`, `build_candidates.py`, `README.md`). Drafter suggestion 13/13/14; hard-type mix similar to v1; 2025–2026 topics with no overlap with the hard set, fresh_set_v1 or dev fixtures. Includes a representative share of claims whose evidence is spread across paragraphs, written in varied formats, or is a long claim with few sharp anchors; not constructed to game the flags. Loader (`pipeline/fresh_set.py`) and `eval_hard.py --set` now support both v1 and v2; v2's pre-registered systems are `iterative`, `iterative_subspan` and `iterative_both`. Protocol recorded in `docs/evaluation.md` §3A.9d before any run: citation flag decided vs iterative; fallback decided vs iterative_subspan; §3A.9 rule (false-supported must not rise; paired accuracy ≥ 0; recall not down). Flags stay off until Nancy labels the sheet and each system is run once.
+Not done: labelling; the live confirmation run.
+
 ## Open decisions for Nancy
 
 1. (Resolved: the skeptic / multi-passage A/B ran on the free tier, results in `docs/evaluation.md` §3A.7.) Whether to label a larger confirmation set for the rescue rule S5. **Resolved: Nancy labelled the 40-claim held-out set; the Slice 7 iterative gain was confirmed (§3A.9b) and the flag stays default-on. The set is consumed for that decision.**
@@ -182,3 +188,4 @@ Not done: whitespace/Unicode-equivalent quote matching (0 cases on the fresh set
 2. Whether to retire the legacy first-generation server (`web/server.py`) and `fetch_article.py` (Jina fallback).
    Also: whether a user-initiated article fetch should honour `robots.txt` (it currently does not).
 3. Which extra held-out articles to annotate for exhaustive-recall evaluation (needed before any recall claim).
+4. Label `data/dev/eval/fresh_set_v2/labelling_sheet.csv` (40 claims). That set is pre-registered to decide the two recovery flags (§3A.9d); do not look at model outputs first.

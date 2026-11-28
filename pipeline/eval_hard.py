@@ -22,6 +22,7 @@ are read from the frozen file and never edited.
 from __future__ import annotations
 
 import argparse
+import os
 import contextlib
 import copy
 import json
@@ -57,15 +58,15 @@ def load_hard(path: Path = HARD_SET, limit: int | None = None) -> dict[str, Any]
 
 
 def load_cases(set_name: str = "hard_set", limit: int | None = None) -> dict[str, Any]:
-    """The frozen hard set, or the held-out fresh set (refuses to load until every claim has a human label)."""
+    """The frozen hard set, or a held-out fresh set (refuses to load until every claim has a human label)."""
     if set_name == "hard_set":
         return load_hard(limit=limit)
-    if set_name == fresh_set.SET_NAME:
+    if set_name in fresh_set.SET_NAMES:
         try:
-            return fresh_set.load_for_run(limit=limit)
+            return fresh_set.load_for_run(set_name=set_name, limit=limit)
         except fresh_set.FreshSetError as exc:
             raise SystemExit(str(exc)) from None
-    raise SystemExit(f"unknown --set {set_name!r}; known: hard_set, {fresh_set.SET_NAME}")
+    raise SystemExit(f"unknown --set {set_name!r}; known: hard_set, {', '.join(fresh_set.SET_NAMES)}")
 
 
 def gold_hosts(case: dict[str, Any]) -> set[str]:
@@ -125,16 +126,42 @@ def _passages_per_page(k: int):
         acquire_url.PASSAGES_PER_PAGE = old
 
 
+@contextlib.contextmanager
+def _recovery_flags(*, subspan: bool, fallback: bool):
+    """Turn the Slice 17 recovery flags on or off for one variant run (recovery.py, default off)."""
+    import recovery
+
+    before_s = os.environ.get(recovery.SUBSPAN_ENV)
+    before_f = os.environ.get(recovery.FALLBACK_ENV)
+    os.environ[recovery.SUBSPAN_ENV] = "on" if subspan else "off"
+    os.environ[recovery.FALLBACK_ENV] = "on" if fallback else "off"
+    try:
+        yield
+    finally:
+        if before_s is None:
+            os.environ.pop(recovery.SUBSPAN_ENV, None)
+        else:
+            os.environ[recovery.SUBSPAN_ENV] = before_s
+        if before_f is None:
+            os.environ.pop(recovery.FALLBACK_ENV, None)
+        else:
+            os.environ[recovery.FALLBACK_ENV] = before_f
+
+
 VARIANTS: dict[str, Callable[[], contextlib.AbstractContextManager]] = {
     "shipped": contextlib.nullcontext,
     "multi_passage": lambda: _passages_per_page(3),  # Slice 4b: primary + next-ranked passages, same retrieval
     "skeptic": contextlib.nullcontext,                 # Slice 6: shipped primary result + counter-search arm
     "iterative": contextlib.nullcontext,               # Slice 7a: shipped round 1 + at most one bounded extra round
+    "iterative_subspan": lambda: _recovery_flags(subspan=True, fallback=False),  # section 3A.9d: citation flag only
+    "iterative_both": lambda: _recovery_flags(subspan=True, fallback=True),      # section 3A.9d: both recovery flags
 }
 SKEPTIC_VARIANTS = frozenset({"skeptic"})
-ITERATIVE_VARIANTS = frozenset({"iterative"})
-KEEP_JUDGEMENT = frozenset({"skeptic", "iterative"})
-DEFAULT_SEED_FILE = {"multi_passage": "pipeline_shipped.json", "skeptic": "pipeline_shipped.json", "iterative": "pipeline_shipped.json"}
+ITERATIVE_VARIANTS = frozenset({"iterative", "iterative_subspan", "iterative_both"})
+KEEP_JUDGEMENT = frozenset({"skeptic", "iterative"})  # flag arms re-select passages and re-judge from the seeded pages
+DEFAULT_SEED_FILE = {"multi_passage": "pipeline_shipped.json", "skeptic": "pipeline_shipped.json",
+                     "iterative": "pipeline_shipped.json", "iterative_subspan": "pipeline_iterative.json",
+                     "iterative_both": "pipeline_iterative.json"}
 COMPOUND_OFFLINE = ("shipped", "iterative")  # Slice 7b: the compound policy is deterministic, applied to saved records
 
 
@@ -400,7 +427,8 @@ def evaluate_run_dir(run_dir: Path, opts: dict[str, Any], cases: list[dict[str, 
                     "era": systems[name]["era"], "records": rescue_records(records, data), "usage": {"served_models": served},
                     "file": path.name + " (rescue policy applied offline)", "pipeline_version": data.get("pipeline_version"),
                     "seeded_from": data.get("seeded_from"), "arm": None}
-    out: dict[str, Any] = {"n_claims": len(cases), "set": set_name, "systems": {}, "paired_vs_direct": {}, "paired_vs_shipped": {}}
+    out: dict[str, Any] = {"n_claims": len(cases), "set": set_name, "systems": {}, "paired_vs_direct": {}, "paired_vs_shipped": {},
+                           "paired_vs_iterative": {}, "paired_vs_iterative_subspan": {}}
     for name, system in systems.items():
         wanted = {c["id"] for c in cases}
         records = [r for r in system["records"] if r["id"] in wanted]
@@ -413,13 +441,17 @@ def evaluate_run_dir(run_dir: Path, opts: dict[str, Any], cases: list[dict[str, 
             out["paired_vs_direct"][name] = paired(systems[name]["records"], systems["direct"]["records"], opts)
         if name not in ("direct", "shipped") and "shipped" in systems:
             out["paired_vs_shipped"][name] = paired(systems[name]["records"], systems["shipped"]["records"], opts)
+        if name not in ("direct", "shipped", "iterative") and "iterative" in systems:
+            out["paired_vs_iterative"][name] = paired(systems[name]["records"], systems["iterative"]["records"], opts)
+        if name == "iterative_both" and "iterative_subspan" in systems:
+            out["paired_vs_iterative_subspan"][name] = paired(systems[name]["records"], systems["iterative_subspan"]["records"], opts)
     out["records"] = {n: s["records"] for n, s in systems.items()}
     return out
 
 
 def render(results: dict[str, Any]) -> str:
-    held_out = results.get("set") == fresh_set.SET_NAME
-    where = "data/dev/eval/fresh_set_v1, labels from the human-filled sheet" if held_out else "`data/dev/eval/hard_set.json`"
+    held_out = results.get("set") in fresh_set.SET_NAMES
+    where = (f"data/dev/eval/{results.get('set')}, labels from the human-filled sheet" if held_out else "`data/dev/eval/hard_set.json`")
     L = ["# Held-out fresh-set results" if held_out else "# Hard-set results (Slice 9b)", "",
          f"N = {results['n_claims']} frozen labelled claims ({where}). Intervals are 95% percentile bootstrap over claims "
          "(seeded); false-supported also shows a Wilson interval. N is small: read these as effect sizes with wide uncertainty.", "",
@@ -456,6 +488,16 @@ def render(results: dict[str, Any]) -> str:
               "| variant | accuracy diff | false-supported diff (n items) | only variant correct | only shipped correct |", "|---|---|---|---|---|"]
         for name, d in results["paired_vs_shipped"].items():
             L.append(f"| {name} | {m.fmt_ci(d['accuracy_diff'])} | {m.fmt_ci(d['false_supported_diff'])} ({d['false_supported_diff']['n_items']}) | {d['a_only_correct']} | {d['b_only_correct']} |")
+    if results.get("paired_vs_iterative"):
+        L += ["", "Paired difference vs iterative (current default; both recovery flags off):", "",
+              "| variant | accuracy diff | false-supported diff (n items) | only variant correct | only iterative correct |", "|---|---|---|---|---|"]
+        for name, d in results["paired_vs_iterative"].items():
+            L.append(f"| {name} | {m.fmt_ci(d['accuracy_diff'])} | {m.fmt_ci(d['false_supported_diff'])} ({d['false_supported_diff']['n_items']}) | {d['a_only_correct']} | {d['b_only_correct']} |")
+    if results.get("paired_vs_iterative_subspan"):
+        L += ["", "Paired difference vs iterative_subspan (citation flag on, fallback off; isolates FACTTHREAD_PASSAGE_FALLBACK):", "",
+              "| variant | accuracy diff | false-supported diff (n items) | only variant correct | only iterative_subspan correct |", "|---|---|---|---|---|"]
+        for name, d in results["paired_vs_iterative_subspan"].items():
+            L.append(f"| {name} | {m.fmt_ci(d['accuracy_diff'])} | {m.fmt_ci(d['false_supported_diff'])} ({d['false_supported_diff']['n_items']}) | {d['a_only_correct']} | {d['b_only_correct']} |")
     for name, system in results["systems"].items():
         arm = system.get("arm")
         if arm and "triggered" in arm:
@@ -486,7 +528,7 @@ def render(results: dict[str, Any]) -> str:
 # -------------------------------------------------------------------- main
 
 def run_direct(doc: dict[str, Any], out_path: Path, pacer: eval_run.Pacer | None = None, ask: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
-    origin = "data/dev/eval/fresh_set_v1" if doc.get("held_out") else "data/dev/eval/hard_set.json"
+    origin = f"data/dev/eval/{doc.get('version')}" if doc.get("held_out") else "data/dev/eval/hard_set.json"
     cases = [{"id": c["id"], "claim": c["claim"], "gold": c["gold"], "origin": origin} for c in doc["cases"]]
     pacer = pacer or (eval_run.Pacer(min_interval=15.0) if ask is None else None)
     system = eval_run.run_direct_baseline(None, ask=ask, pacer=pacer, cases=cases, dataset_id="hard_set_direct", role="hard-set")
@@ -505,14 +547,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--score", type=Path, help="OFFLINE: re-score the saved system files in this directory")
     parser.add_argument("--seed-retrieval", type=Path, help="reuse search results and pages from this saved pipeline run")
     parser.add_argument("--limit", type=int, help="LIVE debug: only the first N claims")
-    parser.add_argument("--set", dest="set_name", default="hard_set", choices=["hard_set", fresh_set.SET_NAME],
-                        help="claim set: the frozen hard set (default) or the held-out fresh set (refuses to run until every claim has a human label)")
+    parser.add_argument("--set", dest="set_name", default="hard_set", choices=["hard_set", *fresh_set.SET_NAMES],
+                        help="claim set: the frozen hard set (default) or a held-out fresh set (refuses to run until every claim has a human label)")
     parser.add_argument("--seed", type=int, default=m.DEFAULT_SEED)
     parser.add_argument("--n-boot", type=int, default=m.DEFAULT_BOOT)
     args = parser.parse_args(argv)
     opts = {"seed": args.seed, "n_boot": args.n_boot}
     doc = load_cases(args.set_name, limit=args.limit)
-    held_out = args.set_name == fresh_set.SET_NAME
+    held_out = args.set_name in fresh_set.SET_NAMES
     if held_out and args.limit and not args.score:
         parser.error("--limit is not allowed on the held-out set (each system runs once, on all claims)")
     if args.score:
@@ -521,18 +563,19 @@ def main(argv: list[str] | None = None) -> int:
         if not args.systems:
             parser.error("give --systems (live) or --score DIR (offline)")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        run_dir = args.run_dir or (ROOT / "data/dev/eval" / stamp / ("fresh_set_v1" if held_out else "hard_set"))
+        run_dir = args.run_dir or (ROOT / "data/dev/eval" / stamp / (args.set_name if held_out else "hard_set"))
         run_dir.mkdir(parents=True, exist_ok=True)
         for name in [s.strip() for s in args.systems.split(",") if s.strip()]:
             if held_out:
                 try:
-                    fresh_set.reserve_run(name, run_dir)
+                    fresh_set.reserve_run(name, run_dir, set_name=args.set_name)
                 except fresh_set.FreshSetError as exc:
                     parser.error(str(exc))
             if name == "direct":
                 run_direct(doc, run_dir / "direct.json")
             elif name in VARIANTS:
-                seed_path = args.seed_retrieval or ((run_dir / DEFAULT_SEED_FILE[name]) if name in DEFAULT_SEED_FILE else None)
+                default_seed = (run_dir / DEFAULT_SEED_FILE[name]) if name in DEFAULT_SEED_FILE else None
+                seed_path = args.seed_retrieval or (default_seed if default_seed is not None and default_seed.exists() else None)
                 run_pipeline(doc["cases"], name=name, out_path=run_dir / f"pipeline_{name}.json", seed=seed_path)
             else:
                 parser.error(f"unknown system {name!r}; known: direct, {', '.join(VARIANTS)}")
