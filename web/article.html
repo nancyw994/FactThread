@@ -65,6 +65,11 @@
     .doc-note { background: #fffaeb; border: 1px solid #fedf89; border-radius: 8px; padding: 0.7rem 0.9rem; margin: 0 0 0.6rem; line-height: 1.5; font-size: 0.92rem; }
     .doc-note.low { background: #fef3f2; border-color: #fda29b; }
     .doc-note ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
+    .followups { margin-top: 0.8rem; border-top: 1px solid var(--line); padding-top: 0.6rem; cursor: default; }
+    .followups .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.3rem 0; }
+    .followups button { padding: 0.35rem 0.8rem; font-size: 0.85rem; background: #344054; }
+    .followup-item { margin: 0.5rem 0; padding: 0.55rem 0.75rem; background: #f2f4f7; border-radius: 8px; }
+    .followup-item.stale { opacity: 0.75; border: 1px dashed #98a2b3; }
     .locator { font-size: 0.85rem; color: #475467; margin: 0.2rem 0; }
     .locator.ocr { color: #93370d; font-weight: 600; }
     [hidden] { display: none !important; }
@@ -362,7 +367,7 @@
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "核查没有完成。");
         render(payload);
-        if (payload.status === "running") timer = window.setTimeout(poll, 400);
+        if (payload.status === "running" || followupsActive(payload)) timer = window.setTimeout(poll, 400);
         else extractButton.disabled = false;
       }).catch((error) => fail(error.message));
     }
@@ -569,8 +574,142 @@
           empty.textContent = "还没有读到页面段落。";
           card.append(empty);
         }
+        card.append(followupPanel(item));
         cards.append(card);
       }
+    }
+
+    /* ---------- Slice 15: follow-ups on a checked claim ---------- */
+    const FOLLOWUP_LABELS = { compare_evidence: "对比证据", find_primary_source: "找原始来源", challenge: "质疑结论", recheck: "重新核查", upload_evidence: "用上传的文件作证据" };
+
+    function followupsActive(payload) {
+      return (payload.claims || []).some((claim) => (claim.followups || []).some((f) => f.status === "running" || f.status === "cancelling"));
+    }
+
+    function followupPanel(item) {
+      const box = document.createElement("div");
+      box.className = "followups";
+      const checked = Boolean(item.verdict || (item.reads || []).length || (item.citations || []).length);
+      const busy = currentJobStatus === "running" || followupsActive({ claims: currentClaims });
+      if (checked) {
+        const title = document.createElement("h2");
+        title.textContent = "追问这条论点";
+        const row = document.createElement("div");
+        row.className = "actions";
+        const add = (label, handler) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = label;
+          button.disabled = busy;
+          button.addEventListener("click", (event) => { event.stopPropagation(); handler(); });
+          row.append(button);
+        };
+        add("对比证据", () => askFollowup(item, "compare_evidence"));
+        add("找原始来源", () => askFollowup(item, "find_primary_source"));
+        add("质疑结论", () => { const why = prompt("你为什么觉得结论不对？（只记录下来，不发给模型）") || ""; askFollowup(item, "challenge", { text: why }); });
+        add("重新核查", () => { const d = prompt("按哪天的情况核查？留空为今天（YYYY-MM-DD）") || ""; askFollowup(item, "recheck", { as_of: d.trim() || undefined }); });
+        const file = document.createElement("input");
+        file.type = "file";
+        file.accept = "application/pdf,image/png,image/jpeg,image/webp";
+        file.style.display = "none";
+        file.addEventListener("change", () => file.files[0] && uploadFollowup(item, file.files[0]));
+        add("上传文件作证据", () => file.click());
+        box.append(title, row, file);
+      }
+      for (const f of item.followups || []) box.append(followupItem(f));
+      return box;
+    }
+
+    function followupItem(f) {
+      const row = document.createElement("div");
+      row.className = "followup-item" + (f.stale ? " stale" : "");
+      const head = document.createElement("p");
+      head.className = "meta";
+      head.textContent = `${f.label || FOLLOWUP_LABELS[f.type] || f.type} · ${({ running: "进行中", cancelling: "取消中", done: "完成", error: "出错", cancelled: "已取消", interrupted: "已中断" })[f.status] || f.status}${f.stale ? " · 这条论点之后被重新核查过，这是针对旧结果的追问" : ""}`;
+      row.append(head);
+      for (const note of f.notices || []) {
+        const n = document.createElement("p");
+        n.className = "meta";
+        n.textContent = note;
+        row.append(n);
+      }
+      if (f.error) { const e = document.createElement("p"); e.className = "error"; e.textContent = f.error; row.append(e); }
+      if (f.answer) {
+        const a = document.createElement("p");
+        a.textContent = `${f.answer.title || ""}：${f.answer.summary || ""}`;
+        row.append(a);
+        const ul = document.createElement("ul");
+        for (const it of f.answer.items || []) {
+          const li = document.createElement("li");
+          li.className = "meta";
+          li.textContent = `${it.url || ""} · ${it.role_label || ""} · ${it.read || ""}${it.cited ? " · 被引用" : " · 未引用"}`;
+          ul.append(li);
+        }
+        if (ul.children.length) row.append(ul);
+      }
+      if (f.verdict_label && f.type !== "compare_evidence" && f.type !== "find_primary_source") {
+        const pill = document.createElement("span");
+        pill.className = "pill " + (f.verdict || "pending");
+        pill.textContent = f.verdict_label;
+        row.append(pill);
+        if (f.evidence_scope === "user_upload") {
+          const scope = document.createElement("p");
+          scope.className = "meta";
+          scope.textContent = "证据范围：只用了你上传的文件" + (f.upload && f.upload.filename ? "《" + f.upload.filename + "》" : "") + "，不是独立来源，也不会改变上面这条论点的网页核查结论。";
+          row.append(scope);
+        }
+        if (f.explanation) { const why = document.createElement("p"); why.className = "why"; why.textContent = f.explanation; row.append(why); }
+        for (const cite of f.citations || []) {
+          const block = document.createElement("blockquote");
+          const q = document.createElement("p");
+          q.textContent = cite.quote || "";
+          block.append(q);
+          const loc = cite.source_locator;
+          if (loc) {
+            const line = document.createElement("div");
+            line.className = "locator" + (loc.ocr ? " ocr" : "");
+            line.textContent = loc.located ? loc.label : (loc.reason || "无法定位");
+            block.append(line);
+          } else if (cite.url) {
+            const src = document.createElement("div");
+            src.className = "src";
+            src.textContent = cite.url;
+            block.append(src);
+          }
+          row.append(block);
+        }
+      }
+      if ((f.reuse || []).length) {
+        const reused = f.reuse.filter((r) => r.status === "reused").length;
+        const r = document.createElement("p");
+        r.className = "meta";
+        r.textContent = `页面：${reused} 个沿用之前保存的副本，${f.reuse.length - reused} 个重新读取。`;
+        row.append(r);
+      }
+      return row;
+    }
+
+    async function askFollowup(item, type, extra) {
+      extra = extra || {};
+      errorBox.hidden = true;
+      try {
+        const response = await fetch(`/api/articles/${articleId}/followup`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ candidate_id: item.candidate_id, type, text: extra.text || "", as_of: extra.as_of, upload_id: extra.upload_id }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "追问没有发出。");
+        poll();
+      } catch (error) { fail(error.message); }
+    }
+
+    async function uploadFollowup(item, file) {
+      try {
+        const response = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
+        const data = await response.json();
+        if (!response.ok || !data.upload_id) throw new Error("文件没有读出来：" + (data.reason || data.error || response.status));
+        askFollowup(item, "upload_evidence", { upload_id: data.upload_id });
+      } catch (error) { fail(error.message); }
     }
 
     function showWait(payload) {

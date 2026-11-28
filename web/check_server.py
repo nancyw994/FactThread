@@ -13,6 +13,7 @@ The article checker remains ``python web/server.py``.
 from __future__ import annotations
 
 import copy
+import hashlib
 import html as html_lib
 import json
 import os
@@ -1066,6 +1067,9 @@ class App:
             notices.append("文件超过字数上限，后面的页面没有被使用。")
         if document.get("kind") == "image":
             notices.append(ingest_document.AUTHENTICITY_NOTICE)
+        article_id = ((parent or {}).get("meta") or {}).get("article_id")
+        if article_id and str(upload_id) == (self.articles.articles.get(article_id) or {}).get("source_document_id"):
+            notices.append("这份文件就是这篇文章本身（论点就是从它里面提取的），所以它只能说明文章写了什么，不能证明文章写的是真的。")
         job = self._new_job(base_claim, kind="followup", upload_id=str(upload_id), meta={"notices": notices}, **common)
         url = f"https://{UPLOAD_HOST}/{upload_id}"
         page = _document_html(document)
@@ -1082,6 +1086,81 @@ class App:
 
         self._spawn(job, None, search=search, getter=getter, cache_dir=self.runs_dir / job["id"] / "pages")
         return self.snapshot(job["id"])
+
+    # ------------------------------------------------------------------ Slice 15: article-claim follow-ups
+    def article_followup(
+        self, article_id: str, candidate_id: Any, ftype: str, *, text: str = "", as_of: Any = None,
+        upload_id: Any = None, idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Follow-ups on one checked article claim reuse the single-claim machinery unchanged.
+
+        The claim's saved result is copied into a hidden parent run (kind ``article_claim``, linked to the
+        article and candidate). The follow-up is an ordinary run whose parent is that copy, so reuse
+        reporting, the cancel token, the offline types and the upload-as-evidence rules are the same code
+        path as on /chat. A claim that was re-checked gets a new parent; older follow-ups are marked stale.
+        """
+        key = _idem(idempotency_key)
+        if key:
+            row = self.store.run_by_key(key)
+            if row and row["id"] in self.jobs:
+                view = self.snapshot(row["id"])
+                view["idempotent_replay"] = True
+                return view
+        info = self.articles.claim_record(article_id, str(candidate_id or ""))
+        parent = self._article_parent(article_id, info)
+        return self.followup(parent["id"], ftype, text=text, as_of=as_of, upload_id=upload_id, idempotency_key=key)
+
+    def _article_parent(self, article_id: str, info: dict[str, Any]) -> dict[str, Any]:
+        record = info["record"]
+        sha = hashlib.sha256(json.dumps(record, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:16]
+        link = {"article_id": article_id, "candidate_id": info["candidate_id"], "pipeline_id": info["pipeline_id"],
+                "record_sha": sha}
+        with self.lock:
+            for job in self.jobs.values():
+                meta = job.get("meta") or {}
+                if job.get("kind") == "article_claim" and all(meta.get(k) == v for k, v in link.items()):
+                    return job
+        pipeline = None
+        if record is not None:
+            record = copy.deepcopy(record)
+            pipeline = {"claims": [record], "pipeline_version": record.get("pipeline_version")}
+        meta = dict(link, mode=info.get("mode"), hidden=True)
+        view = self._view(record, pipeline) if record else self._blank_view(info["claim"])
+        job = self._new_job(info["claim"], kind="article_claim", status="done", pipeline=pipeline, view=view,
+                            meta=meta, offline=True)
+        self.store.update_run(job["id"], status="done", pipeline=_storable(pipeline), view=view, meta=meta)
+        return job
+
+    def article_followups(self, article_id: str) -> dict[str, list[dict[str, Any]]]:
+        """Follow-up runs per candidate, oldest first. ``stale`` = the claim was re-checked after they ran."""
+        with self.lock:
+            parents = {
+                job["id"]: job.get("meta") or {}
+                for job in self.jobs.values()
+                if job.get("kind") == "article_claim" and (job.get("meta") or {}).get("article_id") == article_id
+            }
+            kids = [job["id"] for job in self.jobs.values() if job.get("parent_run_id") in parents]
+        latest: dict[str, str] = {}
+        for pid, meta in sorted(parents.items(), key=lambda kv: (self.jobs[kv[0]].get("created_at") or "")):
+            latest[meta["candidate_id"]] = pid
+        out: dict[str, list[dict[str, Any]]] = {}
+        for job_id in kids:
+            try:
+                view = self.snapshot(job_id)
+            except KeyError:
+                continue
+            meta = parents[view["parent_run_id"]]
+            out.setdefault(meta["candidate_id"], []).append(_followup_summary(view, stale=latest.get(meta["candidate_id"]) != view["parent_run_id"]))
+        for rows in out.values():
+            rows.sort(key=lambda row: row.get("created_at") or "")
+        return out
+
+    def article_view(self, view: dict[str, Any]) -> dict[str, Any]:
+        """An article snapshot plus each claim's follow-ups (display data only; never changes a verdict)."""
+        followups = self.article_followups(view["id"])
+        for claim in view.get("claims") or []:
+            claim["followups"] = followups.get(claim.get("candidate_id"), [])
+        return view
 
     def _cache(self) -> Path:
         return self.cache_dir or acquire_url.CACHE
@@ -1123,6 +1202,23 @@ def _idem(value: Any) -> str | None:
     if not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", text):
         raise ValueError("idempotency_key 格式不对。")
     return text
+
+
+def _followup_summary(view: dict[str, Any], *, stale: bool = False) -> dict[str, Any]:
+    """The small, page-safe part of a follow-up run for an article claim card."""
+    citations = [
+        {"url": c.get("url") or "", "quote": c.get("quote") or "", "role_label": c.get("role_label"),
+         "source_locator": c.get("source_locator")}
+        for c in (view.get("citations") or [])[:4]
+    ]
+    return {
+        "id": view["id"], "type": view.get("followup_type"), "label": view.get("followup_label"),
+        "status": view.get("status"), "error": view.get("error"), "created_at": view.get("created_at"),
+        "stale": stale, "verdict": view.get("verdict"), "verdict_label": view.get("verdict_label"),
+        "explanation": view.get("explanation"), "answer": view.get("answer"), "notices": view.get("notices") or [],
+        "reuse": view.get("reuse") or [], "citations": citations, "evidence_scope": view.get("evidence_scope"),
+        "upload": view.get("upload"), "status_note": view.get("status_note"), "can_cancel": bool(view.get("can_cancel")),
+    }
 
 
 def _reused(view: dict[str, Any]) -> dict[str, Any]:
@@ -1529,7 +1625,7 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 if not article_id or "/" in article_id:
                     return self._send_json(404, {"error": "没有这篇文章。"})
                 try:
-                    return self._send_json(200, app.articles.snapshot(article_id))
+                    return self._send_json(200, app.article_view(app.articles.snapshot(article_id)))
                 except KeyError:
                     return self._send_json(404, {"error": "没有这篇文章。"})
             if path.startswith("/api/jobs/"):
@@ -1591,33 +1687,40 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/articles":
                     return self._send_json(
                         202,
-                        app.articles.start_extract(
+                        app.article_view(app.articles.start_extract(
                             payload.get("text"), payload.get("article_source_url"), payload.get("upload_id"),
                             can_reuse=(lambda article_id: app._mine("article", article_id, self.user)),
-                        ),
+                        )),
                     )
                 if path.startswith("/api/articles/") and path.endswith("/check"):
                     article_id = path.removeprefix("/api/articles/").removesuffix("/check").strip("/")
                     return self._send_json(
                         202,
-                        app.articles.start_check(
+                        app.article_view(app.articles.start_check(
                             article_id,
                             payload.get("ids"),
                             payload.get("claims"),
                             retry=bool(payload.get("retry")),
                             article_source_url=payload.get("article_source_url"),
                             mode=payload.get("mode"),
-                        ),
+                        )),
                     )
+                if path.startswith("/api/articles/") and path.endswith("/followup"):
+                    article_id = path.removeprefix("/api/articles/").removesuffix("/followup").strip("/")
+                    return self._send_json(202, app.article_followup(
+                        article_id, payload.get("candidate_id"), str(payload.get("type") or ""),
+                        text=str(payload.get("text") or "")[:MAX_CLAIM], as_of=payload.get("as_of"),
+                        upload_id=payload.get("upload_id"), idempotency_key=payload.get("idempotency_key"),
+                    ))
                 if path.startswith("/api/articles/") and path.endswith("/cancel"):
                     article_id = path.removeprefix("/api/articles/").removesuffix("/cancel").strip("/")
                     try:
-                        return self._send_json(202, app.articles.cancel(article_id))
+                        return self._send_json(202, app.article_view(app.articles.cancel(article_id)))
                     except RuntimeError:
                         return self._send_json(409, {"error": "这篇文章没有正在进行的核查，不能取消。"})
                 if path.startswith("/api/articles/") and path.endswith("/continue"):
                     article_id = path.removeprefix("/api/articles/").removesuffix("/continue").strip("/")
-                    return self._send_json(202, app.articles.continue_article(article_id))
+                    return self._send_json(202, app.article_view(app.articles.continue_article(article_id)))
                 if path.startswith("/api/jobs/") and path.endswith("/continue"):
                     job_id = path.removeprefix("/api/jobs/").removesuffix("/continue").strip("/")
                     return self._send_json(202, app.continue_job(job_id))

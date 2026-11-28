@@ -274,6 +274,34 @@ class ArticleBook:
         threading.Thread(target=self._check, args=(article,), daemon=True).start()
         return self.snapshot(article_id)
 
+    def claim_record(self, article_id: str, candidate_id: str) -> dict[str, Any]:
+        """A checked claim, for a follow-up (Slice 15). Returns copies: the caller cannot change the article.
+
+        Follow-ups only make sense on a settled article, so a running one is refused. A claim that was
+        selected but has no saved result yet comes back with ``record: None``.
+        """
+        import copy
+
+        with self.lock:
+            article = self._get(article_id)
+            if article["status"] == "running":
+                raise RuntimeError("running")
+            item = next((i for i in article.get("selection") or [] if i["candidate_id"] == str(candidate_id)), None)
+            if item is None:
+                raise ValueError("这条论点还没有被选去核查，先核查它。")
+            record = article["records"].get(item["pipeline_id"])
+            record = copy.deepcopy(record) if record else None
+            if record:
+                record.pop("active_stage", None)
+            return {
+                "candidate_id": item["candidate_id"],
+                "claim": item["claim"],
+                "pipeline_id": item["pipeline_id"],
+                "record": record,
+                "article_source_url": article.get("article_source_url"),
+                "mode": article.get("mode") or ARTICLE_DEFAULT_MODE,
+            }
+
     def cancel(self, article_id: str) -> dict[str, Any]:
         """Stop a running article check (Slice 13). No new search, fetch or model call starts in any
         worker; an answer already on the wire is discarded. Claims finished before the cancel keep
