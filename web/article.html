@@ -654,6 +654,17 @@
       head.className = "meta";
       head.textContent = `${f.label || FOLLOWUP_LABELS[f.type] || f.type} · ${({ running: "进行中", cancelling: "取消中", done: "完成", error: "出错", cancelled: "已取消", interrupted: "已中断" })[f.status] || f.status}${f.stale ? " · 这条论点之后被重新核查过，这是针对旧结果的追问" : ""}`;
       row.append(head);
+      if (f.can_cancel) {
+        const stop = document.createElement("button");
+        stop.type = "button";
+        stop.className = "secondary";
+        stop.textContent = "取消这项追问";
+        stop.addEventListener("click", () => {
+          stop.disabled = true;
+          fetch(`/api/jobs/${f.id}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => poll()).catch(() => poll());
+        });
+        row.append(stop);
+      }
       for (const note of f.notices || []) {
         const n = document.createElement("p");
         n.className = "meta";

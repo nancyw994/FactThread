@@ -25,6 +25,7 @@ never reach the browser, the SQLite store, exports or logs.
 | `FACTTHREAD_RATE_LIMIT_PER_MIN` | `30` | token bucket per user (auth on) or client address (auth off) for requests that start work; `0` disables |
 | `FACTTHREAD_ALLOWED_HOSTS` | — | extra `Host` names accepted (comma-separated), e.g. a reverse-proxy name; `127.0.0.1`, `localhost`, `[::1]` are always allowed |
 | `FACTTHREAD_RETENTION_DAYS` | — | on start, delete history older than N days (see §4) |
+| `FACTTHREAD_PAGE_CACHE_TTL_HOURS` | `24` (server only) | reuse a saved page copy for at most N hours, then read it again; `0`/`off` = never expire (offline replay); other tools default to never |
 | `FACTTHREAD_RETRIEVAL_CONCURRENCY` / `FACTTHREAD_JUDGE_CONCURRENCY` | `3` / `1` | Slice 13 caps; keep judge at 1 on the Groq free tier |
 | `FACTTHREAD_MODE` | `deep` | default mode for single-claim runs (`quick`, `deep`, `research`) |
 
@@ -91,7 +92,8 @@ Backups: stop the server (or use `sqlite3 data/web/factthread.db ".backup out.db
   within N days, plus older unreferenced article and upload files; running work is never removed. Run it
   while the server is stopped (a running server keeps its in-memory copy until restart), or set
   `FACTTHREAD_RETENTION_DAYS=N` so the server applies it at start.
-* Not covered: the shared page cache (`data/dev/url/cache/`) has no expiry; browser `localStorage`
+* Page cache: `FACTTHREAD_PAGE_CACHE_TTL_HOURS` decides when a saved copy is read again (Slice 15). `.venv/bin/python web/check_server.py --purge-expired-pages --dry-run` reports, without `--dry-run` deletes, expired copies that no saved run or article uses (a copy a saved run read is kept so its citations can still be re-audited).
+* Not covered: browser `localStorage`
   history on `/chat` is cleared from the browser.
 
 ## 5. Migrations

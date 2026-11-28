@@ -10,8 +10,8 @@ Constraints that apply to every slice: free-tier Groq only, no OpenRouter/paid f
 |---|---|---|
 | 0 | Repo audit, research, skill registry, architecture | **done** (docs; research is a bounded review, not exhaustive) |
 | 1 | Single claim → real search → evidence → audited verdict → minimal chat UI | **done** for text claims (see below); PDF/image not in scope |
-| 2 | Article extraction with coverage audit, selection, six-question cards | **partial** |
-| 3 | URL ingestion with provenance and explicit failures | **partial** (HTML URL done; PDF/image todo) |
+| 2 | Article extraction with coverage audit, selection, six-question cards | **partial**: report header/filter/export, cancel, follow-ups and upload evidence done (Slice 15); independent coverage auditor, structured attribution/time/qualifier fields and chunked-vs-whole comparison need live model runs, todo |
+| 3 | URL ingestion with provenance and explicit failures | **partial**: HTML URL, content-type allowlist, paywall notice, read time + page fingerprint done; robots/terms policy and legacy-reader retirement need Nancy's decision |
 | 4 | Passage ranking upgrade (BM25 ⊕ scorer, best passage first) | **measured, not wired** (ranking gain real, top-1 unchanged; see 4 / 4b) |
 | 4b | Send top 2–3 ranked passages per page to the judge | **built, measured, off** (hard set −0.17: citation-format failures; see 4b) |
 | 5 | Two-layer citation audit (layer 1 re-audit + layer 2 non-LLM check) | **done** for web-path records: layer-1 re-audit on every verdict type (default on); layer 2 v1 lexical, default `flag` (display-only), `enforce` opt-in; NLI comparator todo |
@@ -24,6 +24,7 @@ Constraints that apply to every slice: free-tier Groq only, no OpenRouter/paid f
 | 12 | Server-side conversations, follow-ups, recheck, SSE, cancel, export | **done** for single-claim runs (see 12) |
 | 13 | Parallel multi-claim orchestration with budgets | **done**: ordered parallel retrieval (cap 3), judge cap 1, shared rate-limit pause, Quick/Deep/Research modes with measured cost, article cancel; wall-clock p50/p95 not measured |
 | 14 | Hardening, accessibility audit, deployment docs, deletion/retention | **done** for a local / small trusted deployment: guards, optional token auth + ownership, rate limit, redacted logs, proxy-safe fetch, retention, axe audit 0 violations, `docs/deployment.md`; not deployed |
+| 15 | Article-mode gaps: follow-ups, upload-as-evidence, page-cache TTL, report header/export, fetch notices | **done** offline (see 15); no live model call |
 
 ---
 
@@ -46,16 +47,17 @@ Known limits: conversation history is browser-local; no PDF/image; attribution/t
 Done: whole-article extraction with exact spans, deterministic fidelity rules (hedges, speakers, dangling pronouns, baselines), quote typographic repair, truncated-output status, uncovered-sentence diagnostic, selection of ≤5 claims, per-claim cards in chat, persistence across restarts.
 Todo (acceptance in parentheses):
 - Coverage auditor as an independent pass (finds omissions on the frozen sets without lowering precision; measured on an exhaustively annotated article).
-- Report header: detected / checked / skipped / failed / counts by verdict + caveats (rendered in chat and Markdown/JSON export; no overall truth percentage).
-- Filters, original-text highlighting by offsets, Markdown/JSON report export.
-- Progress/cancellation for article runs; parallel per-claim checks with a concurrency cap (slice 13).
+- ~~Report header: detected / checked / skipped / failed / counts by verdict + caveats; Markdown/JSON export; no overall truth percentage~~ **done in Slice 15** (`web/article_report.py`, rendered on `/article` and in `GET /api/articles/{id}/report`; `/chat` has no article mode).
+- ~~Filters, original-text highlighting by offsets, Markdown/JSON report export~~ **done**: highlighting existed; a result filter was added in Slice 15.
+- ~~Progress/cancellation for article runs; parallel per-claim checks~~ **done in Slice 13**; follow-ups on article claims in Slice 15.
 - Structured attribution, time/place and qualifier fields on claims (card Q1 stops saying "not extracted").
 - Chunked vs whole-article comparison (evaluation §5.3).
 
 ## Slice 3 — URL ingestion — **partial**
 
 Done: URL → article body (rule-based, no model), SSRF guard, explicit failure messages, truncation notice, no third-party reader on the current path.
-Todo: robots/terms handling and paywall detection messaging; content-type allowlist; retire `pipeline/fetch_article.py` (Jina fallback, un-hopped redirects) with the legacy server; fetched-at / content-hash shown in the UI.
+Done in Slice 15: content-type allowlist (HTML/XHTML read; PDF and image URLs are refused with a pointer to Upload, other types refused), paywall messaging (heuristic signals on the raw page; a warning when text was read, a specific explanation when it was not; the fetch never tries to get around a wall), read time and page fingerprint recorded by the server and carried into the article, report and UI.
+Todo: robots.txt / terms policy (a user-initiated single-page fetch currently ignores robots.txt; this is a policy decision, see Open decisions); retire `pipeline/fetch_article.py` (Jina fallback, un-hopped redirects) with the legacy server (Open decision 2).
 
 ## Slice 4 — better evidence passages — **measured, not wired** (research §6 #1)
 
@@ -125,7 +127,7 @@ Provenance: each page record has `page`, `method` (`text_layer` | `ocr` | `unrea
 
 OCR engines (local only, no paid API): `tesseract` if on PATH (word confidences are usable; TSV parser unit-tested, **not run live on this Mac** because `brew install tesseract` failed with a permissions error on `/opt/homebrew/var/homebrew/tmp`), else macOS Apple Vision through `scripts/ocr_vision.swift` compiled to `~/.factthread/bin/ocr_vision` (`swiftc -O scripts/ocr_vision.swift -o ~/.factthread/bin/ocr_vision`). **Measured limitation:** Vision reports confidence 1.0 on lines it misread (a blurred fixture's "1998" came back as "1908" at 1.0), so its confidences are recorded as `confidence_reliable: false` and any Vision OCR is labelled `ocr_low_confidence` (fail-closed: unverifiable confidence is treated as low); the UI never shows a percentage for it. `FACTTHREAD_OCR=off|auto|tesseract|vision`.
 
-Not done / open: uploaded material is not yet usable as *evidence* for a claim (that is the Slice 12 "upload new evidence" follow-up; Spec keeps uploaded material separate from external evidence); no upload on the single-claim `/check` or `/chat` pages (article page only); no multi-language OCR beyond Vision's `en-US,zh-Hans` request and tesseract `eng` default; no image-authenticity analysis (out of scope by spec); PDF layout (columns, tables) is whatever `pypdf` returns, with no reading-order repair; pages beyond the 12 000-character cap are reported as dropped, not chunked into multiple articles.
+Not done / open: (uploaded material as *evidence* for a claim was done in Slice 12 for single claims and in Slice 15 for article claims); no upload on the single-claim `/check` or `/chat` pages (article page only); no multi-language OCR beyond Vision's `en-US,zh-Hans` request and tesseract `eng` default; no image-authenticity analysis (out of scope by spec); PDF layout (columns, tables) is whatever `pypdf` returns, with no reading-order repair; pages beyond the 12 000-character cap are reported as dropped, not chunked into multiple articles.
 
 ## Slice 12 — conversations and follow-ups — done (2026-11-27; single-claim runs)
 
@@ -135,7 +137,7 @@ Acceptance as run: restart-safe history (test restarts the app on the same DB: m
 
 Follow-up types: `compare_evidence` and `find_primary_source` (offline), `challenge` (stored pages + counter-search; challenge text not sent to the model), `recheck` (fresh search and reads; `as_of` past dates get a "today's pages only" notice), `upload_evidence` (Slice 11 carry-over: an uploaded PDF/image is the only evidence, page/OCR locators on each quote, labelled as the user's own material, not an independent source). Upload on `/chat` goes through the existing `POST /api/upload`; `/check` is unchanged.
 
-Not done / open: article-mode claims have no cancel and no follow-ups (they keep their own retry/continue); upload as evidence inside article mode; no auth/ownership (Slice 14); `recheck` uses a per-run page cache, so a provider cooldown recorded only in the shared cache is not seen by that run's judge (the pipeline's own 429 back-off still applies); no live model run was needed or made for this slice.
+Not done / open: (article-mode follow-ups and upload as evidence: Slice 15; article cancel: Slice 13; auth: Slice 14); `recheck` uses a per-run page cache, so a provider cooldown recorded only in the shared cache is not seen by that run's judge (the pipeline's own 429 back-off still applies); no live model run was needed or made for this slice.
 
 ## Slice 13 — orchestration at scale — done (2026-11-28)
 
@@ -145,7 +147,7 @@ Built: `pipeline/orchestrator.py` (`run_ordered` with a concurrency cap, cancel 
 
 Acceptance as run: parallel == sequential on offline cold-cache and warm-cache inputs after removing timestamps, 40/40 repeated runs (`tests/test_orchestrator.py`); one documented cold-cache difference (which of two claims sharing an uncached URL says `fetched` vs `hit`). Order preserved, cap respected, cancel → 0 fetches / 0 model calls after the cancel, a 429 in one judge worker pauses the rest. Per-mode cost/latency from saved hard-set records (§3A.12): quick 3 689 tokens/claim, model s p50/p95 2.6/6.6; deep 5 154, 3.7/6.9; research (sum of parts) 9 752, 8.3/13.6. Deep stays the single-claim default (+0.09 accuracy); article default stays Quick (TPM). No live model call was made for this slice.
 
-Not done / open: end-to-end wall-clock p50/p95 including search/fetch (needs an unpaced live run); Research mode not measured end to end; article-mode Deep not measured; judge concurrency > 1 not measured on Groq; follow-ups for article claims; upload-as-evidence inside article mode; no explicit per-run token budget enforcement beyond the existing per-arm caps (iterative `token_cap` 9 000, skeptic caps).
+Not done / open: end-to-end wall-clock p50/p95 including search/fetch (needs an unpaced live run); Research mode not measured end to end; article-mode Deep not measured; judge concurrency > 1 not measured on Groq;  no explicit per-run token budget enforcement beyond the existing per-arm caps (iterative `token_cap` 9 000, skeptic caps). (Follow-ups for article claims and upload-as-evidence inside article mode: Slice 15.)
 
 ## Slice 14 — hardening and release — done for local use (2026-11-28)
 
@@ -155,11 +157,18 @@ Built: `web/security.py` and a request guard in `web/check_server.py`: `Host` al
 
 Acceptance as run: `tests/test_security.py` (14: foreign Host, cross-site/`null` Origin, form-encoded and text/plain POST refused with 0 searches, bad IDs, headers/CSP, 429 + Retry-After with reads unlimited, safe 500 with a planted `gsk_` key absent from body and log, redaction patterns, 401 without/with wrong token, two users fully isolated across list/get/events/export/follow-up/message/delete, foreign upload reference refused, auth without token file refuses to start, retention dry-run vs apply), `tests/test_safe_fetch.py::ProxyBypassTests`; live curl smoke to example.com after the proxy change (200). axe: 0 violations on /chat, /article, /check in light and dark (`data/dev/eval/20261128T035900Z/a11y`); `color-contrast` incomplete on 1–3 nodes per page (manual check). 499 tests OK.
 
-Not done / open: no login UI in the pages (auth is API/header-level); no per-user *token* budget (rate limit counts requests; all users share one free-tier quota); objects created before auth have no owner; a11y audit covers initial page states only, no screen-reader test; shared page cache has no expiry; no TLS / reverse-proxy config shipped; legacy `web/server.py` + `r.jina.ai` fallback still present (documented); article-claim follow-ups and upload-as-evidence in article mode still open from Slice 12; not deployed anywhere.
+Not done / open: no login UI in the pages (auth is API/header-level); no per-user *token* budget (rate limit counts requests; all users share one free-tier quota); objects created before auth have no owner; a11y audit covers initial page states only, no screen-reader test; shared page cache expiry added in Slice 15; no TLS / reverse-proxy config shipped; legacy `web/server.py` + `r.jina.ai` fallback still present (documented); not deployed anywhere.
+
+## Slice 15 — article-mode gaps — done offline (2026-11-28)
+
+Built: **(1) follow-ups on article claims** — `POST /api/articles/{id}/followup` `{candidate_id, type, text?, as_of?, upload_id?}` for compare evidence, find primary source, challenge, recheck and upload evidence. The checked claim's saved record is copied into a hidden parent run (`kind: article_claim`, linked to article + candidate + a hash of the record) and the follow-up is an ordinary Slice 12 run on it, so reuse reporting, cancel, the offline types, idempotency keys and the challenge-text rule (never sent to the model) are the same code, not a copy. A claim re-checked later gets a new parent; earlier follow-ups stay visible, marked stale. The article verdict is never changed by a follow-up. `/article` shows a per-claim panel (buttons, results, reuse counts, cancel). **(2) uploaded document as evidence inside article mode** — the same endpoint with `upload_id`: the file is the *only* evidence, citations carry page/OCR locators, the result is labelled the user's own material and not an independent source, and if the file is the article's own source document an extra notice says it only shows what the article says. **(3) page-cache TTL** — `FACTTHREAD_PAGE_CACHE_TTL_HOURS` (`acquire_url.page_ttl_seconds`): a saved page copy older than it is read again instead of reused; the web server defaults to 24 h, everything else (evaluation runners, CLIs) to no expiry so saved pages still replay offline. Old copies are replaced atomically only by a successful read (a site that is down does not erase them), `replaced_fetched_at` records what was replaced, an unreadable or time-less copy counts as expired under a TTL, and one lock per file keeps two claims from both re-reading. `check_server.py --purge-expired-pages [--dry-run]` deletes expired copies that no saved run or article references (referenced copies are kept: the citation audit re-checks those runs' quotes against them). Follow-up reuse rows now capture read times *before* the run (they were read afterwards, which made a re-read page look reused). **(4) report, export, fetch notices** — `web/article_report.py` / `GET /api/articles/{id}/report?format=json|md`: detected / checked / skipped (with reasons) / failed / pending, counts by verdict, caveats (no overall score by design, skipped and unfinished claims, OCR, paywall, cancelled, input-article-only support, upload evidence, stale follow-ups, unmeasured recall); a result filter on `/article`; content-type allowlist, paywall notice, read time and page fingerprint (`sha256` of the page) recorded server-side for text the server itself fetched and shown in the UI, report and export. The claim card on `/article` is no longer `role=button` (it now holds buttons); a "在原文中定位" button replaced the keyboard path. Tests: `tests/test_article_followups.py` (8), `tests/test_page_cache_ttl.py` (9), `tests/test_article_report.py` (10); `scripts/article_ui_smoke.mjs` drives extract → check → follow-up → report/filter/export in headless Chrome against stubs (no JS errors; axe 0 violations in that state). No live model call was made.
+
+Not done / open: independent coverage auditor, structured attribution/time/place/qualifier fields and chunked-vs-whole comparison (each needs a prompt change and a live, labelled evaluation); robots.txt policy; legacy-reader retirement (decisions for Nancy); `/chat` has no article mode, so the report header is on `/article` only; the expiry default (24 h) is a judgement, not measured; no multi-document evidence; a screen-reader pass.
 
 ## Open decisions for Nancy
 
 1. (Resolved: the skeptic / multi-passage A/B ran on the free tier, results in `docs/evaluation.md` §3A.7.) Whether to label a larger confirmation set for the rescue rule S5.
    Also: the passage fixture reads real third-party pages from the local, untracked page cache (`data/dev/url/cache/pages`); decide whether to vendor a copy (copyright) or keep the passage rows local-only (current).
 2. Whether to retire the legacy first-generation server (`web/server.py`) and `fetch_article.py` (Jina fallback).
+   Also: whether a user-initiated article fetch should honour `robots.txt` (it currently does not).
 3. Which extra held-out articles to annotate for exhaustive-recall evaluation (needed before any recall claim).
