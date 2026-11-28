@@ -113,6 +113,33 @@ def seed_from(path: Path, current_version: str, *, keep_judgement: bool = False,
     return {"claims": claims}
 
 
+def round2_replay(path: Path) -> dict[str, list[dict[str, str]]]:
+    """Map each round-2 query of a saved iterative run to the pages that run's round 2 selected (offline, no search).
+
+    Used by ``iterative_fallback`` (section 3A.9e) so the second round sees exactly the pages the ``iterative`` run saw,
+    and search variance cannot decide the comparison. A query the arm builds that the baseline never ran gets no hits.
+    """
+    saved = loaders.read_json(path)
+    out: dict[str, list[dict[str, str]]] = {}
+    for row in saved["claims"]:
+        round2 = (row.get("retrieval_rounds") or {}).get("round2") or {}
+        urls = list(round2.get("new_urls") or [])
+        if not urls:
+            continue
+        titles = {f.get("url"): f.get("title") or "" for f in row.get("fetches") or []}
+        hits = [{"url": u, "title": titles.get(u) or u, "quote": ""} for u in urls]
+        for query in round2.get("queries") or []:
+            out.setdefault(query, hits)
+    return out
+
+
+def replay_search(replay: dict[str, list[dict[str, str]]]) -> Callable[..., Any]:
+    def search(query: str, limit: int) -> tuple[list[dict[str, str]], str | None]:
+        return [dict(h) for h in replay.get(query, [])][:limit], None
+
+    return search
+
+
 def _tag_calls(meter: Any, pacer: eval_run.Pacer, live: Callable[[str, str], str], calls_by_id: dict[str, list], current: dict[str, str]):
     def complete(system: str, user: str) -> str:
         before = len(meter.calls)
@@ -165,14 +192,16 @@ VARIANTS: dict[str, Callable[[], contextlib.AbstractContextManager]] = {
     "iterative": contextlib.nullcontext,               # Slice 7a: shipped round 1 + at most one bounded extra round
     "iterative_subspan": lambda: _recovery_flags(subspan=True, fallback=False),  # section 3A.9d: citation flag only
     "iterative_both": lambda: _recovery_flags(subspan=True, fallback=True),      # section 3A.9d: both recovery flags
+    "iterative_fallback": lambda: _recovery_flags(subspan=False, fallback=True),  # section 3A.9e: passage fallback only
 }
 SKEPTIC_VARIANTS = frozenset({"skeptic"})
-ITERATIVE_VARIANTS = frozenset({"iterative", "iterative_subspan", "iterative_both"})
+ITERATIVE_VARIANTS = frozenset({"iterative", "iterative_subspan", "iterative_both", "iterative_fallback"})
 KEEP_JUDGEMENT = frozenset({"skeptic", "iterative"})
-RESELECT_PAGES = frozenset({"iterative_subspan", "iterative_both"})  # flag arms: same round-1 search, passages re-selected, re-judged
+RESELECT_PAGES = frozenset({"iterative_subspan", "iterative_both", "iterative_fallback"})  # flag arms: same round-1 search, passages re-selected, re-judged
 DEFAULT_SEED_FILE = {"multi_passage": "pipeline_shipped.json", "skeptic": "pipeline_shipped.json",
                      "iterative": "pipeline_shipped.json", "iterative_subspan": "pipeline_iterative.json",
-                     "iterative_both": "pipeline_iterative.json"}
+                     "iterative_both": "pipeline_iterative.json", "iterative_fallback": "pipeline_iterative.json"}
+REPLAY_ROUND2 = frozenset({"iterative_fallback"})  # section 3A.9e: round 2 replays the iterative run's saved round-2 search
 COMPOUND_OFFLINE = ("shipped", "iterative")  # Slice 7b: the compound policy is deterministic, applied to saved records
 
 
@@ -221,6 +250,8 @@ def run_pipeline(
         previous = seed_from(seed, search_evidence.PIPELINE_VERSION, keep_judgement=name in KEEP_JUDGEMENT,
                              reselect_pages=name in RESELECT_PAGES)
     variant = VARIANTS[name]
+    if name in REPLAY_ROUND2 and seed is not None and search is None:
+        search = replay_search(round2_replay(seed))  # rebuilt from the seed file, so a resumed run replays the same pages
 
     def progress(stage: str, record: dict[str, Any]) -> None:
         if stage == "judge":
