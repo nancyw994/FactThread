@@ -33,7 +33,7 @@ Legacy first-generation pipeline (`pipeline/01_extract … 05_annotate`, `steps.
 ### 1.1 Request flows
 
 1. **Single claim** — `POST /api/jobs {claim}` → `App.start` → background thread → `search_evidence.investigate`: plan queries, DuckDuckGo search (`ddgs`), pick pages (named sources first), fetch through `safe_fetch`, select passages, ask the judge, validate quotes against the stored page text → record. `GET /api/jobs/<id>` returns `public_view(record)`.
-2. **Article** — `POST /api/fetch-article {url}` (optional) → body text; `POST /api/articles {text, article_source_url}` → extraction (Groq) with exact-span validation and deterministic normalization-fidelity rules; user selects ≤5 claims; `POST /api/articles/<id>/check`; same investigation per claim. Articles persist under `data/web/articles/` and survive restarts; single-claim jobs are in memory plus a checkpoint.
+2. **Article** — `POST /api/fetch-article {url}` (optional) → body text, or `POST /api/upload` (raw PDF/PNG/JPEG/WebP body, `X-Filename` header) → reviewable text + page map + `upload_id`; `POST /api/articles {text, article_source_url, upload_id?}` → extraction (Groq) with exact-span validation and deterministic normalization-fidelity rules; user selects ≤5 claims; `POST /api/articles/<id>/check`; same investigation per claim. Articles persist under `data/web/articles/` and survive restarts; single-claim jobs are in memory plus a checkpoint.
 3. **Chat page** — a thin client over flows 1 and 2 (see §1.4).
 
 ### 1.2 What a saved record contains
@@ -199,10 +199,10 @@ Verified offline with faked DNS/curl (21+ cases) and live against `example.com`,
 | Secrets | keys only in gitignored `.env`/process env, read server-side; cards contain no provider fields (a test greps the serialized card for key-like strings); `_safe_error` redacts key-like text. `.env.example` has placeholders only |
 | Prompt injection | judge prompt treats evidence as data; output is schema-validated and quotes are checked against stored text; page text cannot trigger actions. Dedicated adversarial fixtures: **in progress** (PLAN slice 10; `data/dev/eval/injection_fixtures.json`, `pipeline/injection.py`) |
 | XSS | chat page uses `textContent` only; links limited to `http(s)`; `rel="noopener noreferrer"` |
-| File upload / PDF / image parsing | **not implemented** (no upload endpoint exists, so no new attack surface); requirements for the future slice: magic-byte/MIME check, size and page caps, subprocess sandbox, no script execution, OCR resource limits |
+| File upload / PDF / image parsing | **implemented (Slice 11, `pipeline/ingest_document.py`)**: magic-byte type check (filename/MIME ignored), 10 MB / 50-page / 40 MP caps, parsing in a child process with CPU, memory, file-size and time limits plus macOS `sandbox-exec` (no network, writes only to a scratch dir), encrypted/malformed/bomb-like input fails closed with a visible reason, no script execution (pypdf text extraction and pypdfium2 rasterisation only), OCR through a local binary under a 60 s timeout, uploaded binary not retained, at most 2 concurrent parses. Page provenance and OCR marking: PLAN.md Slice 11 |
 | Privacy | the server binds to 127.0.0.1; no accounts; chat history is browser-local; saved articles/jobs are under gitignored `data/web/`; retrieval queries go to DuckDuckGo and passages to Groq — stated in the README. Deletion of server-side data: manual (delete files) — **todo** |
 | Rate limits / auth | single local user; no auth or ownership model; **todo** before any multi-user deployment |
-| Image authenticity | out of scope; OCR/visible-text checking does not establish manipulation (to be stated in the UI when images land) |
+| Image authenticity | out of scope; OCR/visible-text checking does not establish manipulation. The upload response and the article page state this for every image upload |
 
 ---
 
