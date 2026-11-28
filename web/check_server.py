@@ -932,7 +932,7 @@ class App:
             if record is None:
                 raise ValueError("这项核查还没有保存的证据，可以先重新核查。")
             answer = _compare_answer(record, parent) if ftype == "compare_evidence" else _primary_answer(record, parent)
-            reuse = _reuse_rows(record, None, parent_id)
+            reuse = _reuse_rows(record, None, parent_id, self._cache())
             meta = {"answer": answer, "reuse": reuse, "offline": True,
                     "notices": ["这条回答只用了已保存的证据，没有新的搜索、读取或模型调用。"]}
             job = self._new_job(base_claim, kind="followup", status="done", meta=meta, offline=True,
@@ -956,7 +956,8 @@ class App:
             rec["evidence_refs"] = []
             for field in ("counter_search", "adjudication", "primary_outcome"):
                 rec.pop(field, None)
-            self._spawn(job, previous, skeptic=True, after=lambda j, result: self._after_reuse(j, result, record, parent_id))
+            self._spawn(job, previous, skeptic=True,
+                        after=lambda j, result: self._after_reuse(j, result, record, parent_id, self._cache()))
             return self.snapshot(job["id"])
         if ftype == "recheck":
             notices = ["重新搜索并重新读取所有页面，不使用之前保存的页面副本。"]
@@ -968,7 +969,7 @@ class App:
                 )
             job = self._new_job(base_claim, kind="followup", meta={"notices": notices, "as_of": stamp or run_store.now()[:10]}, **common)
             cache = self.runs_dir / job["id"] / "pages"
-            self._spawn(job, None, cache_dir=cache, after=lambda j, result: self._after_reuse(j, result, record, parent_id))
+            self._spawn(job, None, cache_dir=cache, after=lambda j, result: self._after_reuse(j, result, record, parent_id, cache))
             return self.snapshot(job["id"])
         # upload_evidence
         document = self.get_document(str(upload_id or ""))
@@ -1003,9 +1004,14 @@ class App:
         self._spawn(job, None, search=search, getter=getter, cache_dir=self.runs_dir / job["id"] / "pages")
         return self.snapshot(job["id"])
 
-    def _after_reuse(self, job: dict[str, Any], result: dict[str, Any], before: dict[str, Any] | None, parent_id: str) -> None:
+    def _cache(self) -> Path:
+        return self.cache_dir or acquire_url.CACHE
+
+    def _after_reuse(
+        self, job: dict[str, Any], result: dict[str, Any], before: dict[str, Any] | None, parent_id: str, cache_after: Path,
+    ) -> None:
         after = (result.get("claims") or [None])[0]
-        job.setdefault("meta", {})["reuse"] = _reuse_rows(before, after, parent_id)
+        job.setdefault("meta", {})["reuse"] = _reuse_rows(before, after, parent_id, self._cache(), cache_after)
 
     def _view(self, record: dict[str, Any], pipeline: dict[str, Any] | None = None, active: str | None = None) -> dict[str, Any]:
         """Show the switches used for this run. A stored verdict is not rewritten."""
@@ -1078,32 +1084,49 @@ def _as_of(value: Any) -> str | None:
 def _fetch_rows(record: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     for item in (record or {}).get("fetches") or []:
-        url = str(item.get("final_url") or item.get("url") or "")
+        url = str(item.get("url") or item.get("final_url") or "")
         if url:
             rows[url] = item
     return rows
 
 
-def _reuse_rows(before: dict[str, Any] | None, after: dict[str, Any] | None, parent_id: str | None) -> list[dict[str, Any]]:
+def _cache_time(cache_dir: Path | None, url: str) -> str | None:
+    """When the saved page copy was read (from the page cache file)."""
+    if cache_dir is None:
+        return None
+    try:
+        page = json.loads(acquire_url._page_cache_path(Path(cache_dir), url).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return page.get("fetched_at") if isinstance(page, dict) else None
+
+
+def _reuse_rows(
+    before: dict[str, Any] | None, after: dict[str, Any] | None, parent_id: str | None,
+    cache_before: Path | None = None, cache_after: Path | None = None,
+) -> list[dict[str, Any]]:
     """Which pages a follow-up took from the earlier run and which it read again, with read times."""
     old = _fetch_rows(before)
     out: list[dict[str, Any]] = []
     if after is None:
         for url, item in old.items():
-            out.append({"url": _display_url(url), "fetched_at": item.get("fetched_at"), "status": "reused",
+            out.append({"url": _display_url(url), "fetched_at": _cache_time(cache_before, url),
+                        "fetch_status": item.get("fetch_status"), "status": "reused",
                         "label": f"复用核查 {parent_id} 保存的页面" if parent_id else "复用保存的页面",
                         "from_run": parent_id})
         return out
+    same_store = cache_before is not None and cache_after is not None and Path(cache_before) == Path(cache_after)
     for url, item in _fetch_rows(after).items():
-        previous = old.get(url)
-        if previous is not None and previous.get("fetched_at") and previous.get("fetched_at") == item.get("fetched_at"):
-            status, label = "reused", "复用之前保存的页面（读取时间见右侧）"
-        elif previous is not None:
+        was = old.get(url)
+        then, now_at = _cache_time(cache_before, url), _cache_time(cache_after, url)
+        if was is not None and same_store and then and then == now_at and was.get("content_sha256") == item.get("content_sha256"):
+            status, label = "reused", "复用之前保存的页面副本，没有重新读取"
+        elif was is not None:
             status, label = "refetched", "之前读过，这次重新读取"
         else:
             status, label = "new", "这次新读取的页面"
-        out.append({"url": _display_url(url), "fetched_at": item.get("fetched_at"), "status": status, "label": label,
-                    "from_run": parent_id if status == "reused" else None})
+        out.append({"url": _display_url(url), "fetched_at": now_at, "fetch_status": item.get("fetch_status"),
+                    "status": status, "label": label, "from_run": parent_id if status == "reused" else None})
     return out
 
 
