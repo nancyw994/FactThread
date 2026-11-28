@@ -103,16 +103,16 @@
     <button class="new" id="new" type="button">＋ 新的核查</button>
     <input type="search" id="find" placeholder="搜索历史" aria-label="搜索历史">
     <ul id="history"></ul>
-    <div class="foot">历史只保存在这个浏览器里，不会上传。<br>其他页面：<a href="/check">单条核查</a> · <a href="/article">文章核查</a></div>
+    <div class="foot">历史保存在本机运行的 FactThread 服务器（data/web/）和这个浏览器里，可以删除；声明和网页片段会发给检索和模型服务。<br>其他页面：<a href="/check">单条核查</a> · <a href="/article">文章核查</a></div>
   </nav>
   <div id="app">
-    <div id="bar">
+    <header id="bar">
       <button id="menu" type="button" aria-label="打开历史">☰</button>
       <div class="grow" id="title">新的核查</div>
       <button id="theme" type="button" aria-label="切换明暗主题">◐</button>
-    </div>
+    </header>
     <main id="thread" aria-live="polite" aria-label="对话"><div class="col" id="col"></div></main>
-    <div id="composer">
+    <section id="composer" aria-label="输入要核查的内容">
       <form id="form">
         <textarea id="input" rows="2" maxlength="12000" placeholder="输入一条声明、粘贴一段文章，或粘贴一个网址" aria-label="要核查的内容" required></textarea>
         <div class="row">
@@ -132,7 +132,7 @@
           <button class="primary btn" id="send" type="submit">核查</button>
         </div>
       </form>
-    </div>
+    </section>
   </div>
 <script>
 (() => {

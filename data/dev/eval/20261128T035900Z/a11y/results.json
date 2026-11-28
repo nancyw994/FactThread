@@ -1,0 +1,86 @@
+{
+  "base": "http://127.0.0.1:8199",
+  "axe": "4.10.2",
+  "pages": {
+    "/chat (light)": {
+      "violations": [],
+      "passes": 34,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": 3,
+          "reasons": [
+            "Element content contains only non-text characters",
+            "Element's background color could not be determined because it's partially obscured by another element"
+          ]
+        }
+      ]
+    },
+    "/chat (dark)": {
+      "violations": [],
+      "passes": 34,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": 3,
+          "reasons": [
+            "Element content contains only non-text characters",
+            "Element's background color could not be determined because it's partially obscured by another element"
+          ]
+        }
+      ]
+    },
+    "/article (light)": {
+      "violations": [],
+      "passes": 31,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": 1,
+          "reasons": [
+            "Element's background color could not be determined because it's partially obscured by another element"
+          ]
+        }
+      ]
+    },
+    "/article (dark)": {
+      "violations": [],
+      "passes": 31,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": 1,
+          "reasons": [
+            "Element's background color could not be determined because it's partially obscured by another element"
+          ]
+        }
+      ]
+    },
+    "/check (light)": {
+      "violations": [],
+      "passes": 25,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": 1,
+          "reasons": [
+            "Element's background color could not be determined because it's partially obscured by another element"
+          ]
+        }
+      ]
+    },
+    "/check (dark)": {
+      "violations": [],
+      "passes": 25,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": 1,
+          "reasons": [
+            "Element's background color could not be determined because it's partially obscured by another element"
+          ]
+        }
+      ]
+    }
+  }
+}
