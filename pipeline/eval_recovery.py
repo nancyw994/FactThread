@@ -48,6 +48,7 @@ def replay(record: dict[str, Any], subspan: bool) -> dict[str, Any]:
     row = copy.deepcopy(record)
     for key in RESET:
         row.pop(key, None)
+    before = os.environ.get(recovery.SUBSPAN_ENV)
     os.environ[recovery.SUBSPAN_ENV] = "on" if subspan else "off"
     try:
         search_evidence._judge_record(
@@ -55,7 +56,10 @@ def replay(record: dict[str, Any], subspan: bool) -> dict[str, Any]:
             allow_paid=False, cache_dir=acquire_url.CACHE, complete=complete, sleeper=lambda s: None, rng=lambda: 0.5,
         )
     finally:
-        os.environ.pop(recovery.SUBSPAN_ENV, None)
+        if before is None:
+            os.environ.pop(recovery.SUBSPAN_ENV, None)
+        else:
+            os.environ[recovery.SUBSPAN_ENV] = before
     return row
 
 
@@ -66,11 +70,15 @@ def _selection(claim: str, url: str, fallback: bool) -> tuple[str, dict[str, Any
     page = json.loads(path.read_text(encoding="utf-8"))
     if page.get("fetch_status") not in {"ok", "truncated"} or not str(page.get("body") or "").strip():
         return "unreadable", None
+    before = os.environ.get(recovery.FALLBACK_ENV)
     os.environ[recovery.FALLBACK_ENV] = "on" if fallback else "off"
     try:
         row = acquire_url.evidence_for_claim(claim, page, claim_id="x")
     finally:
-        os.environ.pop(recovery.FALLBACK_ENV, None)
+        if before is None:
+            os.environ.pop(recovery.FALLBACK_ENV, None)
+        else:
+            os.environ[recovery.FALLBACK_ENV] = before
     passage = (row.get("passages") or [None])[0]
     return (row.get("status") or "?"), passage
 
@@ -153,9 +161,65 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pipeline_files", nargs="+", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--ids", default="", help="comma-separated claim ids for --live-fallback (e.g. a rate-limited retry)")
+    parser.add_argument("--live-fallback", action="store_true", help="LIVE: re-judge passage_not_found claims with fallback passages")
     args = parser.parse_args()
+    if args.live_fallback:
+        for path in args.pipeline_files:
+            rejudge_fallback(path, args.out, set(filter(None, args.ids.split(","))) or None)
+        return
     summary = run(args.pipeline_files, args.out)
     print(json.dumps({k: {kk: (len(vv) if kk == "regressions" else vv) for kk, vv in v.items()} for k, v in summary.items()}, indent=2))
+
+
+
+def rejudge_fallback(path: Path, out: Path, ids: set[str] | None = None) -> list[dict[str, Any]]:
+    """LIVE (one judge call per claim, plus repairs): claims with no passage under the shipped
+    selector get the fallback passages from the saved pages and one fresh judgement, both flags on.
+    Diagnostic only; uses whatever provider FACTTHREAD_PROVIDER selects. Stops on a provider credit error."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows: list[dict[str, Any]] = []
+    os.environ[recovery.FALLBACK_ENV] = "on"
+    os.environ[recovery.SUBSPAN_ENV] = "on"
+    try:
+        for rec in data["claims"]:
+            if rec.get("fetch_status") != "passage_not_found" or (ids and rec["id"] not in ids):
+                continue
+            row = copy.deepcopy(rec)
+            for key in RESET:
+                row.pop(key, None)
+            for f in row.get("fetches") or []:
+                if f.get("fetch_status") in {"ok", "truncated"} and f.get("url"):
+                    _, passage = _selection(row["claim"], f["url"], True)
+                    f["passage"] = passage
+            if not any(f.get("passage") for f in row.get("fetches") or []):
+                rows.append({"id": rec["id"], "gold": rec.get("human_label"), "status": "no_fallback_passage"})
+                continue
+            search_evidence._judge_record(
+                row, getter=_no_network, judge="llm", model=None, allow_openrouter_fallback=False, allow_paid=False,
+                cache_dir=acquire_url.CACHE, complete=None, sleeper=__import__("time").sleep, rng=lambda: 0.5,
+            )
+            usage = row.get("call_usage") or {}
+            item = {
+                "id": rec["id"], "gold": rec.get("human_label"), "judge_status": row.get("judge_status"),
+                "verdict": row.get("verdict"), "citation_passed": row.get("citation_passed"),
+                "passages": len(row.get("passages") or []), "calls": usage.get("calls"),
+                "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
+                "served_models": usage.get("served_models"),
+            }
+            rows.append(item)
+            print(json.dumps(item), flush=True)
+            text = json.dumps(row.get("limitations") or []) + json.dumps(row.get("judge_requests") or [])
+            if row.get("judge_status") not in {"completed", "validation_failed"} and any(w in text.lower() for w in ("credit", "quota", "402", "billing")):
+                print("STOP: provider credit/quota error", flush=True)
+                break
+    finally:
+        os.environ.pop(recovery.FALLBACK_ENV, None)
+        os.environ.pop(recovery.SUBSPAN_ENV, None)
+    out.mkdir(parents=True, exist_ok=True)
+    suffix = "_" + "_".join(sorted(ids)) if ids else ""
+    (out / f"rejudge_{path.parent.name}_{path.stem}{suffix}.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+    return rows
 
 
 if __name__ == "__main__":
