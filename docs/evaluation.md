@@ -278,6 +278,58 @@ Supported misses (gold `supported` = 13): iterative found 3 (`fs02`, `fs04`, `fs
 
 Limits: N=40, intervals still wide, though the paired CI vs shipped now excludes 0; round 2 searched the live web on the same day as round 1; the 6 citation-validation failures never got a second chance; accuracy vs `direct` is a tie and is limited by unpublished verdicts, not by false-supported.
 
+### 3A.9c No-verdict root cause and recovery flags (2026-11-28; offline replay + small live re-judge; diagnostic only)
+
+**fresh_set_v1 is consumed** (§3A.9b). Everything below that uses it is diagnosis, not confirmation; neither flag is turned on from these numbers. Run directory `data/dev/eval/20261128T074013Z/` (local only: `recovery/passages_local.md` holds third-party text; committed docs list ids and categories only). Code: `pipeline/recovery.py`, `pipeline/eval_recovery.py`, tests `tests/test_recovery.py`.
+
+**Root cause, iterative arm (15 no_verdict).**
+
+| cause | claims | detail |
+|---|---|---|
+| citation: verbatim sub-quote, passage offsets copied | 5: `fs05`, `fs20`, `fs30`, `fs34`, `fs38` | the judge quoted one sentence of a supplied passage but kept the passage's own start/end; exact validation rejected a quote that is verbatim in the packet (initial and repair replies) |
+| citation: altered quote | 1: `fs07` | one word changed in the quote; correctly rejected, stays rejected |
+| citation: ellipsis / whitespace-Unicode / spanning passages / outside packet | 0 | none observed on this set |
+| passage: anchors split across paragraphs or written another way | 4: `fs09`, `fs21`, `fs22`, `fs37` | the shipped selector needs **every** anchor (each %, $ amount, full date, quoted phrase) in one paragraph; compound claims put them in different paragraphs/pages, pages write "Oct. 30, 2025", "June 5", "US$449"; for a refuted claim the wrong value is by definition not on the page, so the gate can never pass. The cached pages did contain the deciding sentences |
+| passage: date anchor absent | 1: `fs06` | page says "Monday's ceremony", not the full date |
+| passage: no anchors, token-share gate (>= 50% of claim tokens) | 3: `fs03`, `fs23`, `fs31` | long speculative claims; pages had related context but nothing deciding (all gold insufficient) |
+| fetch failed | 1: `fs08` | HTTP 402/403, not addressed |
+
+Chunking, boilerplate stripping and length cut-offs were not the cause on any of the 8.
+
+**Changes (generic; both flags default off).**
+
+* `FACTTHREAD_CITATION_SUBSPAN` (`subspan-1`): only **after the repair call has also failed**, a ref whose start/end equal a supplied span's and whose quote is a substring of that span (>= 20 non-space chars) gets the exact offsets of that substring. The quote text is never changed; the ref must then pass the same exact `body[start:end] == quote` check, and the move is recorded (`anchor_repair`, `accepted_by`). No whitespace/Unicode normalisation (it would mean substituting page text for the model's quote; 0 cases needed it here). Altered words, invented/shifted/empty offsets, quotes spanning passages, text outside the packet and other sources still fail closed. A reply that passes today is never replaced (an earlier draft that re-anchored the initial reply changed `hard_python_sup` from a correct repaired `supported` to the initial `insufficient_evidence`; hence last-resort only).
+* `FACTTHREAD_PASSAGE_FALLBACK` (`passage-fallback-1`): only when the shipped selector finds nothing on a page, rank the page's units with BM25 (`passages.py`, number-aware tokens) with month abbreviations folded for ranking, and take the best unit passing `passages.passes_gate` (>= 3 and >= 40% of the claim's distinct tokens). Exact slice; pages where the shipped selector finds a passage are untouched.
+
+No prompt change, no label change, no claim ids or topics in code.
+
+**Offline replay (saved judge replies through the shipped post-processing; mechanical, not a prompt effect).**
+
+| run | validation_failed → published (correct) | no-passage claims → >= 1 fallback passage | completed verdicts changed | existing passages changed |
+|---|---|---|---|---|
+| fresh iterative | 6 → 5 (5/5: 3 supported, 2 refuted); `fs07` still rejected | 8/8 passage_not_found (+ `fs08` fetch-failed: 0) | 0 of 21 replayed | 0 |
+| fresh shipped | 6 → 5 (5/5) | 12 of 13 passage_not_found | 0 of 25 | 0 |
+| hard set shipped (11-19 and 11-27 runs) | 0 failures | `hard_melissa_ref` 1 of 2 (`hard_python_downloads` 0) | 0 of 21 | 0 |
+| hard set iterative (11-27) | 0 failures | 0 of 1 | 0 of 15 | 0 |
+
+Round-2-adopted iterative claims (10 fresh, 7 hard) were not replayed (the saved packet mixes rounds). The off-by-default multi-passage arm's 6 hard-set failures classify as 2 sub-quote only, 1 whitespace-only, 3 altered/ellipsis; its replay is not faithful (packet rebuilt at 1 passage/page), so no recovery number is claimed.
+
+**Regression checks.** Full suite 565 OK with defaults. With both flags on: Slice 5 citation fixtures unchanged — L2 known-bad flagged **40/49** (14/14 cross-claim, 5/7 minimal pair, 0/1 packets_wrong, 21/27 gold-negative), L1 tests (fake URL, unread URL, altered quote, quote from another page) pass; `test_bad_citation_is_not_published` passes. Full suite with both flags on: 564/565; the one difference is by design: the frozen passage harness pins `production_current` == `production_legacy`, and with the fallback the shipped selector's hit@1 on the frozen passage set (§3A.6) goes from 19 to 20.
+
+**Live re-judge (Cerebras `gpt-oss-120b`, $5 trial credit only, paid off, no OpenRouter; both flags on; one judgement per claim with fallback passages from the saved pages).** 15 calls, about 38 300 prompt + 17 900 completion tokens (provider cost not reported). One mid-run 429 on `fs21`, retried once.
+
+| claim | gold | before | after |
+|---|---|---|---|
+| `fs03` `fs06` `fs23` `fs31` | insufficient | no_verdict | insufficient (4/4 correct) |
+| `fs21` `fs22` | refuted | no_verdict | refuted (2/2 correct) |
+| `fs37` | supported | no_verdict | **refuted (confident error)** |
+| `fs09` | supported | no_verdict | validation_failed (still no verdict) |
+| `hard_melissa_ref` (hard set) | refuted | no_verdict | refuted (correct) |
+
+False-supported stays 0. Diagnostic projection only (consumed set, mixed replay + re-judge): iterative on fresh_set_v1 would go from 17/40 to about 28/40 with one new confident wrong `refuted`; hard-set shipped from 15/23 to 16/23, iterative unchanged. The 5 gold-supported claims published as `insufficient_evidence` (`fs10`, `fs12`, `fs16`, `fs24`, `fs28`) are judge decisions, not touched by either flag.
+
+**Decision.** Both flags stay **off** by default. They meet the mechanical bar (no existing verdict or passage changes; fail-closed fixtures hold), but the gain was found on a consumed set and the fallback added one confident error in 8. Turning either on needs one pre-registered run on a new labelled set (criterion as §3A.9: false-supported not up, accuracy ≥ 0, recall up, no claim loses a verdict). Sub-span is the lower-risk candidate.
+
 ### 3A.10 Provenance / syndication clustering (Slice 8; offline; labels fixed before scoring)
 
 **Pre-registered before the scorer ran (2026-11-27).**
