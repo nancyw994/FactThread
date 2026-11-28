@@ -661,8 +661,14 @@ class App:
             except Exception:  # noqa: BLE001 — a reuse report must not hide the verdict
                 traceback.print_exc()
         self.store.update_run(job["id"], status="done", pipeline=_storable(result), view=job["view"], meta=job.get("meta"))
-        self._emit(job, "result", {"view": self.snapshot(job["id"])})
+        self._emit(job, "result", {"view": self._safe_snapshot(job["id"])})
         self._emit(job, "status", {"status": "done"})
+
+    def _safe_snapshot(self, job_id: str) -> dict[str, Any] | None:
+        try:
+            return self.snapshot(job_id)
+        except KeyError:  # deleted while it ran
+            return None
 
     # ------------------------------------------------------------------ Slice 12: runs, events, cancel
     def _blank_view(self, claim: str) -> dict[str, Any]:
@@ -744,7 +750,7 @@ class App:
         except OSError:
             pass
         self.store.update_run(job["id"], status="cancelled", pipeline=_storable(previous), view=job["view"])
-        self._emit(job, "status", {"status": "cancelled", "view": self.snapshot(job["id"])})
+        self._emit(job, "status", {"status": "cancelled", "view": self._safe_snapshot(job["id"])})
 
     def cancel(self, job_id: str) -> dict[str, Any]:
         with self.lock:
