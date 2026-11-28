@@ -33,6 +33,7 @@ import citation_audit  # noqa: E402
 import compound  # noqa: E402
 import provenance  # noqa: E402
 import injection  # noqa: E402
+import ingest_document  # noqa: E402
 import iterative  # noqa: E402
 import articles as article_mode  # noqa: E402
 import claim_card  # noqa: E402
@@ -43,6 +44,7 @@ PAGE = WEB / "check.html"
 ARTICLE_PAGE = WEB / "article.html"
 CHAT_PAGE = WEB / "chat.html"
 JOBS = ROOT / "data" / "web" / "jobs"
+UPLOADS = ROOT / "data" / "web" / "uploads"
 VERDICTS = acquire_url.VERDICTS
 VERDICT_LABELS = {
     "supported": "支持",
@@ -371,7 +373,13 @@ class App:
         cache_dir: Path | None = None,
         sleeper: Callable[[float], None] | None = None,
         rng: Callable[[], float] | None = None,
+        ingest: Callable[..., dict[str, Any]] | None = None,
+        uploads_dir: Path | None = None,
     ) -> None:
+        self.ingest = ingest or ingest_document.ingest
+        self.uploads_dir = uploads_dir or ((jobs_dir.parent / "uploads") if jobs_dir is not None else UPLOADS)
+        self.uploads: dict[str, dict[str, Any]] = {}
+        self._ingest_slots = threading.BoundedSemaphore(2)
         self.search = search
         self.getter = getter
         self.complete = complete
@@ -393,7 +401,57 @@ class App:
             articles_dir=(jobs_dir.parent / "articles") if jobs_dir is not None else (JOBS.parent / "articles"),
             sleeper=sleeper,
             rng=rng,
+            documents=self.get_document,
         )
+
+    def upload_info(self) -> dict[str, Any]:
+        return {
+            "max_bytes": ingest_document.MAX_UPLOAD_BYTES,
+            "max_chars": ingest_document.MAX_TEXT_CHARS,
+            "accepted": ["application/pdf", "image/png", "image/jpeg", "image/webp"],
+            "ocr": ingest_document.ocr_status(),
+            "authenticity_notice": ingest_document.AUTHENTICITY_NOTICE,
+        }
+
+    def upload(self, data: bytes, filename: Any = None) -> dict[str, Any]:
+        """Parse one uploaded PDF/image into reviewable text. The file itself is never kept."""
+        if not self._ingest_slots.acquire(blocking=False):
+            raise RuntimeError("busy")
+        try:
+            document = self.ingest(data, filename)
+        finally:
+            self._ingest_slots.release()
+        upload_id = None
+        if document.get("ok"):
+            upload_id = _job_id()
+            self.uploads[upload_id] = document
+            try:
+                self.uploads_dir.mkdir(parents=True, exist_ok=True)
+                (self.uploads_dir / f"{upload_id}.json").write_text(
+                    json.dumps(document, ensure_ascii=False), encoding="utf-8"
+                )
+            except OSError:
+                pass  # still usable from memory; only restart-survival is lost
+        out = ingest_document.public_summary(document)
+        out["upload_id"] = upload_id
+        out["text"] = document.get("text") or ""
+        out["injection"] = document.get("injection")
+        return out
+
+    def get_document(self, upload_id: str) -> dict[str, Any] | None:
+        if not re.fullmatch(r"[0-9a-f]{16}", str(upload_id or "")):
+            return None
+        if upload_id in self.uploads:
+            return self.uploads[upload_id]
+        path = self.uploads_dir / f"{upload_id}.json"
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if isinstance(document, dict) and document.get("ok"):
+            self.uploads[upload_id] = document
+            return document
+        return None
 
     def fetch_article(self, url: Any) -> dict[str, Any]:
         """Fetch a user-supplied article URL and return its body text for review."""
@@ -567,6 +625,8 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             if path == "/article":
                 body = ARTICLE_PAGE.read_bytes()
                 return self._send(200, body, "text/html; charset=utf-8")
+            if path == "/api/upload-info":
+                return self._send_json(200, app.upload_info())
             if path.startswith("/api/articles/"):
                 article_id = path.removeprefix("/api/articles/").strip("/")
                 if not article_id or "/" in article_id:
@@ -585,6 +645,8 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
+            if path == "/api/upload":
+                return self._upload()
             try:
                 payload = self._read_json()
             except ValueError as exc:
@@ -598,7 +660,9 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/articles":
                     return self._send_json(
                         202,
-                        app.articles.start_extract(payload.get("text"), payload.get("article_source_url")),
+                        app.articles.start_extract(
+                            payload.get("text"), payload.get("article_source_url"), payload.get("upload_id")
+                        ),
                     )
                 if path.startswith("/api/articles/") and path.endswith("/check"):
                     article_id = path.removeprefix("/api/articles/").removesuffix("/check").strip("/")
@@ -632,6 +696,33 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
 
         def log_message(self, fmt: str, *args: Any) -> None:
             return
+
+        def _upload(self) -> None:
+            """Raw file body (not JSON); the name travels in X-Filename, percent-encoded."""
+            from urllib.parse import unquote
+
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                length = -1
+            if length <= 0:
+                return self._send_json(400, {"error": "没有收到文件。", "failure": "empty_file"})
+            if length > ingest_document.MAX_UPLOAD_BYTES:
+                self.close_connection = True  # do not read the oversized body
+                return self._send_json(413, {
+                    "error": ingest_document.REASONS["too_large"], "failure": "too_large",
+                    "parse_status": "failed", "reason": ingest_document.REASONS["too_large"],
+                })
+            data = self.rfile.read(length)
+            if len(data) != length:
+                return self._send_json(400, {"error": "上传被中断。", "failure": "empty_file"})
+            try:
+                result = app.upload(data, unquote(self.headers.get("X-Filename") or ""))
+            except RuntimeError:
+                return self._send_json(503, {"error": "正在解析其他文件，请稍后再试。", "failure": "busy"})
+            if not result.get("ok"):
+                result["error"] = result.get("reason")
+            return self._send_json(200 if result.get("ok") else 422, result)
 
         def _read_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length") or "0")

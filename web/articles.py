@@ -17,6 +17,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit, urlunsplit
 
 import extract_claims
+import ingest_document
 import search_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,7 +138,9 @@ class ArticleBook:
         articles_dir: Path | None = None,
         sleeper: Callable[[float], None] | None = None,
         rng: Callable[[], float] | None = None,
+        documents: Callable[[str], dict[str, Any] | None] | None = None,
     ) -> None:
+        self.documents = documents
         self.view = view
         self.extract_complete = extract or provider_extract
         self.search = search
@@ -153,8 +156,16 @@ class ArticleBook:
         self.lock = threading.Lock()
         self._restore()
 
-    def start_extract(self, text: str, article_source_url: Any = None) -> dict[str, Any]:
+    def start_extract(self, text: str, article_source_url: Any = None, upload_id: Any = None) -> dict[str, Any]:
         article_text = _article(text)
+        document = None
+        if upload_id:
+            document = self.documents(str(upload_id)) if self.documents else None
+            if not document or not document.get("ok"):
+                raise ValueError("上传的文件已失效，请重新上传。")
+            upload_id = str(upload_id)
+        else:
+            upload_id = None
         source_url = _source_url(article_source_url)
         digest = _sha(article_text)
         fingerprint = _extraction_fingerprint()
@@ -165,6 +176,7 @@ class ArticleBook:
                     for item in self.articles.values()
                     if item["text_sha"] == digest
                     and _canonical_url(item.get("article_source_url")) == _canonical_url(source_url)
+                    and item.get("source_document_id") == upload_id
                     and item["status"] in {"extracted", "done"}
                     and item.get("extraction_fingerprint") == fingerprint
                 ),
@@ -179,6 +191,8 @@ class ArticleBook:
             "text_sha": digest,
             "extraction_fingerprint": fingerprint,
             "article_source_url": source_url,
+            "source_document_id": upload_id,
+            "source_document": document,
             "status": "running",
             "phase": "extract",
             "error": None,
@@ -266,6 +280,8 @@ class ArticleBook:
                 "article_source_url": article.get("article_source_url"),
                 "candidates": list(article.get("candidates") or []),
             }
+            article_text_now = article["text"]
+            document = article.get("source_document")
         claims = []
         cooling = False
         retry_at = None
@@ -293,6 +309,8 @@ class ArticleBook:
                 if _cooling(record):
                     cooling = True
             shown["candidate_id"] = item["candidate_id"]
+            if document and candidate:
+                shown["source_locator"] = ingest_document.locate(document, article_text_now, candidate.get("source_ranges") or [])
             claims.append(shown)
             if _unfinished(record):
                 unfinished = True
@@ -306,7 +324,8 @@ class ArticleBook:
             "uncovered_sentences": shown_article.get("uncovered_sentences") or [],
             "text_sha": shown_article["text_sha"],
             "article_source_url": shown_article.get("article_source_url"),
-            "candidates": [_candidate_view(item) for item in shown_article["candidates"]],
+            "candidates": [_candidate_with_locator(item, document, article_text_now) for item in shown_article["candidates"]],
+            "source_document": ingest_document.public_summary(document) if document else None,
             "selected": [item["candidate_id"] for item in selection],
             "claims": claims,
             "can_continue": unfinished and not cooling and status != "running",
@@ -453,6 +472,8 @@ class ArticleBook:
             "text_sha": article["text_sha"],
             "extraction_fingerprint": article.get("extraction_fingerprint"),
             "article_source_url": article.get("article_source_url"),
+            "source_document_id": article.get("source_document_id"),
+            "source_document": article.get("source_document"),
             "candidates": article.get("candidates") or [],
             "selection": article.get("selection") or [],
             "records": article.get("records") or {},
@@ -525,6 +546,8 @@ class ArticleBook:
                     "text_sha": digest,
                     "extraction_fingerprint": saved.get("extraction_fingerprint"),
                     "article_source_url": _source_url(saved.get("article_source_url")),
+                    "source_document_id": saved.get("source_document_id") if isinstance(saved.get("source_document"), dict) else None,
+                    "source_document": saved.get("source_document") if isinstance(saved.get("source_document"), dict) else None,
                     "status": status,
                     "phase": None,
                     "error": saved.get("error"),
@@ -580,6 +603,13 @@ def _candidate_view(claim: dict[str, Any]) -> dict[str, Any]:
             and not missing_context
         ),
     }
+
+
+def _candidate_with_locator(claim: dict[str, Any], document: dict[str, Any] | None, text: str) -> dict[str, Any]:
+    view = _candidate_view(claim)
+    if document:
+        view["source_locator"] = ingest_document.locate(document, text, claim.get("source_ranges") or [])
+    return view
 
 
 def _unfinished(record: dict[str, Any] | None) -> bool:
