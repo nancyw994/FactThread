@@ -1,0 +1,19 @@
+{
+  "runs": [
+    {
+      "system": "direct",
+      "run_dir": "/Users/nancywu/FactThread/data/dev/eval/20261128T062855Z/fresh_set_v1",
+      "started": "2026-11-28T06:28:55+00:00"
+    },
+    {
+      "system": "shipped",
+      "run_dir": "/Users/nancywu/FactThread/data/dev/eval/20261128T062855Z/fresh_set_v1",
+      "started": "2026-11-28T06:38:57+00:00"
+    },
+    {
+      "system": "iterative",
+      "run_dir": "/Users/nancywu/FactThread/data/dev/eval/20261128T062855Z/fresh_set_v1",
+      "started": "2026-11-28T07:01:49+00:00"
+    }
+  ]
+}
