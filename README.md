@@ -53,13 +53,13 @@ The harness reports macro-F1, false-supported rate, abstention/coverage, citatio
 ## What is where
 
 ```text
-web/        check_server.py (HTTP + job registry), articles.py (article mode), chat.html, check.html, article.html
+web/        check_server.py (HTTP + run registry, SSE, cancel, follow-ups), store.py (SQLite history), articles.py (article mode), chat.html, check.html, article.html
 pipeline/   safe_fetch.py (SSRF guard), article_text.py, extract_claims.py, search_evidence.py,
             acquire_url.py, acquire_evidence.py, judge_evidence.py, verdicts.py, claim_card.py,
             passages.py (BM25/RRF candidates, evaluated not wired), eval_run.py / eval_metrics.py / eval_loaders.py (harness)
 config/     prompts, schemas (claim_card.v1.json, contracts.v1.json), source_tiers.yaml
 data/dev/   frozen baselines, regression and held-out sets, fixtures (never rewritten by the app)
-data/web/   saved jobs and articles from the local server (gitignored)
+data/web/   saved jobs, articles, uploads and factthread.db (conversation/run history) from the local server (gitignored)
 docs/       spec, architecture, evaluation, research
 scripts/    llm_client.py (provider routing; Groq first, paid/OpenRouter gated off)
 verify/ skills/   first-generation essay demo (see below)
@@ -85,6 +85,7 @@ A short dated record of what was built and measured. Numbers are copied from `do
 - **2026-11-27.** Slice 8, provenance / syndication clustering (`c452a3d`; §3A.10). Pairwise precision 0.80 [0.55, 0.93] (12/15), recall 0.92 [0.67, 0.99] (12/13), 0 fabricated wire names. **Display default-on (provisional)**; the verdict hook **stays off** (0 hard-set label changes).
 - **2026-11-27.** Slice 10, prompt-injection fixtures and hardening (`2c44989`; criterion in §3A.11). 16 invented fixtures labelled before scoring; untrusted-data delimiters (`judge-evidence-v2`), hidden/invisible-text sanitizer, injection flag on the card (display-only). Offline: 16/16 stand-in attacks caught. Live Groq judge: attack success **0/16 before** and **0/16 after** wrap+sanitize. Live hard-set re-judge, same retrieval, Cerebras `gpt-oss-120b` trial (not Groq; the 0.65 shipped number is a different provider and is not the control): legacy v1 prompt 0.61 [0.39, 0.83], v2 wrap 0.57 [0.35, 0.78], paired −0.04 [−0.13, 0.00], false-supported **0/14** on both. Pre-registered re-judge criterion (FS must not rise) **holds**; v2 is not an accuracy gain. Run `data/dev/eval/20261128T024020Z`.
 - **2026-11-27.** Slice 11, PDF / scan / image input (`779ff87`, `b84f173`, `5e32d55`). Local, sandboxed parsing: `pypdf` text layer, `pypdfium2` + local OCR for pages without text; magic-byte type check, 10 MB / 50-page / 40 MP caps, child-process limits and (macOS) a no-network sandbox; encrypted, malformed, bomb-like and unsupported files fail with a visible reason. Every page keeps its number, text-layer-vs-OCR method and OCR line boxes; article candidates and claim cards show "第 N 页（OCR 识别，需对照原图）" and an edited-away quote reports "cannot locate" rather than a guessed page. Measured caveat: Apple Vision reports confidence 1.0 on misread lines, so Vision OCR is always labelled low-confidence and shows no percentage; tesseract could not be installed here (brew permissions), so its path is unit-tested only. Images carry a standing "OCR does not prove authenticity" notice. Synthetic fixtures only; 456 tests OK. Not yet: uploaded files as claim evidence (Slice 12), upload on the single-claim page.
+- **2026-11-27.** Slice 12, conversations and follow-ups (`1ed62ba`, `9eaf0dc`, `72547cb`, `3b7bba1`; `docs/architecture.md` §1.6). SQLite history (`data/web/factthread.db`, gitignored) for conversations, messages, runs, run events and feedback; restart-safe, in-flight runs come back `interrupted` with no verdict. SSE progress per run with resume by event id. Cancel stops every further search, fetch and model call (checked before each one and in back-off sleeps); an answer that arrives after cancel is discarded and nothing is published. Follow-ups are linked runs that list which evidence they reused and when it was read: compare evidence and find primary source (offline), challenge (stored pages + independent counter-search; the user's argument is not sent to the model), recheck (fresh reads; a past "as of" date is noted as not reproducible), and an uploaded PDF/image as the only evidence with page/OCR locators, labelled as the user's own material. Export (Markdown/JSON), feedback, deletion of a conversation and its artifacts. No live model calls were made; 470 tests OK. Not yet: cancel and follow-ups for article-mode claims, auth.
 
 ## First-generation essay demo (legacy)
 

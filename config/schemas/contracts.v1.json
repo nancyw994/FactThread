@@ -34,31 +34,31 @@
     },
     "ClaimCard": {"implemented_as": "implemented: pipeline/claim_card.py", "$ref": "factthread.claim_card/1"},
     "Conversation": {
-      "implemented_as": "browser-only: web/chat.html keeps conversations in localStorage; no server entity",
+      "implemented_as": "implemented (Slice 12): web/store.py table conversations; GET /api/conversations/{id} returns messages + runs; the browser keeps a cache",
       "type": "object",
       "required": ["id", "title", "created_at", "messages"],
       "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "created_at": {"type": "string"}, "messages": {"type": "array", "items": {"$ref": "#/$defs/Message"}}}
     },
     "Message": {
-      "implemented_as": "browser-only (web/chat.html)",
+      "implemented_as": "implemented (Slice 12): web/store.py table messages (role, kind claim|followup|run, text, run_id, meta)",
       "type": "object",
       "required": ["role", "kind"],
       "properties": {"role": {"enum": ["user", "assistant"]}, "kind": {"enum": ["text", "claim_job", "article", "note"]}, "text": {"type": "string"}, "ref": {"type": "string", "description": "job or article id on the server"}}
     },
     "VerificationRun": {
-      "implemented_as": "partial: single-claim job (web/check_server.App.jobs) and article (web/articles.ArticleBook); no unified run id, budgets or cancel",
+      "implemented_as": "partial (Slice 12): single-claim and follow-up runs in web/store.py table runs with status running|cancelling|done|error|cancelled|interrupted, cancel and idempotency keys; article checks (web/articles.ArticleBook) are not runs yet; no budgets/mode",
       "type": "object",
       "required": ["id", "mode", "status"],
       "properties": {"id": {"type": "string"}, "mode": {"enum": ["quick", "deep", "research"]}, "status": {"enum": ["not_started", "running", "pending", "completed", "failed", "skipped", "cancelled"]}, "budgets": {"type": "object"}}
     },
     "AgentTrace": {
-      "implemented_as": "todo: only per-stage status (search/fetch/judge) is recorded",
+      "implemented_as": "partial (Slice 12): web/store.py table events (seq, run_id, type status|stage|result, data) streamed as SSE; no per-role detail",
       "type": "object",
       "required": ["run_id", "role", "event", "at"],
       "properties": {"run_id": {"type": "string"}, "role": {"type": "string"}, "event": {"type": "string"}, "at": {"type": "string"}, "detail": {"type": "string"}}
     },
     "UserFeedback": {
-      "implemented_as": "todo (human review lives in verify/ files only)",
+      "implemented_as": "partial (Slice 12): web/store.py table feedback (run_id, rating helpful|not_helpful|wrong_verdict|bad_citation, note); keyed by run, not claim",
       "type": "object",
       "required": ["claim_id", "kind"],
       "properties": {"claim_id": {"type": "string"}, "kind": {"enum": ["agree", "disagree", "challenge", "new_evidence"]}, "note": {"type": "string"}}
