@@ -452,7 +452,7 @@ def _adopt(case: dict[str, Any], index: int, old: dict[str, Any] | None) -> dict
     record["fetches"] = list(saved.get("fetches") or [])
     record["passages"] = list(saved.get("passages") or [])
     record["sources"] = list(saved.get("sources") or [])
-    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page", "retrieval_rounds", "compound"):
+    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page", "retrieval_rounds", "compound", "provenance"):
         if field in saved:
             record[field] = saved[field]
     record["human_label"] = case.get("human_label", saved.get("human_label"))

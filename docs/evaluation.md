@@ -242,6 +242,36 @@ Compound policy: on the 2 compound claims it changed one label, `hard_worldcup_s
 
 Caveats: (a) the hard set has now been used for four changes, so this is a reuse/overfitting risk and the gain must be confirmed on newly labelled claims before it is trusted; (b) round 2 searched the web on 2026-11-27, about a week after round 1, so part of the gain may come from new pages, not the method; (c) the gain comes from 4 discordant claims; (d) the one new error is a confident wrong `refuted` on a gold-insufficient claim, which is the main risk of turning abstentions into verdicts.
 
+### 3A.10 Provenance / syndication clustering (Slice 8; offline; labels fixed before scoring)
+
+**Pre-registered before the scorer ran (2026-11-27).**
+
+Design under test (`pipeline/provenance.py`, `provenance-1`): stdlib clustering of fetched/cited pages by canonical URL, word-shingle Jaccard on boilerplate-stripped text, named wire/press-release bylines, "according to X" only when X matches another page's publisher or named origin and the texts overlap, and same-publisher high overlap. Thresholds (shingle n=5; same-text Jaccard 0.50 / intersection 30; same-publisher 0.45 / 30; shared-wire or according-to 0.18 / 15; short pages are not compared by text) were fixed in code before this run. A cluster's `origin` is a byline name, a publisher domain, or null; unknown stays unknown — the detector must not invent a wire name.
+
+Display: the claim card's independence dimension counts origin clusters, not raw hosts; independence still never exceeds medium; when a cited page could not be compared, independence is `unknown` rather than assumed independent. Verdicts and skeptic corroboration (S1→S2 when both arms cite one origin) are behind `FACTTHREAD_PROVENANCE_VERDICTS` (default off).
+
+Labels: `data/dev/eval/provenance_labels.json` (46 cached pages from saved runs; metadata and hashes only, no vendored page text). Gold same-origin clusters were written from a single-labeller reading of the local page cache before this scorer existed; they are not to be edited to fit the output. Metrics: pairwise same-origin precision and recall (Wilson 95% CI and bootstrap 95% CI over pairs), BCubed precision/completeness, named-wire origin accuracy, count of fabricated wire names (target 0), and offline hard-set impact (how often host-count would overstate independence; published-verdict changes if the flag is turned on).
+
+**Ship criterion (pre-registered):** (1) Display clustering may stay on if pairwise precision is ≥ 0.80 (false same-origin merges are the costly error) and fabricated wire names are 0; recall may be lower (conservative misses are acceptable). (2) The verdict flag is default-on only if, on the saved hard set, published labels do not get worse: false-supported does not rise and accuracy is ≥ shipped. Otherwise the flag stays off and the result is recorded.
+
+**Results** (`data/dev/eval/20261128T001715Z/provenance`, offline, no model call; 46/46 labelled pages present in the local cache; bodies not written to the result file):
+
+| metric | value |
+|---|---|
+| pairwise precision (Wilson 95%) | 0.80 [0.55, 0.93] (12/15) |
+| pairwise recall (Wilson 95%) | 0.92 [0.67, 0.99] (12/13) |
+| bootstrap 95% (over 1 035 pairs) | precision 0.80 [0.56, 1.00]; recall 0.92 [0.73, 1.00] |
+| BCubed precision / completeness | 0.93 / 0.98 |
+| named-wire origin accuracy | 2/2 |
+| fabricated wire names | 0 |
+
+Gold same-origin pairs: 13 of 1 035. Errors, left as-is (labels were not edited after scoring): one miss (the Python 3.14.0 announcement cross-posted from the Insider blog to Discussions, Jaccard 0.41, just under the same-publisher threshold); three false merges of related official pages that share a lot of leftover template or announcement text (blog announcement vs the 3.14.0 release page; two NASA Earthdata topic pages; two CERN “birth of the web” pages).
+
+Hard-set impact (saved shipped / skeptic / multi_passage records, N=23, offline): host-count would not have overstated independence on any claim in this set (the cited pages on those claims really are distinct origins). Turning the verdict flag on changes 0 adjudication rules and 0 published labels; accuracy and false-supported are therefore unchanged (shipped 0.65, false-supported 0/14).
+
+**Decision:** Display clustering **meets the pre-registered precision bar at the point estimate** (0.80) with 0 fabricated origins, and is **default-on for the claim card**. The interval is wide (only 15 predicted-positive pairs), so this is provisional; the three false merges of related official pages are the main residual risk (understating independence). The verdict flag **stays off**: it does not change any hard-set label, so there is no measured benefit, and the default remains display-only.
+
+
 ## 4. How to run
 
 ```bash
@@ -254,6 +284,8 @@ env -u FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS .venv/bin/python -m unittest dis
 # Hard-set A/B (resumes per claim; 429 waits are logged to stderr): pipeline/eval_hard.py --systems direct,shipped,multi_passage,skeptic [--run-dir DIR]; re-score offline with --score DIR
 FACTTHREAD_OPENROUTER_FALLBACK=false FACTTHREAD_ALLOW_PAID=false .venv/bin/python pipeline/eval_run.py --live-judge heldout --live-limit 12 --direct-baseline
 
+# Slice 8 provenance clustering, offline (needs the local page cache; writes data/dev/eval/<UTC>/provenance/)
+.venv/bin/python pipeline/eval_provenance.py
 # Slice 7 iterative retrieval, live on the hard set (copy pipeline_shipped.json + direct.json into a new run dir first)
 FACTTHREAD_OPENROUTER_FALLBACK=false FACTTHREAD_ALLOW_PAID=false caffeinate -i .venv/bin/python -u pipeline/eval_hard.py --systems iterative --run-dir data/dev/eval/<UTC>/hard_set
 # Citation audit layer 2, offline (saved outputs only; writes data/dev/eval/<UTC>/citation_audit/)
@@ -276,7 +308,7 @@ Before any new online run: freeze the checkpoints/labels first, record prompt sh
 
 Same model and budget for every arm (Spec §10); report macro-F1, false-supported rate, abstention risk–coverage, latency p50/p95, tokens per checked claim, bootstrap CIs:
 
-1. direct LLM (no retrieval) → single-agent RAG (current pipeline) → + skeptic arm → + provenance dedup → + citation audit L2 → + bounded iterative retrieval. *Status: direct LLM, single-agent RAG, + multi-passage and + skeptic measured on the 23-claim hard set (§3A.7): retrieval helps (+0.39), neither added arm met the default-on bar; citation audit L2 v1 (lexical) measured offline on saved outputs (§3A.8): 0 hard-set verdicts change under enforce; iterative retrieval measured live (§3A.9): +0.09 [−0.09, 0.26] accuracy, false-supported 0/14, coverage +0.17, default-on (provisional); provenance dedup does not exist yet;*
+1. direct LLM (no retrieval) → single-agent RAG (current pipeline) → + skeptic arm → + provenance dedup → + citation audit L2 → + bounded iterative retrieval. *Status: direct LLM, single-agent RAG, + multi-passage and + skeptic measured on the 23-claim hard set (§3A.7): retrieval helps (+0.39), neither added arm met the default-on bar; citation audit L2 v1 (lexical) measured offline on saved outputs (§3A.8): 0 hard-set verdicts change under enforce; iterative retrieval measured live (§3A.9): +0.09 [−0.09, 0.26] accuracy, false-supported 0/14, coverage +0.17, default-on (provisional); provenance clustering measured offline (§3A.10): pairwise precision 0.80 [0.55, 0.93], recall 0.92, 0 fabricated origins, display default-on, verdict flag off (0 hard-set label changes);*
 2. passage selection: current scorer vs BM25 ⊕ current (RRF) on a frozen passage set. *Status: done on 27 pairs (§3A.6); the ranking gain is real but not usable until more than one passage per page reaches the judge. The BBC navigation-chrome and Reuters-401 pages are not in the saved cache and remain unmeasured;*
 3. long-document: full-context vs chunked extraction with overlap, on a frozen set with exhaustive claim annotation (needed for real P/R/F1);
 4. extraction coverage auditor on/off;

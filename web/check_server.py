@@ -31,6 +31,7 @@ import acquire_url  # noqa: E402
 import article_text  # noqa: E402
 import citation_audit  # noqa: E402
 import compound  # noqa: E402
+import provenance  # noqa: E402
 import iterative  # noqa: E402
 import articles as article_mode  # noqa: E402
 import claim_card  # noqa: E402
@@ -127,6 +128,7 @@ def public_view(
         sufficient = verdict in {"supported", "refuted"}
     reads = _reads(record)
     limitations = _limits(record)
+    provenance.apply(record, affect_verdicts=provenance.verdicts_enabled())
     card = claim_card.build_card(
         record,
         citations=citations,

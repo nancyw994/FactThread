@@ -61,7 +61,7 @@
         },
         "per_source": {
           "type": "array",
-          "items": {"type": "object", "required": ["url", "role", "authority", "note"], "properties": {"url": {"type": "string"}, "role": {"type": "string"}, "authority": {"$ref": "#/$defs/level"}, "note": {"type": "string"}}}
+          "items": {"type": "object", "required": ["url", "role", "authority", "note"], "properties": {"url": {"type": "string"}, "role": {"type": "string"}, "authority": {"$ref": "#/$defs/level"}, "note": {"type": "string"}, "cluster_id": {"type": "string"}, "origin": {"type": ["string", "null"]}, "origin_status": {"type": "string"}}}
         }
       }
     },
@@ -110,6 +110,30 @@
       "properties": {
         "rule": {"type": ["string", "null"]},
         "parts": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": ["string", "null"]}, "covered": {"type": "boolean"}}}}
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "description": "Slice 8 provenance clustering (pipeline/provenance.py): independent origins, not raw URLs. Optional. origin is null when unknown; names are never invented.",
+      "properties": {
+        "version": {"type": "string"},
+        "independent_origins": {"type": ["integer", "null"]},
+        "level": {"type": ["string", "null"]},
+        "clusters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": ["string", "null"]},
+              "origin": {"type": ["string", "null"]},
+              "origin_status": {"enum": ["attributed", "publisher", "unknown"]},
+              "origin_kind": {"type": ["string", "null"]},
+              "reasons": {"type": "array", "items": {"type": "string"}},
+              "urls": {"type": "array", "items": {"type": "string"}},
+              "members": {"type": ["integer", "null"]}
+            }
+          }
+        }
       }
     },
     "q6_rationale": {

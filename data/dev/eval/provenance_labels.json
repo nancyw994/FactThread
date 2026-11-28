@@ -1,0 +1,782 @@
+{
+  "version": "provenance-labels-1",
+  "labelled_at": "2026-11-27",
+  "labeller": "single labeller, pages inspected before the detector was scored",
+  "note": "Gold same-origin clusters for Slice 8. Labels were fixed from locally cached page text before scoring. The page bodies themselves are not vendored and must not be committed; the eval loader reads them from data/dev/url/cache/pages/<sha256>.json by content_sha256. Items whose cache file is missing are skipped. Two items are the same origin if and only if they belong to the same cluster. Shared-chrome pages, same-event independent coverage, and related but distinct official pages are left as separate origins. origin is set only when the page itself names a wire or is an identified official document; otherwise it is null — unknown stays unknown (no guessed upstream).",
+  "items": [
+    {
+      "id": "rfc2606_html",
+      "url": "https://www.rfc-editor.org/rfc/rfc2606.html",
+      "original_url": "https://www.rfc-editor.org/rfc/rfc2606.html",
+      "content_sha256": "151a91ed10f7989b009a8efc80802d9ef90f0a68423dd9244fbcb6a5d9928598",
+      "title": "",
+      "fetch_status": "ok",
+      "chars": 7210
+    },
+    {
+      "id": "rfc2606_txt",
+      "url": "https://www.rfc-editor.org/rfc/rfc2606.txt",
+      "original_url": "https://www.rfc-editor.org/rfc/rfc2606.txt",
+      "content_sha256": "09c6cc166e119765768fe9ab534f4c16fd15ae44a717eed44cd5228617ac48ab",
+      "title": "Network Working Group                                     D. Eastlake",
+      "fetch_status": "ok",
+      "chars": 7999
+    },
+    {
+      "id": "rfc2606_info",
+      "url": "https://www.rfc-editor.org/info/rfc2606/",
+      "original_url": "https://www.rfc-editor.org/info/rfc2606/",
+      "content_sha256": "cf6680a6c268f7a5a4cf9673c18f5a9b99bb0fe9548914b4c82892d89e4a9028",
+      "title": "RFC 2606: Reserved Top Level DNS Names | RFC Editor",
+      "fetch_status": "ok",
+      "chars": 8055
+    },
+    {
+      "id": "rfc2606_datatracker_html",
+      "url": "https://datatracker.ietf.org/doc/html/rfc2606.html",
+      "original_url": "https://datatracker.ietf.org/doc/html/rfc2606.html",
+      "content_sha256": "27a806a85bf646fdee5a9f701e375274f84870f589c4df2ea33f55a68bc1faeb",
+      "title": "RFC 2606 - Reserved Top Level DNS Names",
+      "fetch_status": "ok",
+      "chars": 10415
+    },
+    {
+      "id": "rfc2606_datatracker_short",
+      "url": "https://datatracker.ietf.org/doc/html/rfc2606",
+      "original_url": "https://datatracker.ietf.org/doc/html/rfc2606",
+      "content_sha256": "ac6af8096148008e7c97e094d25a68cd3c4d3849b81f3a6294a1bb78a19c0f9c",
+      "title": "RFC 2606",
+      "fetch_status": "ok",
+      "chars": 66
+    },
+    {
+      "id": "py_whatsnew_3",
+      "url": "https://docs.python.org/3/whatsnew/3.14.html",
+      "original_url": "https://docs.python.org/3/whatsnew/3.14.html",
+      "content_sha256": "c70090f7802b7337acc64cf9bd7e933933f4d5d191f9c6356a839487f1f5efe4",
+      "title": "What’s new in Python 3.14 — Python 3.15.2 documentation",
+      "fetch_status": "ok",
+      "chars": 138096
+    },
+    {
+      "id": "py_whatsnew_314",
+      "url": "https://docs.python.org/3.14/whatsnew/3.14.html",
+      "original_url": "https://docs.python.org/3.14/whatsnew/3.14.html",
+      "content_sha256": "ef85a6a409251e68e0034615d0d02944684931c33c9fad2530c2ebef73dacc02",
+      "title": "What’s new in Python 3.14 — Python 3.14.10 documentation",
+      "fetch_status": "ok",
+      "chars": 134583
+    },
+    {
+      "id": "py_announcement_blog",
+      "url": "https://blog.python.org/2025/10/python-3140-final-is-here/",
+      "original_url": "https://blog.python.org/2025/10/python-3140-final-is-here/",
+      "content_sha256": "014aa58fd0f01140f7914f144383277cb3edfc216a35b4000202bdbffde52c4d",
+      "title": "Python 3.14.0 (final) is here! | Python Insider",
+      "fetch_status": "ok",
+      "chars": 5744
+    },
+    {
+      "id": "py_announcement_discuss",
+      "url": "https://discuss.python.org/t/python-3-14-0-final-is-here/104210",
+      "original_url": "https://discuss.python.org/t/python-3-14-0-final-is-here/104210",
+      "content_sha256": "e917674811d1854c3343ff132d6d15da5889d4af2996dc5f04c054bd1c034c5b",
+      "title": "Python 3.14.0 (final) is here! - Core Development - Discussions on Python.org",
+      "fetch_status": "ok",
+      "chars": 10833
+    },
+    {
+      "id": "cern_info_https",
+      "url": "https://info.cern.ch/",
+      "original_url": "https://info.cern.ch/",
+      "content_sha256": "661163916556babbea37ce89b82eb73e8743dfdcad7bd55e7eb24e7bdb20d445",
+      "title": "http://info.cern.ch",
+      "fetch_status": "ok",
+      "chars": 258
+    },
+    {
+      "id": "cern_info_http",
+      "url": "http://info.cern.ch/",
+      "original_url": "http://info.cern.ch/",
+      "content_sha256": "661163916556babbea37ce89b82eb73e8743dfdcad7bd55e7eb24e7bdb20d445",
+      "title": "http://info.cern.ch",
+      "fetch_status": "ok",
+      "chars": 258
+    },
+    {
+      "id": "worldcup_haitiantimes_ap",
+      "url": "https://haitiantimes.com/2026/07/20/spain-wins-world-cup-argentina-extra-time/",
+      "original_url": "https://haitiantimes.com/2026/07/20/spain-wins-world-cup-argentina-extra-time/",
+      "content_sha256": "88ce85ff9742962b7eb5321f28cc7dedd60a6fe9ebdcceada657bf03f85b00b7",
+      "title": "Spain beats Argentina 1-0 in extra time to win the 2026 World Cup",
+      "fetch_status": "ok",
+      "chars": 10578
+    },
+    {
+      "id": "worldcup_espn_pa_report",
+      "url": "https://www.espn.com/soccer/report/_/gameId/760517",
+      "original_url": "https://www.espn.com/soccer/report/_/gameId/760517",
+      "content_sha256": "6518a886b10c7c43b3eb8c8cd402433ef2f4a94442515837ef06ce96eb53fe10",
+      "title": "Spain 1-0 Argentina (Jul 19, 2026) Game Analysis - ESPN",
+      "fetch_status": "ok",
+      "chars": 6785
+    },
+    {
+      "id": "worldcup_espn_match",
+      "url": "https://www.espn.com/soccer/match/_/gameId/760517/argentina-spain",
+      "original_url": "https://www.espn.com/soccer/match/_/gameId/760517/argentina-spain",
+      "content_sha256": "b97a8c6b1e216f915320c42908a1c5107e2cfdc3d56a3160ed9fbfd5cdaf5a07",
+      "title": "Spain 1-0 Argentina (Jul 19, 2026) Final Score - ESPN",
+      "fetch_status": "ok",
+      "chars": 10690
+    },
+    {
+      "id": "worldcup_wikipedia",
+      "url": "https://en.wikipedia.org/wiki/2026_FIFA_World_Cup_final",
+      "original_url": "https://en.wikipedia.org/wiki/2026_FIFA_World_Cup_final",
+      "content_sha256": "73a1915d82d930b99feb5f8316c9ff06964313b6590798fee2af7ba1c42ca6d9",
+      "title": "2026 FIFA World Cup final - Wikipedia",
+      "fetch_status": "ok",
+      "chars": 100877
+    },
+    {
+      "id": "worldcup_openthemagazine",
+      "url": "https://openthemagazine.com/sports/told-to-lose-argentinas-fifa-world-cup-final-defeat-turns-controversial",
+      "original_url": "https://openthemagazine.com/sports/told-to-lose-argentinas-fifa-world-cup-final-defeat-turns-controversial",
+      "content_sha256": "d869e0c3e6ca90fb5e061ba943a0e9022b58b2caf81123aac5a83e1c966d1b2b",
+      "title": "Argentina Ordered to Lose? Controversy Erupts After 2026 FIFA World Cup Final Defeat to Spain",
+      "fetch_status": "ok",
+      "chars": 4522
+    },
+    {
+      "id": "worldcup_thefoxdaily",
+      "url": "https://thefoxdaily.com/sports/argentina-world-cup-final-controversy-trophy-presentation-debate-overshadows-spains-fifa-world-cup-2026-triumph/14229/",
+      "original_url": "https://thefoxdaily.com/sports/argentina-world-cup-final-controversy-trophy-presentation-debate-overshadows-spains-fifa-world-cup-2026-triumph/14229/",
+      "content_sha256": "628519966adcd6631f54513d84be28bb54669aef073a9f3c42cfc669b38866d9",
+      "title": "Argentina World Cup Final Controversy: Trophy Presentation Debate Overshadows Spain’s FIFA World Cup 2026 Triumph",
+      "fetch_status": "ok",
+      "chars": 16546
+    },
+    {
+      "id": "chanchan_heritagedaily",
+      "url": "https://www.heritagedaily.com/2026/09/excavations-reveal-elite-chan-chan-funerary-platform/159207",
+      "original_url": "https://www.heritagedaily.com/2026/09/excavations-reveal-elite-chan-chan-funerary-platform/159207",
+      "content_sha256": "2d3f332af5f27d01ccaa99be5b8ce39d25ca712c4e2378bb074f81616f996f35",
+      "title": "Excavations reveal elite Chan Chan funerary platform",
+      "fetch_status": "ok",
+      "chars": 11005
+    },
+    {
+      "id": "chanchan_ancient_origins",
+      "url": "https://www.ancient-origins.net/news-history-archaeology/chimu-burial-chan-chan-00103169",
+      "original_url": "https://www.ancient-origins.net/news-history-archaeology/chimu-burial-chan-chan-00103169",
+      "content_sha256": "839ffe0fdf2310d587eaf94d4ff27ab944a716ae618b503099d512d55b5c3302",
+      "title": "Chan Chan Burial Reveals 38 High-Status Chimú Individuals | Ancient Origins",
+      "fetch_status": "ok",
+      "chars": 9495
+    },
+    {
+      "id": "artemis_sa_distance",
+      "url": "https://www.scientificamerican.com/article/how-far-from-humanity-were-the-astronauts-of-artemis-ii-the-answer-will-surprise-you/",
+      "original_url": "https://www.scientificamerican.com/article/how-far-from-humanity-were-the-astronauts-of-artemis-ii-the-answer-will-surprise-you/",
+      "content_sha256": "bc6ef99d7cfa636af5f5439b9ac2ee8b4934b32244958091d1da0f619e0436a2",
+      "title": "How far from humanity were the astronauts of Artemis II? The answer will surprise you | Scientific American",
+      "fetch_status": "ok",
+      "chars": 8881
+    },
+    {
+      "id": "artemis_sa_greatest",
+      "url": "https://www.scientificamerican.com/article/nasas-artemis-ii-moon-mission-reaches-greatest-distance-from-earth/",
+      "original_url": "https://www.scientificamerican.com/article/nasas-artemis-ii-moon-mission-reaches-greatest-distance-from-earth/",
+      "content_sha256": "33adfede458a03292314f28c0cfd04636c1928c4d2a5ab75f7145b32cdfcbebe",
+      "title": "NASA’s Artemis II moon mission reaches greatest distance from Earth | Scientific American",
+      "fetch_status": "ok",
+      "chars": 7408
+    },
+    {
+      "id": "artemis_nasa_welcome",
+      "url": "https://www.nasa.gov/news-release/nasa-welcomes-record-setting-artemis-ii-moonfarers-back-to-earth/",
+      "original_url": "https://www.nasa.gov/news-release/nasa-welcomes-record-setting-artemis-ii-moonfarers-back-to-earth/",
+      "content_sha256": "2a3a2501275511218ed7ecf4f7cf64fcdd3cbdef48c439f62052c87b7e4b1ba7",
+      "title": "NASA Welcomes Record-Setting Artemis II Moonfarers Back to Earth - NASA",
+      "fetch_status": "ok",
+      "chars": 14999
+    },
+    {
+      "id": "artemis_nasa_farthest",
+      "url": "https://www.nasa.gov/news-release/nasas-artemis-ii-crew-eclipses-record-for-farthest-human-spaceflight/",
+      "original_url": "https://www.nasa.gov/news-release/nasas-artemis-ii-crew-eclipses-record-for-farthest-human-spaceflight/",
+      "content_sha256": "01ef7240c892f8fd2533a6e5060ca42d98b7120c8830b2f8b02523ad679c4821",
+      "title": "NASA’s Artemis II Crew Eclipses Record for Farthest Human Spaceflight - NASA",
+      "fetch_status": "ok",
+      "chars": 13318
+    },
+    {
+      "id": "apollo17_nasa_history",
+      "url": "https://www.nasa.gov/history/50-years-ago-apollo-17-splash-down-ends-the-beginning-of-lunar-exploration/",
+      "original_url": "https://www.nasa.gov/history/50-years-ago-apollo-17-splash-down-ends-the-beginning-of-lunar-exploration/",
+      "content_sha256": "44fe2789d83d7575a14c88271998e3a9b8e1dc21bb059651829c726d00b5f650",
+      "title": "50 Years Ago: Apollo 17 Splash Down Ends the Beginning of Lunar Exploration - NASA",
+      "fetch_status": "ok",
+      "chars": 14518
+    },
+    {
+      "id": "scribd_rfc2606",
+      "url": "https://www.scribd.com/document/842940804/RFC2606",
+      "original_url": "https://www.scribd.com/document/842940804/RFC2606",
+      "content_sha256": "fd1f99b6d95e0ab5cb01c04e6e6948b0dcb15c5068b3dd32ff31d69e76aa434f",
+      "title": "Reserved Domains for Testing and Examples | PDF | Domain Name | Domain Name System",
+      "fetch_status": "ok",
+      "chars": 2092
+    },
+    {
+      "id": "scribd_artemis",
+      "url": "https://www.scribd.com/document/1023734008/Artemis-II-Mission-Report",
+      "original_url": "https://www.scribd.com/document/1023734008/Artemis-II-Mission-Report",
+      "content_sha256": "b6f06b80b28af40f513d3679511d20a9d719a6c6afb3fe016d4fdc74253991c3",
+      "title": "Artemis II Mission Report | PDF",
+      "fetch_status": "ok",
+      "chars": 1455
+    },
+    {
+      "id": "nobel_press",
+      "url": "https://www.nobelprize.org/prizes/physics/2026/press-release/",
+      "original_url": "https://www.nobelprize.org/prizes/physics/2026/press-release/",
+      "content_sha256": "d21397f3581ab230bbb906b2fdf2dfaffbb12386c7bde204eb240fbafe4bf9c0",
+      "title": "Press release: Nobel Prize in Physics 2026 - NobelPrize.org",
+      "fetch_status": "ok",
+      "chars": 7071
+    },
+    {
+      "id": "nobel_facts",
+      "url": "https://www.nobelprize.org/prizes/physics/2026/halzen/facts/",
+      "original_url": "https://www.nobelprize.org/prizes/physics/2026/halzen/facts/",
+      "content_sha256": "27ff37f5f33cde2f4171c65b5484af3629c43a89fbd6d19a255ea73857822f35",
+      "title": "Francis Halzen – Facts – 2026 - NobelPrize.org",
+      "fetch_status": "ok",
+      "chars": 6403
+    },
+    {
+      "id": "nobel_summary",
+      "url": "https://www.nobelprize.org/prizes/physics/2026/summary/",
+      "original_url": "https://www.nobelprize.org/prizes/physics/2026/summary/",
+      "content_sha256": "ce32eaeca6cb299b822f062b1e475c15d61673c9847c89eb87b084f1e4ede7b1",
+      "title": "Nobel Prize in Physics 2026 - NobelPrize.org",
+      "fetch_status": "ok",
+      "chars": 3139
+    },
+    {
+      "id": "apple_17_newsroom",
+      "url": "https://www.apple.com/newsroom/2025/09/apple-unveils-iphone-17-pro-and-iphone-17-pro-max/",
+      "original_url": "https://www.apple.com/newsroom/2025/09/apple-unveils-iphone-17-pro-and-iphone-17-pro-max/",
+      "content_sha256": "a469e92a691be4f930f9c03c5bdefd52b535dbed7831f55f6fa5596535c13f9c",
+      "title": "Apple unveils iPhone 17 Pro and iPhone 17 Pro Max - Apple",
+      "fetch_status": "ok",
+      "chars": 47580
+    },
+    {
+      "id": "apple_18_newsroom",
+      "url": "https://www.apple.com/newsroom/2026/09/apple-debuts-iphone-18-pro-and-iphone-18-pro-max/",
+      "original_url": "https://www.apple.com/newsroom/2026/09/apple-debuts-iphone-18-pro-and-iphone-18-pro-max/",
+      "content_sha256": "8906a983ec367ff6003538654a0386fab0d3a7cc50af3dd273039b971bfd4591",
+      "title": "Apple debuts iPhone 18 Pro and iPhone 18 Pro Max - Apple",
+      "fetch_status": "ok",
+      "chars": 55888
+    },
+    {
+      "id": "py_release_3140",
+      "url": "https://www.python.org/downloads/release/python-3140/",
+      "original_url": "https://www.python.org/downloads/release/python-3140/",
+      "content_sha256": "de2c172e410ef14c6b0eed7767fc56dca049bf924149dc819e11d478a26d5f94",
+      "title": "Python Release Python 3.14.0 | Python.org",
+      "fetch_status": "ok",
+      "chars": 8582
+    },
+    {
+      "id": "py_release_31410",
+      "url": "https://www.python.org/downloads/release/python-31410/",
+      "original_url": "https://www.python.org/downloads/latest/python3.14/",
+      "content_sha256": "6f25bdadbe8b0ab4a3be5b7ce7096c6f4b85e70b602362928435c902a76b1505",
+      "title": "Python Release Python 3.14.10 | Python.org",
+      "fetch_status": "ok",
+      "chars": 5415
+    },
+    {
+      "id": "fed_statement_oct2026",
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+      "original_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+      "content_sha256": "05892bc2a22d3ed104bb32e5797efc9ab91fbb0e93654796504fc35b6f32fa1f",
+      "title": "Federal Reserve Board - Federal Reserve issues FOMC statement",
+      "fetch_status": "ok",
+      "chars": 13886
+    },
+    {
+      "id": "fed_minutes_oct2026",
+      "url": "https://www.federalreserve.gov/monetarypolicy/fomcminutes20261028.htm",
+      "original_url": "https://www.federalreserve.gov/monetarypolicy/fomcminutes20261028.htm",
+      "content_sha256": "e52a639999aa8711a7f0c20d64d3ac065805ad74d944d3f65c3e77b6ed81b737",
+      "title": "The Fed - Monetary Policy:",
+      "fetch_status": "ok",
+      "chars": 55378
+    },
+    {
+      "id": "fed_minutes_oct2025",
+      "url": "https://www.federalreserve.gov/monetarypolicy/fomcminutes20251029.htm",
+      "original_url": "https://www.federalreserve.gov/monetarypolicy/fomcminutes20251029.htm",
+      "content_sha256": "067f7cab8fa9c71d6da67e27e121a0a210742c8aeaae96e8b791f229b6d4e644",
+      "title": "The Fed - Monetary Policy:",
+      "fetch_status": "ok",
+      "chars": 69409
+    },
+    {
+      "id": "fed_cnbc",
+      "url": "https://www.cnbc.com/2026/10/28/fed-interest-rate-decision-october-2026.html",
+      "original_url": "https://www.cnbc.com/2026/10/28/fed-interest-rate-decision-october-2026.html",
+      "content_sha256": "18c2e0ff9152837f5e75a153edfb7cb5783fed25efd8c6e4510b7dba7bc5eb04",
+      "title": "Fed interest rate decision October 2026: Fed holds rates steady",
+      "fetch_status": "ok",
+      "chars": 9307
+    },
+    {
+      "id": "fed_bloomberg",
+      "url": "https://www.bloomberg.com/news/articles/2026-10-28/fed-holds-rates-says-more-data-will-help-next-decision",
+      "original_url": "https://www.bloomberg.com/news/articles/2026-10-28/fed-holds-rates-says-more-data-will-help-next-decision",
+      "content_sha256": "c6b4a9c4e7c95937225c124711d7eb3246a24372d9f3e70d541162ac17739b11",
+      "title": "Fed Holds Rates Steady, Cites Need for More Data on Inflation Outlook - Bloomberg",
+      "fetch_status": "ok",
+      "chars": 3989
+    },
+    {
+      "id": "fed_stockanalysis",
+      "url": "https://stockanalysis.com/news/fed-holds-rates-steady-oct-2026/",
+      "original_url": "https://stockanalysis.com/news/fed-holds-rates-steady-oct-2026/",
+      "content_sha256": "afba8c4164b329ab71d1df92d6988db6ab278fc2aa45772ac6ea036a5e6b252c",
+      "title": "Fed holds rates steady at 3.75% to 4.00% in a 10-2 vote",
+      "fetch_status": "ok",
+      "chars": 4067
+    },
+    {
+      "id": "fed_geomean",
+      "url": "https://geomean.com/issues/2026-10-28-october-fomc",
+      "original_url": "https://geomean.com/issues/2026-10-28-october-fomc",
+      "content_sha256": "7f5d4011f58e186faf6d3b07e57bb21e6405e61f51df35108c448c33f3985582",
+      "title": "Fed Held Rates as Cook and Hammack Voted to Raise — GeoMean Research",
+      "fetch_status": "ok",
+      "chars": 4263
+    },
+    {
+      "id": "earthdata_height",
+      "url": "https://www.earthdata.nasa.gov/topics/ocean/sea-surface-height",
+      "original_url": "https://www.earthdata.nasa.gov/topics/ocean/sea-surface-height",
+      "content_sha256": "e503caaace7344e5dd9b7d37345145d3438350e56d496cd1a2c7e87d49fd6bde",
+      "title": "Sea Surface Height | NASA Earthdata",
+      "fetch_status": "ok",
+      "chars": 13223
+    },
+    {
+      "id": "earthdata_temp",
+      "url": "https://www.earthdata.nasa.gov/topics/ocean/sea-surface-temperature",
+      "original_url": "https://www.earthdata.nasa.gov/topics/ocean/sea-surface-temperature",
+      "content_sha256": "ff00fef2eb6a620d0371e60152a9fbfe37a4715225528b80d3a9ec1c9be69881",
+      "title": "Sea Surface Temperature | NASA Earthdata",
+      "fetch_status": "ok",
+      "chars": 16164
+    },
+    {
+      "id": "cern_birth",
+      "url": "https://home.cern/science/computing/the-birth-of-the-web/",
+      "original_url": "https://home.cern/science/computing/the-birth-of-the-web/",
+      "content_sha256": "1a8959f573bff326b18b6f559f62f2ffcd7e3fd538009f5cf53d960689c3c620",
+      "title": "The birth of the Web – Home | CERN",
+      "fetch_status": "ok",
+      "chars": 3141
+    },
+    {
+      "id": "cern_where",
+      "url": "https://home.cern/science/computing/the-birth-of-the-web/where-web-was-born/",
+      "original_url": "https://home.cern/science/computing/the-birth-of-the-web/where-web-was-born/",
+      "content_sha256": "e175c386e7b837ba062c30f34583401a00a6324a49027f8941ce99812fb9a950",
+      "title": "Where the web was born – Home | CERN",
+      "fetch_status": "ok",
+      "chars": 3072
+    },
+    {
+      "id": "wiki_melissa",
+      "url": "https://en.wikipedia.org/wiki/Hurricane_Melissa",
+      "original_url": "https://en.wikipedia.org/wiki/Hurricane_Melissa",
+      "content_sha256": "a80c4c90007f7857ba9fc80e7e51f69490b6ed237f575b709e7029b48a4b9b33",
+      "title": "Hurricane Melissa - Wikipedia",
+      "fetch_status": "ok",
+      "chars": 81432
+    },
+    {
+      "id": "wiki_halzen",
+      "url": "https://en.wikipedia.org/wiki/Francis_Halzen",
+      "original_url": "https://en.wikipedia.org/wiki/Francis_Halzen",
+      "content_sha256": "713e7d1f3f593aec7426c015bbf066e14953a0306ccfd60891ed22bd41e3f790",
+      "title": "Francis Halzen - Wikipedia",
+      "fetch_status": "ok",
+      "chars": 20591
+    }
+  ],
+  "clusters": [
+    {
+      "id": "rfc2606",
+      "origin": "rfc2606",
+      "origin_kind": "official_document",
+      "members": [
+        "rfc2606_html",
+        "rfc2606_txt",
+        "rfc2606_info",
+        "rfc2606_datatracker_html",
+        "rfc2606_datatracker_short"
+      ],
+      "rationale": "The official RFC 2606 text, in HTML and plain text on rfc-editor.org, the rfc-editor info page that embeds the same text, and the IETF datatracker HTML (including a short/truncated fetch of the same datatracker path)."
+    },
+    {
+      "id": "py_whatsnew_314",
+      "origin": "python_whatsnew_3.14",
+      "origin_kind": "official_document",
+      "members": [
+        "py_whatsnew_3",
+        "py_whatsnew_314"
+      ],
+      "rationale": "The same “What’s new in Python 3.14” document served at the /3/ and /3.14/ documentation URLs."
+    },
+    {
+      "id": "py_3140_announcement",
+      "origin": "python.org",
+      "origin_kind": "publisher",
+      "members": [
+        "py_announcement_blog",
+        "py_announcement_discuss"
+      ],
+      "rationale": "The official Python 3.14.0 announcement cross-posted from the Python Insider blog to Discussions on Python.org, sharing the announcement body."
+    },
+    {
+      "id": "cern_info_home",
+      "origin": "info.cern.ch",
+      "origin_kind": "publisher",
+      "members": [
+        "cern_info_https",
+        "cern_info_http"
+      ],
+      "rationale": "The same info.cern.ch home page at http and https (identical content hash)."
+    },
+    {
+      "id": "worldcup_ap",
+      "origin": "associated_press",
+      "origin_kind": "wire",
+      "members": [
+        "worldcup_haitiantimes_ap"
+      ],
+      "rationale": "Haitian Times byline is “by AP News” with an AP Photo credit; a wire reprint. The apnews.com original was selected in a later run but was not successfully fetched, so it is not in this set."
+    },
+    {
+      "id": "worldcup_pa",
+      "origin": "press_association",
+      "origin_kind": "wire",
+      "members": [
+        "worldcup_espn_pa_report"
+      ],
+      "rationale": "ESPN game analysis byline is “By PA” (Press Association / PA Media), a different wire from the AP reprint above."
+    },
+    {
+      "id": "worldcup_espn_match",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "worldcup_espn_match"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "worldcup_wikipedia",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "worldcup_wikipedia"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "worldcup_openthemagazine",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "worldcup_openthemagazine"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "worldcup_thefoxdaily",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "worldcup_thefoxdaily"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "chanchan_heritagedaily",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "chanchan_heritagedaily"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "chanchan_ancient_origins",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "chanchan_ancient_origins"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "artemis_sa_distance",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "artemis_sa_distance"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "artemis_sa_greatest",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "artemis_sa_greatest"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "artemis_nasa_welcome",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "artemis_nasa_welcome"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "artemis_nasa_farthest",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "artemis_nasa_farthest"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "apollo17_nasa_history",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "apollo17_nasa_history"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "scribd_rfc2606",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "scribd_rfc2606"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "scribd_artemis",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "scribd_artemis"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "nobel_press",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "nobel_press"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "nobel_facts",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "nobel_facts"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "nobel_summary",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "nobel_summary"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "apple_17_newsroom",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "apple_17_newsroom"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "apple_18_newsroom",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "apple_18_newsroom"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "py_release_3140",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "py_release_3140"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "py_release_31410",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "py_release_31410"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "fed_statement_oct2026",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "fed_statement_oct2026"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "fed_minutes_oct2026",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "fed_minutes_oct2026"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "fed_minutes_oct2025",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "fed_minutes_oct2025"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "fed_cnbc",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "fed_cnbc"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "fed_bloomberg",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "fed_bloomberg"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "fed_stockanalysis",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "fed_stockanalysis"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "fed_geomean",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "fed_geomean"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "earthdata_height",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "earthdata_height"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "earthdata_temp",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "earthdata_temp"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "cern_birth",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "cern_birth"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "cern_where",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "cern_where"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "wiki_melissa",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "wiki_melissa"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    },
+    {
+      "id": "wiki_halzen",
+      "origin": null,
+      "origin_kind": "unknown",
+      "members": [
+        "wiki_halzen"
+      ],
+      "rationale": "Singleton: not a known reprint or mirror of any other item in this set."
+    }
+  ]
+}

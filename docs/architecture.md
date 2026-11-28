@@ -99,7 +99,7 @@ Built deterministically from a saved record plus the extraction candidate; nothi
 |---|---|---|
 | 1 What is claimed | normalized claim, exact original span + character ranges, fact type, `missing_context` | speaker/attribution, time/place and qualifiers are **not extracted as fields yet** → `not_extracted` lists them |
 | 2 Evidence | cited `evidence_refs` with real URL, exact quote, role, stance; pages read with status | `stance` is `considered` unless a label was published |
-| 3 Reliability | rubric `reliability-rubric-1`: authority, directness, recency, independence, methodology → high/medium/low/unknown with reasons | recency and methodology are always `unknown`; independence never exceeds `medium` (syndication not analysed); no numeric score |
+| 3 Reliability | rubric `reliability-rubric-1`: authority, directness, recency, independence, methodology → high/medium/low/unknown with reasons | recency and methodology are always `unknown`; independence counts origin clusters from `pipeline/provenance.py` (not raw hosts), still never exceeds `medium`; `unknown` when a cited page could not be compared; no numeric score |
 | 4 Contradiction | `found` / `not_found_in_retrieved` / `search_failed` / `not_searched` / `conflict_resolved` / `conflict_unresolved`, plus a `counter_search` block (`ran` / `failed` / `none_found` / `not_run`, its queries and verdict, the adjudication rule and rounds) | `independent_counter_search` is **true** only when the skeptic arm (`pipeline/skeptic.py`, opt-in) ran; "not found" is never worded as "does not exist"; a failed counter-search is `failed`, not `none_found` |
 | 5 Uncertainty | typed items: extraction, retrieval, source, inference, temporal | states that the code verifies quotes verbatim, **not** entailment |
 | 6 Rationale | the validated explanation, `grounded_in` evidence ids | hidden when the audit failed or no label was published |
@@ -123,7 +123,7 @@ Sidebar (new check, history search, delete), conversation, composer (Enter sends
 | Query planner | query construction in `search_evidence.py` (claim context kept) | entity/time-aware, neutral + adversarial queries |
 | Supporting evidence agent | `search_evidence` + `acquire_url` (named sources first) | BM25+RRF passage ranking (PLAN slice 5) |
 | Skeptic agent | **none** | blind counter-retrieval arm (PLAN slice 6) |
-| Provenance agent | host/role heuristics only (`input_article`, `same_institution`) | syndication clustering (PLAN slice 8) |
+| Provenance agent | `pipeline/provenance.py` (canonical URL, shingles, wire bylines, according-to, same-publisher overlap); card `provenance` + independence; verdict hook off by default | optional MiniCheck-style lineage later; no new deps |
 | Reliability agent | `claim_card.reliability` rubric + `config/source_tiers.yaml` | publish dates, methodology flags |
 | Adjudicator | `judge_evidence.py` (single LLM call + repair) + `verdicts.assess` | evidence-ID-grounded adjudication over audited evidence; disagreement → targeted retrieval, not majority vote |
 | Citation auditor | exact-quote/offset check in `judge_evidence` (layer 1); layer 2 v1 `citation_audit.py` (lexical anchors, behind `FACTTHREAD_CITATION_AUDIT_L2`, rule R10) | NLI/MiniCheck comparator only if it beats the lexical baseline on a labelled entailment set; fabricated-URL blocking audited on all verdicts |

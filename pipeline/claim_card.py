@@ -23,10 +23,12 @@ directness     medium when the judge found the evidence sufficient and the quote
                otherwise unknown.
 recency        unknown: publication dates are not extracted yet; only the
                retrieval time is recorded.
-independence   low when every cited page is the input article or one host;
-               medium for two or more hosts besides the input article (syndication
-               / shared upstream is not analysed, so never high); unknown if
-               nothing is cited.
+independence   low when every cited page is the input article or one origin
+               cluster; medium for two or more independent origins after
+               provenance clustering (pipeline/provenance.py); unknown when a
+               cited page could not be compared and might still be a reprint.
+               Syndication is analysed; independence still never exceeds medium;
+               unknown if nothing is cited or a cited page could not be compared.
 methodology    unknown: not assessed.
 
 Overall level: unknown with no passages; low when only the input article is
@@ -41,6 +43,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import verdicts
+import provenance
 
 CARD_SCHEMA = "factthread.claim_card/1"
 RUBRIC_VERSION = "reliability-rubric-1"
@@ -142,7 +145,7 @@ def _worst_to_best(levels: list[str]) -> str:
     return max(levels, key=lambda item: order[item]) if levels else "unknown"
 
 
-def reliability(items: list[dict[str, Any]], assessment: dict[str, Any]) -> dict[str, Any]:
+def reliability(items: list[dict[str, Any]], assessment: dict[str, Any], prov: dict[str, Any] | None = None) -> dict[str, Any]:
     reasons: list[str] = []
     if not items:
         return {
@@ -173,13 +176,16 @@ def reliability(items: list[dict[str, Any]], assessment: dict[str, Any]) -> dict
         directness = ("low", "读到了相关页面，但证据没有直接支持或反驳。")
     else:
         directness = ("unknown", "尚无已完成的判断。")
-    outside = {_host(row["url"]) for row in per_source if row["role"] != "input_article" and row["url"]}
-    outside.discard("")
     hosts = {_host(row["url"]) for row in per_source if row["url"]}
-    if len(outside) >= 2:
-        independence = ("medium", f"来自 {len(outside)} 个不同站点（未分析转载或共同上游）。")
+    if prov and prov.get("cited") is not None:
+        independence = provenance.independence(prov.get("cited") or {})
     else:
-        independence = ("low", "引用全部来自输入文章或同一站点。")
+        outside = {_host(row["url"]) for row in per_source if row["role"] != "input_article" and row["url"]}
+        outside.discard("")
+        if len(outside) >= 2:
+            independence = ("medium", f"来自 {len(outside)} 个不同站点（未分析转载或共同上游）。")
+        else:
+            independence = ("low", "引用全部来自输入文章或同一站点。")
     only_input = all(row["role"] == "input_article" for row in per_source)
     if only_input:
         level = "low"
@@ -226,6 +232,9 @@ def build_card(
     label = assessment.get("label")
     published = label is not None and assessment.get("workflow_state") == "completed"
     stance = {"supported": "supports", "refuted": "refutes", "disputed": "mixed"}.get(label or "", "considered")
+    prov = record.get("provenance") if isinstance(record.get("provenance"), dict) else provenance.for_record(record)
+    assignment = (prov or {}).get("assignment") or {}
+    by_id = {c["id"]: c for c in (prov or {}).get("clusters") or []}
     items = [
         {
             "quote": c.get("quote") or "",
@@ -235,6 +244,7 @@ def build_card(
             "role_label": c.get("role_label") or "",
             "stance": stance if published else "considered",
             "cited": bool(c.get("cited")),
+            **_prov_item(c.get("url") or "", assignment, by_id),
         }
         for c in citations
     ]
@@ -252,11 +262,56 @@ def build_card(
             "items": items,
             "pages_read": pages,
         },
-        "q3_reliability": reliability(items, assessment),
+        "q3_reliability": reliability(items, assessment, prov),
         "q4_contradiction": _q4(record, assessment, items, pages),
         "q5_uncertain": _q5(record, assessment, candidate, limitations, pages, items),
         "q6_rationale": _q6(assessment, explanation, record, published),
         **_slice7(record),
+        **({"provenance": _prov_card(prov)} if prov and prov.get("clusters") is not None else {}),
+    }
+
+
+
+_ORIGIN_ZH = {
+    "associated_press": "美联社（AP）",
+    "reuters": "路透社",
+    "afp": "法新社",
+    "press_association": "英国新闻联合社（PA）",
+    "pr_newswire": "新闻稿（PR Newswire）",
+    "business_wire": "新闻稿（Business Wire）",
+}
+
+
+def _prov_item(url: str, assignment: dict[str, str], by_id: dict[str, Any]) -> dict[str, Any]:
+    cid = assignment.get(url) or assignment.get(provenance.canonical_url(url) if url else "")
+    cluster = by_id.get(cid or "") or {}
+    out: dict[str, Any] = {}
+    if cid:
+        out["cluster_id"] = cid
+        if cluster.get("origin"):
+            out["origin"] = cluster["origin"]
+        out["origin_status"] = cluster.get("origin_status") or "unknown"
+    return out
+
+
+def _prov_card(prov: dict[str, Any]) -> dict[str, Any]:
+    cited = prov.get("cited") or {}
+    clusters = []
+    for cluster in prov.get("clusters") or []:
+        clusters.append({
+            "id": cluster.get("id"),
+            "origin": cluster.get("origin"),
+            "origin_status": cluster.get("origin_status") or "unknown",
+            "origin_kind": cluster.get("origin_kind"),
+            "reasons": list(cluster.get("reasons") or []),
+            "urls": list(cluster.get("urls") or []),
+            "members": cluster.get("members"),
+        })
+    return {
+        "version": prov.get("version") or provenance.VERSION,
+        "independent_origins": cited.get("independent_origins"),
+        "level": cited.get("level"),
+        "clusters": clusters,
     }
 
 
@@ -397,6 +452,16 @@ def _q5(
     rounds = record.get("retrieval_rounds") or {}
     if rounds.get("status") in _ROUND_ZH:
         out.append({"kind": "retrieval", "text": _ROUND_ZH[rounds["status"]]})
+    prov = record.get("provenance") or {}
+    cited = prov.get("cited") or {}
+    if prov.get("clusters"):
+        n = cited.get("independent_origins")
+        if cited.get("level") == "low" and (cited.get("n_clusters") == 1 or (cited.get("max_origins") or 0) <= 1):
+            out.append({"kind": "source", "text": "已按转载和共同上游归并来源；这些引用只代表一个独立来源。"})
+        elif n and cited.get("level") == "medium":
+            out.append({"kind": "source", "text": f"已按转载和共同上游归并来源，计为 {n} 个相互独立的来源。未知上游不会被猜测。"})
+        elif cited.get("level") == "unknown":
+            out.append({"kind": "source", "text": "部分来源未能判定是否为转载或同一上游，未知来源保持未知。"})
     block = record.get("compound") or {}
     missing = [str(p.get("text")) for p in block.get("parts") or [] if not p.get("covered")]
     if block.get("rule") == "part_uncovered" and missing:

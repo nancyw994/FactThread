@@ -283,7 +283,15 @@
     const q3 = card.q3_reliability || {};
     const dims = el("div", { class: "dims" });
     for (const [k, v] of Object.entries(q3.dimensions || {})) dims.append(el("div", { class: "dim", title: v.note }, el("b", { text: DIM_ZH[k] || k }), el("span", { class: "lvl-" + v.level, text: LEVEL_ZH[v.level] || v.level })));
-    sec(3, "证据有多可靠？", el("div", {}, "整体：", el("b", { class: "lvl-" + q3.level, text: LEVEL_ZH[q3.level] || "未知" }), el("span", { class: "note", text: "（定性评级，不是真实性概率）" })), el("ul", {}, (q3.reasons || []).map((r) => el("li", { text: r }))), dims);
+    const ORIGIN_ZH = { associated_press: "美联社（AP）", reuters: "路透社", afp: "法新社", press_association: "英国新闻联合社（PA）", pr_newswire: "新闻稿（PR Newswire）", business_wire: "新闻稿（Business Wire）" };
+    const prov = card.provenance || {};
+    const pblocks = (prov.clusters || []).map((c) => {
+      const origin = c.origin ? (ORIGIN_ZH[c.origin] || c.origin) : "未知上游（不猜测）";
+      const who = (c.urls || []).join("、") || "";
+      return el("li", { text: "来源组 " + (c.id || "") + " · " + origin + (c.members > 1 ? " · " + c.members + " 个网址归并" : "") + (who ? " — " + who : "") });
+    });
+    const pnote = (prov.clusters || []).length ? el("details", {}, el("summary", { text: "来源归并（" + (prov.independent_origins != null ? (prov.independent_origins + " 个独立来源") : "独立性未完全判定") + "）" }), el("ul", {}, pblocks)) : el("div");
+    sec(3, "证据有多可靠？", el("div", {}, "整体：", el("b", { class: "lvl-" + q3.level, text: LEVEL_ZH[q3.level] || "未知" }), el("span", { class: "note", text: "（定性评级，不是真实性概率）" })), el("ul", {}, (q3.reasons || []).map((r) => el("li", { text: r }))), dims, pnote);
 
     const q4 = card.q4_contradiction || {};
     sec(4, "有没有相反的证据？", el("div", {}, el("b", { text: CONTRA_ZH[q4.status] || q4.status })), el("div", { class: "note", text: q4.note || "" }),
