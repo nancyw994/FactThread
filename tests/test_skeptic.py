@@ -13,6 +13,7 @@ for sub in ("pipeline", "web", "tests"):
     sys.path.insert(0, str(ROOT / sub))
 
 import acquire_url  # noqa: E402
+import injection  # noqa: E402
 import check_server  # noqa: E402
 import search_evidence  # noqa: E402
 import skeptic  # noqa: E402
@@ -66,7 +67,7 @@ class Script:
             return self.query_reply if self.query_reply is not None else json.dumps(
                 {"adversarial": "Harbor Bridge XCOUNTER actual date correction", "neutral": "Harbor Bridge XCOUNTER real date"})
         self.judge_calls += 1
-        packet, _ = json.JSONDecoder().raw_decode(user)
+        packet = injection.packet_from_user(user)
         return self.judge(packet)
 
     @staticmethod

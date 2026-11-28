@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "web"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import test_check_server as base_tests  # noqa: E402
+import injection  # noqa: E402
 from schema_lite import validate  # noqa: E402
 
 SCHEMA = json.loads((ROOT / "config" / "schemas" / "claim_card.v1.json").read_text(encoding="utf-8"))
@@ -29,7 +30,7 @@ ARTICLE = "Apollo 11 landed the first humans on the Moon on July 20, 1969. I thi
 
 
 def judge_supported(system: str, user: str) -> str:
-    packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+    packet = injection.packet_from_user(user)
     return json.dumps(
         {
             "verdict": "supported",

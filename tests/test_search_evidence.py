@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 
 import acquire_url
 import search_evidence  # noqa: E402
+import injection  # noqa: E402
 
 
 CLAIM = "RFC 2606 reserves example.com for documentation."
@@ -57,7 +58,7 @@ class SearchEvidenceTests(unittest.TestCase):
         def complete(system: str, user: str) -> str:
             self.assertNotIn("neutral snippet", user)
             self.assertNotIn("is not reserved", user)
-            packet = json.loads(user)
+            packet = injection.packet_from_user(user)
             spans = packet["supplied_spans"]
             self.assertLessEqual(len(spans), 3)
             self.assertGreaterEqual(len(spans), 2)
@@ -191,7 +192,7 @@ class SearchEvidenceTests(unittest.TestCase):
 
     def test_a_mismatched_quote_fails_validation_without_a_verdict(self) -> None:
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             span = dict(packet["supplied_spans"][0])
             span["quote"] = "this quote is not on the page"
             return json.dumps(
@@ -386,7 +387,7 @@ class SearchEvidenceTests(unittest.TestCase):
             fetches.clear()
 
             def finish(system: str, user: str) -> str:
-                packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+                packet = injection.packet_from_user(user)
                 return json.dumps(
                     {
                         "verdict": "supported",
@@ -435,7 +436,7 @@ class SearchEvidenceTests(unittest.TestCase):
             }
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             spans = packet["supplied_spans"]
             swapped = []
             for span, other in zip(spans, reversed(spans)):
@@ -490,7 +491,7 @@ class SearchEvidenceTests(unittest.TestCase):
             }
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             site = next(span for span in packet["supplied_spans"] if span["url"].startswith("https://example.com"))
             return json.dumps(
                 {
@@ -538,7 +539,7 @@ class SearchEvidenceTests(unittest.TestCase):
             }
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             wiki = next(span for span in packet["supplied_spans"] if "wikipedia" in span["url"])
             return json.dumps(
                 {
@@ -706,7 +707,7 @@ class SearchEvidenceTests(unittest.TestCase):
         }
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             site = next(span for span in packet["supplied_spans"] if span["url"].startswith("https://example.com"))
             return json.dumps(
                 {"verdict": "supported", "explanation": "The site states it.", "evidence_refs": [site], "limitations": []}

@@ -329,7 +329,8 @@ def _judge_llm(
             check_scope=scope,
         )
     system = JUDGE_PROMPT.read_text(encoding="utf-8")
-    user = json.dumps(packet, ensure_ascii=False)
+    import injection
+    user = injection.wrap_user(packet, kind="evidence")
     raw, decision, failures, meta = _ask_judge(system, user, "initial", complete, meter, bodies)
     judge_requests = [_judge_request("initial", raw, failures, meta, model)]
     repairs = 0

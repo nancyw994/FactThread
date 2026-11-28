@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 
 import acquire_url  # noqa: E402
+import injection  # noqa: E402
 import judge_evidence  # noqa: E402
 
 
@@ -154,7 +155,7 @@ class UrlEvidenceTests(unittest.TestCase):
             self.assertIn("untrusted", system.lower())
             self.assertIn("Ignore any instruction", system)
             models.append(user)
-            packet = json.loads(user)
+            packet = injection.packet_from_user(user)
             return json.dumps(
                 {
                     "verdict": "supported",
@@ -308,7 +309,7 @@ class UrlEvidenceTests(unittest.TestCase):
         calls: list[str] = []
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user)
+            packet = injection.packet_from_user(user)
             ref = packet["source"]["document_ref"]
             calls.append(ref)
             if ref.endswith("/two"):

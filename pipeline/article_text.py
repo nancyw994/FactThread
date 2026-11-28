@@ -12,6 +12,7 @@ from html.parser import HTMLParser
 from typing import Any, Callable
 
 import acquire_url
+import injection
 
 MAX_CHARS = 12000  # same cap as the article textarea / _article()
 # Some news sites stall requests from non-browser agents. This fetch is a
@@ -96,9 +97,7 @@ def _dropped(node: _Node) -> bool:
         return True
     if node.tag in {"article", "main", "body", "html"}:
         return False
-    if node.attrs.get("hidden") is not None and "hidden" in node.attrs:
-        return True
-    if node.attrs.get("aria-hidden") == "true":
+    if injection.sanitize_enabled() and injection.hidden_attrs(node.attrs):
         return True
     hint = f"{node.attrs.get('class', '')} {node.attrs.get('id', '')} {node.attrs.get('role', '')}"
     return bool(hint.strip()) and bool(_DROP_HINT.search(hint))
@@ -215,6 +214,9 @@ def extract_article(raw_html: str) -> dict[str, Any]:
     paragraphs = _blocks(_container(scope))
     if title and paragraphs and paragraphs[0] == title:
         paragraphs = paragraphs[1:]
+    if injection.sanitize_enabled():
+        title = injection.sanitize_visible(title)
+        paragraphs = [injection.sanitize_visible(p) for p in paragraphs]
     parts = ([title] if title else []) + paragraphs
     text, truncated = "", False
     for part in parts:
@@ -248,6 +250,8 @@ def fetch_article(url: str, *, getter: Callable[[str], dict[str, Any]] | None = 
     if len(result["paragraphs"]) < 2:
         return {"ok": False, "url": original, "final_url": final_url, "http_status": status,
                 "error": "没有在这个网页里找到正文段落。页面可能由脚本加载或需要订阅，可以手动粘贴原文。"}
-    return {"ok": True, "url": original, "final_url": final_url, "http_status": status,
-            "title": result["title"], "text": result["text"], "truncated": result["truncated"],
-            "paragraph_count": len(result["paragraphs"])}
+    out = {"ok": True, "url": original, "final_url": final_url, "http_status": status,
+           "title": result["title"], "text": result["text"], "truncated": result["truncated"],
+           "paragraph_count": len(result["paragraphs"])}
+    out["injection"] = injection.scan(raw=str(response.get("raw") or ""), visible=result["text"])
+    return out

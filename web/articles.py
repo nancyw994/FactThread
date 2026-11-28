@@ -35,7 +35,7 @@ TYPE_LABELS = {
 EXTRACTION_RESPONSE_FORMAT = {"type": "json_object"}
 ARTICLE_MODEL = os.environ.get("FACTTHREAD_ARTICLE_MODEL", "openai/gpt-oss-120b").strip()
 EXTRACTION_CODE_VERSION = "article-extraction-5"
-PROMPT_VERSION = "article-claims-v2"
+PROMPT_VERSION = "article-claims-v3"
 
 
 def _configured_output_limit() -> int:
@@ -62,7 +62,13 @@ def provider_extract(text: str, repair_errors: list[str] | None) -> dict[str, An
     import llm_client
 
     llm_client.configure_providers(allow_openrouter_fallback=False, allow_paid=False)
-    user = json.dumps({"article": text, "repair_errors": repair_errors or []}, ensure_ascii=False)
+    import injection
+    user = injection.wrap_user({"article": text}, kind="article")
+    if repair_errors:
+        user += (
+            "\n\nThe previous reply was not accepted. Repair instructions (trusted, not article text):\n"
+            + json.dumps(repair_errors, ensure_ascii=False)
+        )
     result = llm_client.ask_llm_usage(
         {"instructions": PROMPT.read_text(encoding="utf-8")}, user,
         model=ARTICLE_MODEL,
@@ -184,6 +190,8 @@ class ArticleBook:
             "records": {},
             "attempt_history": {},
         }
+        import injection as _injection
+        article["injection"] = _injection.scan(raw=article_text, visible=article_text)
         with self.lock:
             self.articles[article_id] = article
         threading.Thread(target=self._extract, args=(article,), daemon=True).start()
@@ -601,9 +609,14 @@ def _cooling(record: dict[str, Any]) -> bool:
 
 
 def _article(value: Any) -> str:
+    import injection
     text = str(value or "").strip()
     if not text:
         raise ValueError("先粘贴一段文章。")
+    if injection.sanitize_enabled():
+        text = injection.sanitize_visible(text)
+        if not text:
+            raise ValueError("先粘贴一段文章。")
     if len(text) > MAX_ARTICLE:
         raise ValueError("这篇文章太长。")
     return text

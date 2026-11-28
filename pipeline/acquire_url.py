@@ -71,7 +71,10 @@ def fetch_page(url: str, *, getter: Callable[[str], dict[str, Any]] | None = Non
     if not body.strip():
         return _page(original, final_url, fetched_at, status, "", truncated, "empty_body", "The response had no text.", title=title)
     fetch_status = "truncated" if truncated else "ok"
-    return _page(original, final_url, fetched_at, status, body, truncated, fetch_status, None, title=title)
+    page = _page(original, final_url, fetched_at, status, body, truncated, fetch_status, None, title=title)
+    import injection
+    page["injection"] = injection.scan(raw=raw, visible=body)
+    return page
 
 
 def evidence_for_claim(
@@ -541,11 +544,11 @@ def check_urls(
     }
 
 
-def html_to_text(raw: str) -> str:
+def _plain_html_to_text(raw: str) -> str:
     """Drop tags. Offsets later refer to this text, not to the original HTML."""
     if "<" not in raw:
         return raw.strip()
-    cleaned = re.sub(r"(?is)<(script|style|noscript|title)[^>]*>.*?</\1>", " ", raw)
+    cleaned = re.sub(r"(?is)<(script|style|noscript|title|template|iframe)[^>]*>.*?</\1>", " ", raw)
     cleaned = re.sub(r"(?is)<br\s*/?>", "\n", cleaned)
     cleaned = re.sub(r"(?is)</p>", "\n\n", cleaned)
     cleaned = re.sub(r"(?is)</h[1-6]>", "\n\n", cleaned)
@@ -555,6 +558,20 @@ def html_to_text(raw: str) -> str:
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     return cleaned.strip()
+
+
+def html_to_text(raw: str) -> str:
+    """Visible text only: hidden HTML, comments, and invisible/Unicode-tag characters are dropped.
+
+    Offsets later refer to this text, not to the original HTML.
+    """
+    import injection
+
+    html_in = raw or ""
+    if injection.sanitize_enabled():
+        html_in, _ = injection.strip_hidden_html(html_in)
+        return injection.sanitize_visible(_plain_html_to_text(html_in))
+    return _plain_html_to_text(html_in)
 
 
 def _http_get(url: str, *, user_agent: str | None = None, http1: bool = False) -> dict[str, Any]:

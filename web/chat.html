@@ -134,7 +134,7 @@
   const KEY = "factthread.chat.v1";
   const $ = (id) => document.getElementById(id);
   const VERDICT_ZH = { supported: "支持", partially_supported: "部分支持", refuted: "反驳", misleading: "具误导性", disputed: "存在争议", insufficient_evidence: "证据不足", outdated: "已过时", not_verifiable: "无法核查" };
-  const KIND_ZH = { extraction: "提取", retrieval: "检索", source: "来源", inference: "推理", temporal: "时间" };
+  const KIND_ZH = { extraction: "提取", retrieval: "检索", source: "来源", inference: "推理", temporal: "时间", injection: "提示注入" };
   const LEVEL_ZH = { high: "高", medium: "中", low: "低", unknown: "未知" };
   const DIM_ZH = { authority: "权威性", directness: "直接性", recency: "时效", independence: "独立性", methodology: "方法质量" };
   const CONTRA_ZH = { found: "发现相反证据", not_found_in_retrieved: "已读段落中未发现", search_failed: "检索失败（不能断定没有）", not_searched: "尚未检索", conflict_resolved: "独立检索冲突，已复核解决", conflict_unresolved: "独立检索冲突，未能解决（弃权）" };
@@ -297,7 +297,15 @@
     sec(4, "有没有相反的证据？", el("div", {}, el("b", { text: CONTRA_ZH[q4.status] || q4.status })), el("div", { class: "note", text: q4.note || "" }),
       ...(q4.items || []).map((it) => el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url)))));
 
-    sec(5, "还有什么不确定？", el("ul", {}, (card.q5_uncertain || []).map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
+    const inj = card.injection || {};
+    if (inj.status === "flagged") {
+      const kinds = (inj.kinds || []).join("、");
+      sec(5, "还有什么不确定？",
+        el("div", { class: "note", text: "检测到提示注入尝试" + (kinds ? "（" + kinds + "）" : "") + "。已作为不可信数据处理；不会仅因此改写结论，也不会根据页面文字发起新的抓取。" }),
+        el("ul", {}, (card.q5_uncertain || []).map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
+    } else {
+      sec(5, "还有什么不确定？", el("ul", {}, (card.q5_uncertain || []).map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
+    }
 
     const q6 = card.q6_rationale || {};
     sec(6, "为什么可以相信这个结论？", el("div", { text: q6.text || "（没有可发布的理由）" }), el("div", { class: "note", text: q6.note || "" }));

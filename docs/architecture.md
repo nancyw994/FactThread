@@ -197,7 +197,7 @@ Verified offline with faked DNS/curl (21+ cases) and live against `example.com`,
 | Control | Status |
 |---|---|
 | Secrets | keys only in gitignored `.env`/process env, read server-side; cards contain no provider fields (a test greps the serialized card for key-like strings); `_safe_error` redacts key-like text. `.env.example` has placeholders only |
-| Prompt injection | judge prompt treats evidence as data; output is schema-validated and quotes are checked against stored text; page text cannot trigger actions. Dedicated adversarial fixtures: **todo** (PLAN slice 10) |
+| Prompt injection | judge prompt treats evidence as data; output is schema-validated and quotes are checked against stored text; page text cannot trigger actions. Dedicated adversarial fixtures: **in progress** (PLAN slice 10; `data/dev/eval/injection_fixtures.json`, `pipeline/injection.py`) |
 | XSS | chat page uses `textContent` only; links limited to `http(s)`; `rel="noopener noreferrer"` |
 | File upload / PDF / image parsing | **not implemented** (no upload endpoint exists, so no new attack surface); requirements for the future slice: magic-byte/MIME check, size and page caps, subprocess sandbox, no script execution, OCR resource limits |
 | Privacy | the server binds to 127.0.0.1; no accounts; chat history is browser-local; saved articles/jobs are under gitignored `data/web/`; retrieval queries go to DuckDuckGo and passages to Groq — stated in the README. Deletion of server-side data: manual (delete files) — **todo** |

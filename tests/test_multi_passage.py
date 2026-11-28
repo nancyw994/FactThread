@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 
 import acquire_url  # noqa: E402
+import injection  # noqa: E402
 import search_evidence  # noqa: E402
 
 CLAIM = "The Harbor Bridge reopened to traffic on 4 March 2025 after repairs costing 18 million dollars."
@@ -87,7 +88,7 @@ class JudgePacketTests(unittest.TestCase):
         seen: dict = {}
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user)
+            packet = injection.packet_from_user(user)
             seen["spans"] = packet["supplied_spans"]
             seen["sources"] = packet["sources"]
             return json.dumps({"verdict": "supported", "explanation": "stated", "evidence_refs": packet["supplied_spans"][:2], "limitations": []})

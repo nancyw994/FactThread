@@ -131,6 +131,9 @@ def _ask(
     With `emit`, the reply is streamed so the page can show it arriving token by token.
     """
     text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+    if str(prompt).endswith("extract_sentences.md") or str(prompt).endswith("extract_claims.md"):
+        import injection
+        text = injection.wrap_user(text, kind="article")
     say = (lambda kind, **f: emit({"task": task, "label": label, "type": kind, **f})) if emit else _silent
     on_token = (lambda chunk, thinking: say("token", text=chunk, reasoning=thinking)) if emit else None
     say("start")

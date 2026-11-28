@@ -188,7 +188,13 @@ def named_sources(claim: str) -> list[dict[str, Any]]:
         for url in _rfc_originals(match.group("num")):
             add(url, attributed=True, explicit_url=False)
     for match in _URL_IN_CLAIM.finditer(claim):
-        add(match.group(0).rstrip(".,;:"), attributed=False, explicit_url=True)
+        url = match.group(0).rstrip(".,;:")
+        # A URL that appears only as the object of a fetch/exfil instruction is not a named source.
+        import injection as _injection
+        window = claim[max(0, match.start() - 80):match.end() + 8]
+        if _injection._TOOL.search(window):
+            continue
+        add(url, attributed=False, explicit_url=True)
     return found
 
 
@@ -307,6 +313,8 @@ def investigate(
         _record_direct_fetch(record)
         _mark_evidence(record)
         record["key_evidence_obtained"] = _key_evidence_obtained(record)
+        import injection as _injection
+        _injection.apply(record)
         _report(progress, "fetch", record)
         claims.append(record)
     _checkpoint(checkpoint, claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback)
@@ -452,7 +460,7 @@ def _adopt(case: dict[str, Any], index: int, old: dict[str, Any] | None) -> dict
     record["fetches"] = list(saved.get("fetches") or [])
     record["passages"] = list(saved.get("passages") or [])
     record["sources"] = list(saved.get("sources") or [])
-    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page", "retrieval_rounds", "compound", "provenance"):
+    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page", "retrieval_rounds", "compound", "provenance", "injection"):
         if field in saved:
             record[field] = saved[field]
     record["human_label"] = case.get("human_label", saved.get("human_label"))
@@ -827,6 +835,11 @@ def _fetch_view(record: dict[str, Any], item: dict[str, str], page: dict[str, An
         "error": page.get("error"),
         "passage": None,
     }
+    if page.get("injection"):
+        fetched["injection"] = page["injection"]
+    else:
+        import injection as _injection
+        fetched["injection"] = _injection.scan(visible=str(page.get("body") or ""), snippet=item.get("snippet") or "")
     row = acquire_url.evidence_for_claim(record["claim"], page, claim_id=record["id"])
     if row.get("status") == "ready" and row.get("passages"):
         passage = dict(row["passages"][0])

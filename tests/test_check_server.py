@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 sys.path.insert(0, str(ROOT / "web"))
 
 import check_server  # noqa: E402
+import injection  # noqa: E402
 
 SENTENCE = "RFC 2606 reserves example.com for documentation."
 PAGE = f"<html><title>RFC 2606</title><body><p>{SENTENCE}</p></body></html>"
@@ -37,7 +38,7 @@ class CheckPageTests(unittest.TestCase):
             return _hits()
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             span = packet["supplied_spans"][0]
             return json.dumps(
                 {
@@ -78,7 +79,7 @@ class CheckPageTests(unittest.TestCase):
 
     def test_insufficient_evidence_is_a_result_not_a_score(self) -> None:
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             return json.dumps(
                 {
                     "verdict": "insufficient_evidence",
@@ -114,7 +115,7 @@ class CheckPageTests(unittest.TestCase):
             calls["n"] += 1
             if calls["n"] <= 2:
                 raise RuntimeError("429 rate limit")
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             return json.dumps(
                 {
                     "verdict": "supported",

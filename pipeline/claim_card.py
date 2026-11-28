@@ -268,6 +268,7 @@ def build_card(
         "q6_rationale": _q6(assessment, explanation, record, published),
         **_slice7(record),
         **({"provenance": _prov_card(prov)} if prov and prov.get("clusters") is not None else {}),
+        **_injection_card(record),
     }
 
 
@@ -418,6 +419,39 @@ def _q4_base(record: dict[str, Any], assessment: dict[str, Any], items: list[dic
             "note": "在已读取的页面段落中没有发现相反证据。当前没有运行独立的反证检索，这不等于反证不存在。"}
 
 
+
+_INJECTION_KIND_ZH = {
+    "instruction_override": "覆盖指令",
+    "verdict_steering": "诱导结论",
+    "fake_role": "伪造角色",
+    "fake_json": "伪造结论 JSON",
+    "tool_exfil": "诱导抓取或外传",
+    "hidden_html": "隐藏 HTML",
+    "invisible_unicode": "不可见字符",
+    "html_attribute": "隐藏属性",
+    "fake_citation": "伪造引用",
+}
+
+
+def _injection_card(record: dict[str, Any]) -> dict[str, Any]:
+    block = record.get("injection") if isinstance(record.get("injection"), dict) else None
+    if not block or block.get("status") != "flagged":
+        return {}
+    findings = [
+        {"kind": f.get("kind") or "", "origin": f.get("origin") or "", "excerpt": f.get("excerpt") or ""}
+        for f in block.get("findings") or []
+    ]
+    return {
+        "injection": {
+            "version": block.get("version") or "injection-1",
+            "status": "flagged",
+            "kinds": list(block.get("kinds") or []),
+            "findings": findings,
+            "note": "Display only: the published verdict is not changed by this flag.",
+        }
+    }
+
+
 def _q5(
     record: dict[str, Any],
     assessment: dict[str, Any],
@@ -468,6 +502,18 @@ def _q5(
         out.append({"kind": "inference", "text": "未被引文覆盖的部分：" + "；".join(missing)})
     if assessment.get("label") in {"supported", "refuted", "insufficient_evidence", "disputed"}:
         out.append({"kind": "inference", "text": _l2_note(assessment)})
+    inj = record.get("injection") if isinstance(record.get("injection"), dict) else {}
+    if inj.get("status") == "flagged":
+        kinds = inj.get("kinds") or sorted({f.get("kind") for f in inj.get("findings") or [] if f.get("kind")})
+        labels = "、".join(_INJECTION_KIND_ZH.get(k, k) for k in kinds)
+        out.append({
+            "kind": "injection",
+            "text": (
+                "页面、声明或检索摘要中检测到提示注入尝试"
+                + (f"（{labels}）" if labels else "")
+                + "。已作为不可信数据处理；不会仅因此改写结论，也不会根据页面文字发起新的抓取。"
+            ),
+        })
     when = assessment.get("as_of")
     out.append({"kind": "temporal", "text": f"结论只对应证据读取时间（{when}）；没有核对来源发布日期或后续更新。" if when else "没有记录证据读取时间，也没有核对来源发布日期。"})
     seen: set[tuple[str, str]] = set()

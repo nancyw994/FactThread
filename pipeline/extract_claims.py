@@ -406,7 +406,13 @@ def default_complete(model: str, base_url: str) -> Complete:
     def complete(text: str, repair_errors: list[str] | None) -> dict[str, Any]:
         from lib import chat, extract_json_array, extract_json_object, load_prompt, make_client
 
-        user = json.dumps({"article": text, "repair_errors": repair_errors or []}, ensure_ascii=False)
+        import injection
+        user = injection.wrap_user({"article": text}, kind="article")
+        if repair_errors:
+            user += (
+                "\n\nThe previous reply was not accepted. Repair instructions (trusted, not article text):\n"
+                + json.dumps(repair_errors, ensure_ascii=False)
+            )
         raw = chat(make_client(base_url), model, load_prompt("extract_claims.md"), user, max_tokens=2200)
         parsed = extract_json_object(raw)
         if parsed.get("claims"):

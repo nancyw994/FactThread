@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 
 import acquire_evidence as evidence  # noqa: E402
+import injection  # noqa: E402
 import judge_evidence as judge  # noqa: E402
 
 
@@ -166,7 +167,7 @@ class LlmJudgeTests(unittest.TestCase):
 
     def _complete(self, verdict: str = "supported"):
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user)
+            packet = injection.packet_from_user(user)
             return json.dumps(
                 {
                     "verdict": verdict,
@@ -230,7 +231,7 @@ class LlmJudgeTests(unittest.TestCase):
 
         def complete(system: str, user: str) -> str:
             calls.append(user)
-            packet = json.loads(user.split("\n\n", 1)[0])
+            packet = injection.packet_from_user(user)
             span = dict(packet["supplied_spans"][0])
             span["end"] = span["start"]
             return json.dumps(
@@ -298,7 +299,7 @@ class LlmJudgeTests(unittest.TestCase):
 
         def complete(system: str, user: str) -> str:
             seen.append((system, user))
-            packet = json.loads(user)
+            packet = injection.packet_from_user(user)
             return json.dumps(
                 {
                     "verdict": "supported",
@@ -315,7 +316,7 @@ class LlmJudgeTests(unittest.TestCase):
         self.assertIn("model version", system)
         self.assertIn("as a refutation", system)
         self.assertIn("Matching numbers alone are not support", user)
-        scope = json.loads(user)["check_scope"]
+        scope = injection.packet_from_user(user)["check_scope"]
         self.assertFalse(scope["truncated"])
         self.assertTrue(scope["entered_context"])
         self.assertEqual(scope["chars_sent"], len(body))
@@ -362,7 +363,7 @@ class LlmJudgeTests(unittest.TestCase):
         row["source"]["document_type"] = "report"
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user)
+            packet = injection.packet_from_user(user)
             self.assertEqual(packet["source"]["document_type"], "report")
             span = packet["supplied_spans"][0]
             return json.dumps(
@@ -391,7 +392,7 @@ class LlmJudgeTests(unittest.TestCase):
         row["source"]["document_type"] = "report"
 
         def complete(system: str, user: str) -> str:
-            span = json.loads(user)["supplied_spans"][0]
+            span = injection.packet_from_user(user)["supplied_spans"][0]
             return json.dumps(
                 {
                     "verdict": "insufficient_evidence",
@@ -431,7 +432,7 @@ class LlmJudgeTests(unittest.TestCase):
         )
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user)
+            packet = injection.packet_from_user(user)
             self.assertIn("complete document", packet["document_scope"])
             self.assertNotIn("excerpt", packet["document_scope"])
             return json.dumps(
@@ -476,7 +477,7 @@ class LlmJudgeTests(unittest.TestCase):
                     "cost_usd": "unknown",
                 }
             )
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             span = dict(packet["supplied_spans"][0])
             if meter.purpose == "initial":
                 span["end"] = span["start"]

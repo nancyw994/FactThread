@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 sys.path.insert(0, str(ROOT / "web"))
 
 import check_server  # noqa: E402
+import injection  # noqa: E402
 
 ARTICLE = (
     "Tim Berners-Lee invented the World Wide Web in 1989 while working at CERN. "
@@ -210,7 +211,7 @@ class ArticleModeTests(unittest.TestCase):
             return _hits(query, limit)
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             judged.append(packet["claim"])
             span = packet["supplied_spans"][0]
             verdict = "refuted" if "1972" in packet["claim"] else "supported"
@@ -273,7 +274,7 @@ class ArticleModeTests(unittest.TestCase):
             return _hits(query, limit)
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             judged.append(packet["claim"])
             if blocked["value"] and "2005" in packet["claim"]:
                 error = RuntimeError("429 rate limit")
@@ -319,7 +320,7 @@ class ArticleModeTests(unittest.TestCase):
         seen: list[str] = []
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             seen.append(packet["claim"])
             span = packet["supplied_spans"][0]
             return json.dumps(
@@ -359,7 +360,7 @@ class ArticleModeTests(unittest.TestCase):
             return _hits(query, limit)
 
         def complete(system: str, user: str) -> str:
-            packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+            packet = injection.packet_from_user(user)
             if blocked["value"] and "2005" in packet["claim"]:
                 error = RuntimeError("429 rate limit")
                 error.status_code = 429
@@ -466,7 +467,7 @@ class ArticleModeTests(unittest.TestCase):
 
 
 def _supported(system: str, user: str) -> str:
-    packet = json.loads(user.split("\n\nThe previous reply", 1)[0])
+    packet = injection.packet_from_user(user)
     span = packet["supplied_spans"][0]
     return json.dumps(
         {

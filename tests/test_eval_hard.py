@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 
 import eval_hard  # noqa: E402
+import injection  # noqa: E402
 import eval_metrics as m  # noqa: E402
 import eval_run  # noqa: E402
 
@@ -151,7 +152,7 @@ class PipelineRunTests(unittest.TestCase):
 
     @staticmethod
     def _complete(system: str, user: str) -> str:
-        spans = json.loads(user)["supplied_spans"]
+        spans = injection.packet_from_user(user)["supplied_spans"]
         return json.dumps({"verdict": "supported", "explanation": "The page says so.", "evidence_refs": spans, "limitations": []})
 
     def _run(self, tmp: Path, name: str = "shipped", seed: Path | None = None):
