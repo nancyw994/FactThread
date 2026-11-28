@@ -72,9 +72,9 @@ class ReanchorTests(unittest.TestCase):
     def test_tiny_fragment_is_not_reanchored(self) -> None:
         self.assertNotIn("anchor_repair", recovery.reanchor_ref(ref("the pier"), SPANS, BODIES))
 
-    def test_unique_span_used_when_offsets_were_not_copied(self) -> None:
-        moved = recovery.reanchor_ref(ref("the pier is 400 metres long.", 5, 9), SPANS, BODIES)
-        self.assertEqual(BODY[moved["start"]:moved["end"]], "the pier is 400 metres long.")
+    def test_offsets_not_copied_from_a_span_are_not_moved(self) -> None:
+        for start, end in ((5, 9), (P2_START, P2_START), (P1_START, P1_END - 1)):
+            self.assertNotIn("anchor_repair", recovery.reanchor_ref(ref("the pier is 400 metres long.", start, end), SPANS, BODIES))
 
 
 def _row() -> dict:

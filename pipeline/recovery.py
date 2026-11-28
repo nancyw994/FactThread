@@ -5,7 +5,8 @@ Found on the held-out fresh set diagnosis (docs/evaluation.md §3A.9c). Both are
 1. Citation sub-span re-anchoring (``FACTTHREAD_CITATION_SUBSPAN``, version ``subspan-1``).
    The judge often quotes the relevant sentence out of a supplied passage but keeps the
    passage's own ``start``/``end``. Exact validation then rejects a quote that *is* verbatim in
-   the packet. When the flag is on, such a ref gets new offsets pointing at the exact place the
+   the packet. When the flag is on, and only after the repair call has also failed, a ref whose
+   offsets are exactly a supplied span's and whose quote is a substring of that span gets new offsets pointing at the exact place the
    quote occurs inside that supplied passage. The quote text is never changed: the ref passes
    only if ``body[start:end] == quote`` exactly after the move, and the move is recorded on the
    ref (``anchor_repair``). A quote that is not a verbatim slice of a supplied passage (an
@@ -66,12 +67,13 @@ def reanchor_ref(ref: dict[str, Any], spans: list[dict[str, Any]], bodies: Mappi
         return ref
     if len("".join(quote.split())) < MIN_SUBQUOTE:
         return ref
-    own = [s for s in spans if s.get("source_id") == source_id and isinstance(s.get("quote"), str)]
-    # Prefer the span whose offsets the model copied; otherwise the only same-source span holding the quote.
-    cited = [s for s in own if s.get("start") == ref.get("start") and s.get("end") == ref.get("end")]
-    holding = [s for s in (cited or own) if quote in s["quote"]]
-    if not cited and len(holding) != 1:
-        return ref
+    # Only the observed failure: the model copied a supplied span's own offsets and quoted part of it.
+    # Refs with other offsets (invented, shifted, empty) are not moved, even if the text occurs somewhere.
+    holding = [
+        s for s in spans
+        if s.get("source_id") == source_id and isinstance(s.get("quote"), str)
+        and s.get("start") == ref.get("start") and s.get("end") == ref.get("end") and quote in s["quote"]
+    ]
     if not holding:
         return ref
     span = holding[0]
