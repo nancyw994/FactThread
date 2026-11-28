@@ -23,7 +23,7 @@ Constraints that apply to every slice: free-tier Groq only, no OpenRouter/paid f
 | 11 | PDF / scan / image ingestion | **done** (local parsing + OCR, page/OCR locators; see 11) |
 | 12 | Server-side conversations, follow-ups, recheck, SSE, cancel, export | **done** for single-claim runs (see 12) |
 | 13 | Parallel multi-claim orchestration with budgets | **done**: ordered parallel retrieval (cap 3), judge cap 1, shared rate-limit pause, Quick/Deep/Research modes with measured cost, article cancel; wall-clock p50/p95 not measured |
-| 14 | Hardening, accessibility audit, deployment docs, deletion/retention | todo |
+| 14 | Hardening, accessibility audit, deployment docs, deletion/retention | **done** for a local / small trusted deployment: guards, optional token auth + ownership, rate limit, redacted logs, proxy-safe fetch, retention, axe audit 0 violations, `docs/deployment.md`; not deployed |
 
 ---
 
@@ -147,9 +147,15 @@ Acceptance as run: parallel == sequential on offline cold-cache and warm-cache i
 
 Not done / open: end-to-end wall-clock p50/p95 including search/fetch (needs an unpaced live run); Research mode not measured end to end; article-mode Deep not measured; judge concurrency > 1 not measured on Groq; follow-ups for article claims; upload-as-evidence inside article mode; no explicit per-run token budget enforcement beyond the existing per-arm caps (iterative `token_cap` 9 000, skeptic caps).
 
-## Slice 14 — hardening and release — todo
+## Slice 14 — hardening and release — done for local use (2026-11-28)
 
-Accessibility audit (WCAG checks with real tooling), auth/ownership and rate limits if multi-user, proxy-safe fetching, retention/deletion docs, deployment guide, migration notes. Definition of done per Spec §12: runnable local setup with `.env.example`, no embedded secrets, real end-to-end per input type when providers are configured, explicit failure/abstention, reproducible evaluation report.
+Planned: accessibility audit (WCAG checks with real tooling), auth/ownership and rate limits if multi-user, proxy-safe fetching, retention/deletion docs, deployment guide, migration notes. Definition of done per Spec §12: runnable local setup with `.env.example`, no embedded secrets, real end-to-end per input type when providers are configured, explicit failure/abstention, reproducible evaluation report.
+
+Built: `web/security.py` and a request guard in `web/check_server.py`: `Host` allowlist (DNS rebinding, 421), same-origin check on POST/DELETE (403), JSON-only bodies (415), path-ID pattern (404), security headers + CSP; optional bearer-token auth (`FACTTHREAD_AUTH=token`, sha256-hashed token file, constant-time compare) with per-object ownership for conversations, runs, articles and uploads (`owners` table, schema v2; other users' objects are 404; repeat claims/articles/idempotency keys never reused across users; referenced `upload_id` / follow-up `run_id` must be yours); token-bucket rate limit on work-starting POSTs (30/min default, 429 + `Retry-After`); generic 500s; redacted access and exception logs; proxy-safe curl (`-q`, `--noproxy '*'`, proxy env stripped); retention (`--purge-older-than-days [--dry-run]`, `FACTTHREAD_RETENTION_DAYS`); `scripts/a11y_audit.mjs` (axe-core 4.10.2 + headless Chrome) and `/chat` landmarks; `docs/deployment.md` (setup, switches, tokens, data, retention, migrations, a11y, pre-exposure checklist); `.env.example` entries.
+
+Acceptance as run: `tests/test_security.py` (14: foreign Host, cross-site/`null` Origin, form-encoded and text/plain POST refused with 0 searches, bad IDs, headers/CSP, 429 + Retry-After with reads unlimited, safe 500 with a planted `gsk_` key absent from body and log, redaction patterns, 401 without/with wrong token, two users fully isolated across list/get/events/export/follow-up/message/delete, foreign upload reference refused, auth without token file refuses to start, retention dry-run vs apply), `tests/test_safe_fetch.py::ProxyBypassTests`; live curl smoke to example.com after the proxy change (200). axe: 0 violations on /chat, /article, /check in light and dark (`data/dev/eval/20261128T035900Z/a11y`); `color-contrast` incomplete on 1–3 nodes per page (manual check). 499 tests OK.
+
+Not done / open: no login UI in the pages (auth is API/header-level); no per-user *token* budget (rate limit counts requests; all users share one free-tier quota); objects created before auth have no owner; a11y audit covers initial page states only, no screen-reader test; shared page cache has no expiry; no TLS / reverse-proxy config shipped; legacy `web/server.py` + `r.jina.ai` fallback still present (documented); article-claim follow-ups and upload-as-evidence in article mode still open from Slice 12; not deployed anywhere.
 
 ## Open decisions for Nancy
 

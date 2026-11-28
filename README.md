@@ -53,14 +53,14 @@ The harness reports macro-F1, false-supported rate, abstention/coverage, citatio
 ## What is where
 
 ```text
-web/        check_server.py (HTTP + run registry, SSE, cancel, follow-ups), store.py (SQLite history), articles.py (article mode), chat.html, check.html, article.html
+web/        check_server.py (HTTP + run registry, SSE, cancel, follow-ups), security.py (guards, auth, rate limit, redaction), store.py (SQLite history), articles.py (article mode), chat.html, check.html, article.html
 pipeline/   safe_fetch.py (SSRF guard), orchestrator.py (concurrency caps, modes), article_text.py, extract_claims.py, search_evidence.py,
             acquire_url.py, acquire_evidence.py, judge_evidence.py, verdicts.py, claim_card.py,
             passages.py (BM25/RRF candidates, evaluated not wired), eval_run.py / eval_metrics.py / eval_loaders.py (harness)
 config/     prompts, schemas (claim_card.v1.json, contracts.v1.json), source_tiers.yaml
 data/dev/   frozen baselines, regression and held-out sets, fixtures (never rewritten by the app)
 data/web/   saved jobs, articles, uploads and factthread.db (conversation/run history) from the local server (gitignored)
-docs/       spec, architecture, evaluation, research
+docs/       spec, architecture, evaluation, research, deployment
 scripts/    llm_client.py (provider routing; Groq first, paid/OpenRouter gated off)
 verify/ skills/   first-generation essay demo (see below)
 ```
@@ -71,7 +71,7 @@ verify/ skills/   first-generation essay demo (see below)
 * Searches go to DuckDuckGo (via `ddgs`); claim text and retrieved passages go to Groq. Do not paste private text you would not send to those services.
 * Fetched pages and model output are treated as untrusted data; the chat page renders them as text only.
 * The legacy first-generation server (`web/server.py`, port 8000) uses a different fetcher that can fall back to the third-party reader `r.jina.ai` and follows redirects unchecked. Do not use it with private or untrusted URLs; the current server never calls it.
-* Do not expose the server beyond localhost: there is no authentication.
+* The server binds to 127.0.0.1, refuses foreign `Host` headers and cross-site POSTs, and rate-limits work-starting requests. Optional token auth with per-user ownership (`FACTTHREAD_AUTH=token`) exists, but there is no login page and no TLS: do not expose it beyond localhost without the steps in `docs/deployment.md` §7.
 
 ## Development log
 
@@ -87,6 +87,7 @@ A short dated record of what was built and measured. Numbers are copied from `do
 - **2026-11-27.** Slice 11, PDF / scan / image input (`779ff87`, `b84f173`, `5e32d55`). Local, sandboxed parsing: `pypdf` text layer, `pypdfium2` + local OCR for pages without text; magic-byte type check, 10 MB / 50-page / 40 MP caps, child-process limits and (macOS) a no-network sandbox; encrypted, malformed, bomb-like and unsupported files fail with a visible reason. Every page keeps its number, text-layer-vs-OCR method and OCR line boxes; article candidates and claim cards show "第 N 页（OCR 识别，需对照原图）" and an edited-away quote reports "cannot locate" rather than a guessed page. Measured caveat: Apple Vision reports confidence 1.0 on misread lines, so Vision OCR is always labelled low-confidence and shows no percentage; tesseract could not be installed here (brew permissions), so its path is unit-tested only. Images carry a standing "OCR does not prove authenticity" notice. Synthetic fixtures only; 456 tests OK. Not yet: uploaded files as claim evidence (Slice 12), upload on the single-claim page.
 - **2026-11-27.** Slice 12, conversations and follow-ups (`1ed62ba`, `9eaf0dc`, `72547cb`, `3b7bba1`; `docs/architecture.md` §1.6). SQLite history (`data/web/factthread.db`, gitignored) for conversations, messages, runs, run events and feedback; restart-safe, in-flight runs come back `interrupted` with no verdict. SSE progress per run with resume by event id. Cancel stops every further search, fetch and model call (checked before each one and in back-off sleeps); an answer that arrives after cancel is discarded and nothing is published. Follow-ups are linked runs that list which evidence they reused and when it was read: compare evidence and find primary source (offline), challenge (stored pages + independent counter-search; the user's argument is not sent to the model), recheck (fresh reads; a past "as of" date is noted as not reproducible), and an uploaded PDF/image as the only evidence with page/OCR locators, labelled as the user's own material. Export (Markdown/JSON), feedback, deletion of a conversation and its artifacts. No live model calls were made; 470 tests OK. Not yet: cancel and follow-ups for article-mode claims, auth.
 - **2026-11-28.** Slice 13, orchestration (`a8f95b5`; `docs/architecture.md` §1.7, `docs/evaluation.md` §3A.12). Claims are searched/fetched in parallel (cap 3) and judged one at a time (Groq free-tier TPM), with results always in input order; a rate limit or cancel seen by one worker stops the others; a page shared by two claims is fetched once. Offline tests: parallel output equals sequential (40/40 runs; only the cold-cache `fetched`/`hit` label of a shared page can differ). Quick/Deep/Research modes pick existing arms; from saved hard-set usage: quick 3 689 tokens and 2.6 s p50 model time per claim, deep 5 154 / 3.7 s (accuracy 0.74 vs 0.65), research ~9 752 / 8.3 s (estimate). Deep stays the single-claim default; article batches keep Quick. Article checks can now be cancelled. Wall-clock latency with search/fetch not measured.
+- **2026-11-28.** Slice 14, hardening (`10d901a`, `870c2ae`, `852cf1a`, `0eede54`, `7f50b71`; `docs/deployment.md`). Local server now refuses foreign `Host` headers (DNS rebinding), cross-site and non-JSON POSTs, and malformed IDs; sends security headers and a CSP; rate-limits work-starting requests (30/min, 429 + Retry-After); returns generic 500s; logs one redacted line per request and redacted traces. Optional bearer-token auth with per-object ownership: two test users cannot see, export, follow up or delete each other's conversations, runs, articles or uploads, and never share a reused run. curl ignores proxies and `~/.curlrc`, closing the proxy bypass of the SSRF pin. Retention purge (`--purge-older-than-days`, dry-run first). axe-core 4.10.2 audit: 0 WCAG 2.1 A/AA violations on /chat, /article, /check in light and dark (initial state only; contrast on a few nodes needs a manual look). 499 tests OK. No login page, no TLS, not deployed.
 
 ## First-generation essay demo (legacy)
 

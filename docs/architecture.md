@@ -224,7 +224,7 @@ Applied to **every** page the current server fetches: user article URLs (`articl
 | Time / size | `--max-time` 30 s per hop; body streamed and cut at 5 MB (marked `truncated`); article text further capped at 12,000 chars at a paragraph boundary |
 | Failure handling | refusals and errors are returned as statuses (`blocked: …`), never raised, never turned into a verdict |
 
-Verified offline with faked DNS/curl (21+ cases) and live against `example.com`, `iana.org` (real redirect), `127.0.0.1`, `localhost`. **Known limits:** (a) if a process-level HTTP proxy is configured, curl delegates name resolution to the proxy and the pin is bypassed — do not run against untrusted URLs behind a proxy you do not control; (b) no `robots.txt` handling and no content-type allowlist yet; (c) the legacy path below.
+Verified offline with faked DNS/curl (21+ cases) and live against `example.com`, `iana.org` (real redirect), `127.0.0.1`, `localhost`. **Known limits:** (a) fixed in Slice 14: curl runs with `-q`, `--noproxy '*'` and no proxy variables, so a configured proxy can no longer bypass the pin (egress through a proxy is therefore unsupported); (b) no `robots.txt` handling and no content-type allowlist yet; (c) the legacy path below.
 
 ### 5.2 Third-party reader fallback (`r.jina.ai`) — verified isolated
 
@@ -238,8 +238,11 @@ Verified offline with faked DNS/curl (21+ cases) and live against `example.com`,
 | Prompt injection | judge prompt treats evidence as data; output is schema-validated and quotes are checked against stored text; page text cannot trigger actions. Dedicated adversarial fixtures: **in progress** (PLAN slice 10; `data/dev/eval/injection_fixtures.json`, `pipeline/injection.py`) |
 | XSS | chat page uses `textContent` only; links limited to `http(s)`; `rel="noopener noreferrer"` |
 | File upload / PDF / image parsing | **implemented (Slice 11, `pipeline/ingest_document.py`)**: magic-byte type check (filename/MIME ignored), 10 MB / 50-page / 40 MP caps, parsing in a child process with CPU, memory, file-size and time limits plus macOS `sandbox-exec` (no network, writes only to a scratch dir), encrypted/malformed/bomb-like input fails closed with a visible reason, no script execution (pypdf text extraction and pypdfium2 rasterisation only), OCR through a local binary under a 60 s timeout, uploaded binary not retained, at most 2 concurrent parses. Page provenance and OCR marking: PLAN.md Slice 11 |
-| Privacy | the server binds to 127.0.0.1; no accounts; chat history is browser-local; saved articles/jobs are under gitignored `data/web/`; retrieval queries go to DuckDuckGo and passages to Groq — stated in the README. Deletion of server-side data: manual (delete files) — **todo** |
-| Rate limits / auth | single local user; no auth or ownership model; **todo** before any multi-user deployment |
+| Privacy | the server binds to 127.0.0.1; history in gitignored `data/web/` (SQLite) and the browser; retrieval queries go to DuckDuckGo and passages to the model provider — stated in the README. Deletion: per object (Slice 12) and bulk retention `--purge-older-than-days` / `FACTTHREAD_RETENTION_DAYS` (Slice 14, `docs/deployment.md` §4) |
+| Rate limits / auth | **Slice 14 (`web/security.py`)**: optional bearer-token auth (`FACTTHREAD_AUTH=token`, sha256-hashed tokens) with per-object ownership (`owners` table; other users' objects are 404; no cross-user reuse); token-bucket rate limit on work-starting POSTs (default 30/min, 429 + `Retry-After`) |
+| Browser-to-localhost attacks | **Slice 14**: `Host` allowlist (421; DNS rebinding), same-origin check on POST/DELETE (403), JSON-only POST bodies (415), path-ID pattern, security headers + CSP on HTML |
+| Errors and logs | **Slice 14**: unexpected exceptions → generic 500; access line per request (no query/body) and exception traces through `security.redact` (key-like strings removed) |
+| Accessibility | **Slice 14**: axe-core 4.10.2 WCAG 2.1 A/AA audit, 0 violations on /chat, /article, /check (light + dark, initial state only); `docs/deployment.md` §6 |
 | Image authenticity | out of scope; OCR/visible-text checking does not establish manipulation. The upload response and the article page state this for every image upload |
 
 ---
