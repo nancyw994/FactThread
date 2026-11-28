@@ -16,13 +16,16 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit, urlunsplit
 
+import cancellation
 import extract_claims
 import ingest_document
+import orchestrator
 import search_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = ROOT / "config" / "prompts" / "extract_claims.md"
 MAX_SELECT = 3
+ARTICLE_DEFAULT_MODE = "quick"
 MAX_ARTICLE = 12_000
 VERDICTS = search_evidence.VERDICTS
 FINISHED = frozenset({"completed", "failed", "validation_failed"})
@@ -219,12 +222,16 @@ class ArticleBook:
         *,
         retry: bool = False,
         article_source_url: Any = None,
+        mode: Any = None,
     ) -> dict[str, Any]:
         article = self._get(article_id)
         if article["status"] == "running":
             raise RuntimeError("running")
         selection = self._selection(article, ids, edits)
         with self.lock:
+            # No mode given keeps the article page's measured behaviour (one retrieval round),
+            # which is the "quick" preset; "deep"/"research" are opt-in here (Slice 13).
+            article["mode"] = orchestrator.mode(mode) if mode not in (None, "") else ARTICLE_DEFAULT_MODE
             if article_source_url is not None:
                 article["article_source_url"] = _source_url(article_source_url)
             current = {item["candidate_id"]: item for item in article.get("selection") or []}
@@ -239,6 +246,7 @@ class ArticleBook:
             article["status"] = "running"
             article["phase"] = "check"
             article["error"] = None
+            article["token"] = cancellation.Token()
             self._save(article)
         threading.Thread(target=self._check, args=(article,), daemon=True).start()
         return self.snapshot(article_id)
@@ -256,8 +264,22 @@ class ArticleBook:
             article["status"] = "running"
             article["phase"] = "check"
             article["error"] = None
+            article["token"] = cancellation.Token()
             self._save(article)
         threading.Thread(target=self._check, args=(article,), daemon=True).start()
+        return self.snapshot(article_id)
+
+    def cancel(self, article_id: str) -> dict[str, Any]:
+        """Stop a running article check (Slice 13). No new search, fetch or model call starts in any
+        worker; an answer already on the wire is discarded. Claims finished before the cancel keep
+        their result; the rest stay unfinished and can be continued."""
+        with self.lock:
+            article = self._get(article_id)
+            token = article.get("token")
+            if article["status"] != "running" or article.get("phase") != "check" or token is None:
+                raise RuntimeError("finished")
+            token.cancel("user")
+            article["cancel_requested"] = True
         return self.snapshot(article_id)
 
     def snapshot(self, article_id: str) -> dict[str, Any]:
@@ -279,6 +301,9 @@ class ArticleBook:
                 "text_sha": article["text_sha"],
                 "article_source_url": article.get("article_source_url"),
                 "candidates": list(article.get("candidates") or []),
+                "mode": article.get("mode") or ARTICLE_DEFAULT_MODE,
+                "cancelled": bool(article.get("cancelled")),
+                "cancelling": bool(article.get("cancel_requested")) and status == "running",
             }
             article_text_now = article["text"]
             document = article.get("source_document")
@@ -327,6 +352,10 @@ class ArticleBook:
             "candidates": [_candidate_with_locator(item, document, article_text_now) for item in shown_article["candidates"]],
             "source_document": ingest_document.public_summary(document) if document else None,
             "selected": [item["candidate_id"] for item in selection],
+            "mode": shown_article["mode"],
+            "cancelled": shown_article["cancelled"],
+            "cancelling": shown_article["cancelling"],
+            "can_cancel": status == "running" and shown_article.get("phase") == "check" and not shown_article["cancelling"],
             "claims": claims,
             "can_continue": unfinished and not cooling and status != "running",
             "cooling": cooling,
@@ -384,9 +413,16 @@ class ArticleBook:
             return
         previous = {"claims": [article["records"][item["pipeline_id"]] for item in pending if item["pipeline_id"] in article["records"]]}
 
+        token = article.get("token")
+        if token is None:
+            token = article["token"] = cancellation.Token()
+        with self.lock:
+            article["cancelled"] = False
+            article["cancel_requested"] = False
+
         def progress(stage: str, record: dict[str, Any]) -> None:
             with self.lock:
-                if article["status"] == "running":
+                if article["status"] == "running" and not token.is_set():
                     current = dict(record)
                     current["active_stage"] = stage
                     article["records"][str(record.get("id"))] = current
@@ -397,21 +433,32 @@ class ArticleBook:
             options["sleeper"] = self.sleeper
         if self.rng is not None:
             options["rng"] = self.rng
+        options["sleeper"] = cancellation.sleeper(options.get("sleeper"))
+        flags = orchestrator.mode_options(article.get("mode") or ARTICLE_DEFAULT_MODE)
         try:
-            result = search_evidence.investigate(
-                [{"id": item["pipeline_id"], "claim": item["claim"]} for item in pending],
-                search=self.search,
-                getter=self.getter,
-                judge="llm",
-                allow_openrouter_fallback=False,
-                allow_paid=False,
-                cache_dir=self.cache_dir,
-                complete=self.complete,
-                input_source_url=article.get("article_source_url"),
-                previous=previous if previous["claims"] else None,
-                progress=progress,
-                **options,
-            )
+            with cancellation.scope(token):
+                result = search_evidence.investigate(
+                    [{"id": item["pipeline_id"], "claim": item["claim"]} for item in pending],
+                    search=cancellation.guard(self.search),
+                    getter=cancellation.guard(self.getter),
+                    judge="llm",
+                    allow_openrouter_fallback=False,
+                    allow_paid=False,
+                    cache_dir=self.cache_dir,
+                    complete=cancellation.guard(self.complete),
+                    input_source_url=article.get("article_source_url"),
+                    previous=previous if previous["claims"] else None,
+                    progress=progress,
+                    concurrency=orchestrator.retrieval_concurrency(),
+                    judge_concurrency=orchestrator.judge_concurrency(),
+                    iterative=flags["iterative"],
+                    skeptic=flags["skeptic"],
+                    **options,
+                )
+                cancellation.check()  # cancelled while the last request was on the wire: discard it
+        except cancellation.Cancelled:
+            self._finish_cancelled(article)
+            return
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
             with self.lock:
@@ -424,6 +471,23 @@ class ArticleBook:
                 article["records"][str(record.get("id"))] = record
             article["status"] = "done"
             article["phase"] = None
+        self._save(article)
+
+    def _finish_cancelled(self, article: dict[str, Any]) -> None:
+        """Keep claims that finished before the cancel; drop partial work of the others."""
+        with self.lock:
+            for key, record in list(article["records"].items()):
+                if _unfinished(record):
+                    clean = dict(record)
+                    clean.pop("active_stage", None)
+                    if clean.get("judge_status") in {"pending", "running"}:
+                        clean["judge_status"] = "not_run"
+                    article["records"][key] = clean
+            article["status"] = "done"
+            article["phase"] = None
+            article["cancelled"] = True
+            article["cancel_requested"] = False
+            article["error"] = None
         self._save(article)
 
     def _selection(self, article: dict[str, Any], ids: Any, edits: Any) -> list[dict[str, str]]:
@@ -479,6 +543,8 @@ class ArticleBook:
             "records": article.get("records") or {},
             "attempt_history": article.get("attempt_history") or {},
             "status": article.get("status"),
+            "mode": article.get("mode"),
+            "cancelled": bool(article.get("cancelled")),
             "phase": article.get("phase"),
             "error": article.get("error"),
             "extraction_status": article.get("extraction_status"),
@@ -558,6 +624,8 @@ class ArticleBook:
                     "selection": selection,
                     "records": records,
                     "attempt_history": saved.get("attempt_history") if isinstance(saved.get("attempt_history"), dict) else {},
+                    "mode": orchestrator.mode(saved.get("mode")) if saved.get("mode") else None,
+                    "cancelled": bool(saved.get("cancelled")),
                 }
                 self.articles[path.stem] = restored
                 if backfilled_ranges:

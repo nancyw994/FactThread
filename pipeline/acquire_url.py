@@ -24,9 +24,11 @@ import argparse
 import hashlib
 import html
 import json
+import os
 import random
 import re
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -398,15 +400,30 @@ def _cached_page(
     cache_dir: Path,
 ) -> tuple[dict[str, Any], str]:
     path = _page_cache_path(cache_dir, url)
-    if path.is_file() and not refresh:
-        page = json.loads(path.read_text(encoding="utf-8"))
-        return page, "hit"
-    page = fetch_page(url, getter=getter)
-    page["source_id"] = _source_id(page)
-    if page.get("fetch_status") in {"ok", "truncated"}:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(page, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return page, "fetched"
+    # Slice 13: claims fetched in parallel share the page cache. One lock per cache file makes a
+    # second claim wait for the first read of the same URL and then use it ("hit"), instead of
+    # fetching the page twice; the write is atomic so a reader never sees half a file.
+    with _page_lock(path):
+        if path.is_file() and not refresh:
+            page = json.loads(path.read_text(encoding="utf-8"))
+            return page, "hit"
+        page = fetch_page(url, getter=getter)
+        page["source_id"] = _source_id(page)
+        if page.get("fetch_status") in {"ok", "truncated"}:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(page, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, path)
+        return page, "fetched"
+
+
+_PAGE_LOCKS: dict[str, threading.Lock] = {}
+_PAGE_LOCKS_GUARD = threading.Lock()
+
+
+def _page_lock(path: Path) -> threading.Lock:
+    with _PAGE_LOCKS_GUARD:
+        return _PAGE_LOCKS.setdefault(str(path), threading.Lock())
 
 
 def _usable_verdict(path: Path) -> dict[str, Any] | None:

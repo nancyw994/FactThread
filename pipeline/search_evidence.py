@@ -258,6 +258,8 @@ def investigate(
     retry_validation_failed: bool = True,
     iterative: bool = False,
     compound_policy: bool = False,
+    concurrency: int = 1,
+    judge_concurrency: int = 1,
 ) -> dict[str, Any]:
     """Search, fetch, and judge. A saved run is reused and only unfinished stages run again.
 
@@ -268,40 +270,50 @@ def investigate(
     ``compound_policy`` withholds ``supported`` unless the cited text covers every part of a compound claim and
     ``iterative`` allows one bounded second retrieval round (Slice 7, both off by default; see compound.py and
     iterative.py).
+
+    ``concurrency`` / ``judge_concurrency`` (Slice 13, pipeline/orchestrator.py) let claims be searched/fetched
+    and judged side by side; 1 is the sequential path. Claim order in the result never changes.
     """
+    import orchestrator
+
     search = search or configured_search
     saved = {str(item.get("id")): item for item in (previous or {}).get("claims") or []}
     claims: list[dict[str, Any]] = []
-    search_paused = False
-    search_tries = 0
     store = cache_dir or acquire_url.CACHE
+    gate = orchestrator.Gate()
+    todo: list[dict[str, Any]] = []
     for index, case in enumerate(cases, start=1):
         record = _adopt(case, index, saved.get(str(case.get("id") or f"search{index}")))
         record["article_source_url"] = input_source_url or record.get("article_source_url")
+        claims.append(record)
         if only and record["id"] not in only:
-            claims.append(record)
             continue
         finished = record["judge_status"] == "completed" and record["verdict"] in VERDICTS
         if finished and _named_source_was_read(record):
-            claims.append(record)
             continue
         if finished:
             record["judge_status"] = "not_run"
             record["verdict"] = None
             record["citation_passed"] = None
             record["explanation"] = None
+        todo.append(record)
+
+    def retrieve(record: dict[str, Any]) -> None:
         selecting = record["search_status"] not in SEARCH_DONE
         if selecting:
             if record["judge_status"] != "completed":
                 record["limitations"] = []
             _report(progress, "search", record)
-            if search_paused:
+            with gate.lock:
+                paused, tries = gate.paused, gate.tries
+            if paused:
                 _note(record, "Search was not run because the search service rate limit continued. A paid search service was not enabled. The claim is not treated as false.")
             else:
-                stopped = _continue_search(record, search, sleeper=sleeper, rng=rng, tries=search_tries)
-                search_tries = stopped[1]
-                if stopped[0]:
-                    search_paused = True
+                stopped = _continue_search(record, search, sleeper=sleeper, rng=rng, tries=tries)
+                with gate.lock:
+                    gate.tries = stopped[1]
+                    if stopped[0]:
+                        gate.paused = True
             _report(progress, "search", record)
         _ensure_named_sources(record)
         if record["candidates"] and not _fetch_complete(record):
@@ -316,19 +328,26 @@ def investigate(
         import injection as _injection
         _injection.apply(record)
         _report(progress, "fetch", record)
-        claims.append(record)
+
+    orchestrator.run_ordered(todo, retrieve, concurrency=concurrency)
     _checkpoint(checkpoint, claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback)
-    judge_paused = False
-    for record in claims:
-        if only and record["id"] not in only:
-            continue
-        if judge_paused:
+    judged = orchestrator.Gate()
+    saving = threading.Lock()
+
+    def save() -> None:
+        with saving:
+            _checkpoint(checkpoint, claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback)
+
+    def judge_one(record: dict[str, Any]) -> None:
+        with judged.lock:
+            paused = judged.paused
+        if paused:
             if record["judge_status"] not in JUDGE_DONE | {"rate_limited"}:
                 record["judge_status"] = "not_run"
                 _note(record, "The model was not called because the provider rate limit continued. Saved evidence is kept. The claim is not treated as false.")
-            continue
+            return
         if not _needs_judge(record, judge, retry_validation_failed=retry_validation_failed):
-            continue
+            return
         provider, model_name = _model_identity(model)
         record["provider"] = provider
         record["model"] = model_name
@@ -338,10 +357,11 @@ def investigate(
             record["retry_at"] = deadline.isoformat()
             record["retry_after_s"] = (deadline - datetime.now(timezone.utc)).total_seconds()
             _note(record, "The model was not called because the provider rate limit continued. Saved evidence is kept. The claim is not treated as false.")
-            judge_paused = True
+            with judged.lock:
+                judged.paused = True
             _report(progress, "judge", record)
-            _checkpoint(checkpoint, claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback)
-            continue
+            save()
+            return
         _report(progress, "judge", record)
         _judge_record(
             record,
@@ -363,9 +383,17 @@ def investigate(
                 record["retry_at"] = kept.isoformat()
                 record["retry_after_s"] = (kept - datetime.now(timezone.utc)).total_seconds()
         _report(progress, "judge", record)
-        _checkpoint(checkpoint, claims, allow_paid=allow_paid, allow_openrouter_fallback=allow_openrouter_fallback)
+        save()
         if record["judge_status"] == "rate_limited":
-            judge_paused = True
+            with judged.lock:
+                judged.paused = True
+
+    orchestrator.run_ordered(
+        [record for record in claims if not (only and record["id"] not in only)],
+        judge_one,
+        concurrency=judge_concurrency,
+    )
+    judge_paused = judged.paused
     if compound_policy:
         import compound as compound_rule
 

@@ -43,6 +43,7 @@ import provenance  # noqa: E402
 import injection  # noqa: E402
 import ingest_document  # noqa: E402
 import iterative  # noqa: E402
+import orchestrator  # noqa: E402
 import articles as article_mode  # noqa: E402
 import claim_card  # noqa: E402
 import search_evidence  # noqa: E402
@@ -485,8 +486,11 @@ class App:
             raise ValueError("请提供文章网址。")
         return article_text.fetch_article(url, getter=self.getter)
 
-    def start(self, claim: str, *, idempotency_key: Any = None, conversation_id: str | None = None) -> dict[str, Any]:
+    def start(
+        self, claim: str, *, idempotency_key: Any = None, conversation_id: str | None = None, mode: Any = None,
+    ) -> dict[str, Any]:
         text = _claim(claim)
+        run_mode = orchestrator.mode(mode)
         key = _idem(idempotency_key)
         if key:
             row = self.store.run_by_key(key)
@@ -501,7 +505,7 @@ class App:
                 (
                     job for job in self.jobs.values()
                     if job["claim"] == text and job.get("pipeline") and job.get("kind", "check") == "check"
-                    and job["status"] in {"done", "running"}
+                    and job["status"] in {"done", "running"} and _job_mode(job) == run_mode
                 ),
                 None,
             )
@@ -528,11 +532,11 @@ class App:
                 (
                     job for job in reversed(list(self.jobs.values()))
                     if job["claim"] == text and job.get("pipeline") and job.get("kind", "check") == "check"
-                    and job["status"] in {"cancelled", "interrupted"}
+                    and job["status"] in {"cancelled", "interrupted"} and _job_mode(job) == run_mode
                 ),
                 None,
             )
-        job = self._new_job(text, kind="check", conversation_id=conversation_id, idempotency_key=key)
+        job = self._new_job(text, kind="check", conversation_id=conversation_id, idempotency_key=key, meta={"mode": run_mode})
         self._spawn(job, previous=_rekey(earlier.get("pipeline"), job["id"]) if earlier else None)
         return self.snapshot(job["id"])
 
@@ -576,6 +580,7 @@ class App:
             view["followup_label"] = FOLLOWUPS.get(job.get("followup_type") or "")
             view["can_cancel"] = job["status"] == "running"
             view["created_at"] = job.get("created_at")
+            view["mode"] = _job_mode(job)
             meta = job.get("meta") or {}
             for field in ("answer", "reuse", "as_of", "notices"):
                 if meta.get(field) is not None:
@@ -611,6 +616,7 @@ class App:
                 job["_last_stage"] = signature
                 self._emit(job, "stage", {"stage": stage, "stages": stages})
 
+        flags = orchestrator.mode_options(_job_mode(job), iterative_default=iterative.enabled())
         try:
             with cancellation.scope(token):
                 result = search_evidence.investigate(
@@ -627,9 +633,9 @@ class App:
                     previous=previous,
                     checkpoint=self.jobs_dir / f"{job['id']}.json",
                     progress=progress,
-                    iterative=iterative.enabled(),
+                    iterative=flags["iterative"],
                     compound_policy=compound.enabled(),
-                    skeptic=bool(plan.get("skeptic")),
+                    skeptic=bool(plan.get("skeptic")) or flags["skeptic"],
                 )
                 cancellation.check()  # cancelled while the last request was on the wire: discard it
         except cancellation.Cancelled:
@@ -838,7 +844,7 @@ class App:
             user_text = text or FOLLOWUPS.get(ftype, ftype)
             kind = "followup"
         else:
-            view = self.start(text, idempotency_key=key, conversation_id=conversation_id)
+            view = self.start(text, idempotency_key=key, conversation_id=conversation_id, mode=payload.get("mode"))
             user_text = text
             kind = "claim"
         meta = {"followup_type": view.get("followup_type"), "reused_run": bool(view.get("reused"))}
@@ -1255,6 +1261,11 @@ def _markdown(view: dict[str, Any], events: list[dict[str, Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _job_mode(job: dict[str, Any]) -> str:
+    """Runs saved before Slice 13 have no mode; they ran the default (deep) pipeline."""
+    return orchestrator.mode((job.get("meta") or {}).get("mode"))
+
+
 def _cooling(record: dict[str, Any]) -> bool:
     moment = _retry_at(record)
     return bool(moment and moment > datetime.now(timezone.utc))
@@ -1352,7 +1363,8 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 return self._send_json(400, {"error": str(exc)})
             try:
                 if path == "/api/jobs":
-                    return self._send_json(202, app.start(payload.get("claim"), idempotency_key=payload.get("idempotency_key")))
+                    return self._send_json(202, app.start(
+                        payload.get("claim"), idempotency_key=payload.get("idempotency_key"), mode=payload.get("mode")))
                 if path == "/api/conversations":
                     return self._send_json(201, app.create_conversation(payload.get("title")))
                 if path.startswith("/api/conversations/") and path.endswith("/messages"):
@@ -1394,8 +1406,15 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                             payload.get("claims"),
                             retry=bool(payload.get("retry")),
                             article_source_url=payload.get("article_source_url"),
+                            mode=payload.get("mode"),
                         ),
                     )
+                if path.startswith("/api/articles/") and path.endswith("/cancel"):
+                    article_id = path.removeprefix("/api/articles/").removesuffix("/cancel").strip("/")
+                    try:
+                        return self._send_json(202, app.articles.cancel(article_id))
+                    except RuntimeError:
+                        return self._send_json(409, {"error": "这篇文章没有正在进行的核查，不能取消。"})
                 if path.startswith("/api/articles/") and path.endswith("/continue"):
                     article_id = path.removeprefix("/api/articles/").removesuffix("/continue").strip("/")
                     return self._send_json(202, app.articles.continue_article(article_id))
