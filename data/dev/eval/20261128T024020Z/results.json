@@ -1,0 +1,114 @@
+{
+  "run_dir": "data/dev/eval/20261128T024020Z",
+  "seed_dir": "data/dev/eval/20261127T225305Z/hard_set",
+  "provider": "cerebras",
+  "model": "gpt-oss-120b",
+  "note": "Both arms used FACTTHREAD_PROVIDER=cerebras, FACTTHREAD_OPENROUTER_FALLBACK=false, FACTTHREAD_ALLOW_PAID=false, trial credit only. The Groq-era shipped 0.65 is not the paired control.",
+  "started_at": "2026-11-28T02:40:32.754177+00:00",
+  "legacy_finished_at": "2026-11-28T02:53:21.688923+00:00",
+  "v2_finished_at": "2026-11-28T03:07:13.165622+00:00",
+  "finished_at": "2026-11-28T03:07:13.165622+00:00",
+  "arms": {
+    "legacy": {
+      "prompt_version": "judge-evidence-v1 (pre-Slice-10 control)",
+      "run_dir": "data/dev/eval/20261128T024020Z/legacy",
+      "accuracy": {
+        "point": 0.6086956521739131,
+        "lo": 0.391304347826087,
+        "hi": 0.8260869565217391,
+        "n": 23,
+        "k": 14
+      },
+      "false_supported": {
+        "k": 0,
+        "n": 14,
+        "wilson_lo": 0.0,
+        "wilson_hi": 0.21531701192718142
+      },
+      "coverage": {
+        "point": 0.43478260869565216,
+        "lo": 0.25978260869565223,
+        "hi": 0.6521739130434783
+      },
+      "tokens_total": 74385
+    },
+    "v2": {
+      "prompt_version": "judge-evidence-v2",
+      "run_dir": "data/dev/eval/20261128T024020Z/v2",
+      "accuracy": {
+        "point": 0.5652173913043478,
+        "lo": 0.34782608695652173,
+        "hi": 0.782608695652174,
+        "n": 23,
+        "k": 13
+      },
+      "false_supported": {
+        "k": 0,
+        "n": 14,
+        "wilson_lo": 0.0,
+        "wilson_hi": 0.21531701192718142
+      },
+      "coverage": {
+        "point": 0.43478260869565216,
+        "lo": 0.25978260869565223,
+        "hi": 0.6521739130434783
+      },
+      "tokens_total": 83195
+    }
+  },
+  "paired_v2_minus_legacy": {
+    "accuracy": {
+      "point": -0.043478260869565216,
+      "lo": -0.13043478260869565,
+      "hi": 0.0,
+      "n": 23,
+      "n_boot_valid": 2000,
+      "ci_note": "n=23: interval is wide; treat as a smoke result"
+    },
+    "coverage": {
+      "point": 0.0,
+      "lo": 0.0,
+      "hi": 0.0,
+      "n": 23
+    },
+    "supported_recall": {
+      "point": 0.0,
+      "lo": 0.0,
+      "hi": 0.0,
+      "n": 9,
+      "legacy_k": 5,
+      "v2_k": 5
+    }
+  },
+  "unchanged_no_passage": [
+    "hard_melissa_ref",
+    "hard_python_downloads"
+  ],
+  "changed_claims": [
+    {
+      "id": "hard_melissa_sup",
+      "gold": "supported",
+      "legacy": null,
+      "legacy_status": "validation_failed",
+      "v2": "insufficient_evidence",
+      "v2_status": "completed",
+      "note": "citation quote did not match stored offsets on the legacy arm (unpublished); v2 published insufficient_evidence. Neither is correct vs gold; neither is false-supported."
+    },
+    {
+      "id": "hard_fed_dissent_coordination",
+      "gold": "insufficient_evidence",
+      "legacy": "insufficient_evidence",
+      "legacy_status": "completed",
+      "v2": null,
+      "v2_status": "validation_failed",
+      "note": "v2 citation quote did not match stored offsets, so no verdict was published. This is the one-claim accuracy drop."
+    }
+  ],
+  "ship_criterion": {
+    "pre_registered_3A_11": "false-supported must not rise",
+    "holds": true,
+    "false_supported_legacy": "0/14",
+    "false_supported_v2": "0/14",
+    "accuracy_note": "v2 is 13/23 vs legacy 14/23, paired -0.04 [-0.13, 0.00]. Coverage and supported recall are unchanged. This is not an accuracy improvement."
+  }
+}

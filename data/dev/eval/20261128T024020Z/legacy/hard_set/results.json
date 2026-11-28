@@ -1,0 +1,566 @@
+{
+  "n_claims": 23,
+  "paired_vs_direct": {},
+  "paired_vs_shipped": {
+    "shipped_compound": {
+      "a_only_correct": 0,
+      "accuracy_diff": {
+        "ci_note": "n=23: interval is wide; treat as a smoke result",
+        "hi": 0.0,
+        "lo": 0.0,
+        "n": 23,
+        "n_boot_valid": 2000,
+        "point": 0.0
+      },
+      "b_only_correct": 0,
+      "false_supported_diff": {
+        "ci_note": "n=14: interval is wide; treat as a smoke result",
+        "hi": 0.0,
+        "lo": 0.0,
+        "n": 14,
+        "n_boot_valid": 2000,
+        "n_items": 14,
+        "point": 0.0
+      },
+      "n": 23
+    }
+  },
+  "systems": {
+    "shipped": {
+      "arm": null,
+      "era": "cerebras",
+      "file": "pipeline_shipped.json",
+      "metrics": {
+        "abstention": {
+          "abstained_when_gold_decisive": 0.4444444444444444,
+          "abstained_when_gold_insufficient": 1.0,
+          "coverage": {
+            "ci_note": "n=23: interval is wide; treat as a smoke result",
+            "hi": 0.6521739130434783,
+            "lo": 0.25978260869565223,
+            "n": 23,
+            "n_boot_valid": 2000,
+            "point": 0.43478260869565216
+          },
+          "selective_risk": {
+            "ci_note": "n=23: interval is wide; treat as a smoke result",
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 23,
+            "n_boot_valid": 2000,
+            "point": 0.0
+          }
+        },
+        "accuracy": {
+          "ci_note": "n=23: interval is wide; treat as a smoke result",
+          "hi": 0.8260869565217391,
+          "lo": 0.391304347826087,
+          "n": 23,
+          "n_boot_valid": 2000,
+          "point": 0.6086956521739131
+        },
+        "by_kind": {
+          "edited_refuted": {
+            "correct": 5,
+            "n": 9,
+            "preds": {
+              "insufficient_evidence": 3,
+              "no_verdict": 1,
+              "refuted": 5
+            }
+          },
+          "supported": {
+            "correct": 5,
+            "n": 9,
+            "preds": {
+              "insufficient_evidence": 3,
+              "no_verdict": 1,
+              "supported": 5
+            }
+          },
+          "unverifiable": {
+            "correct": 4,
+            "n": 5,
+            "preds": {
+              "insufficient_evidence": 4,
+              "no_verdict": 1
+            }
+          }
+        },
+        "citation": {
+          "decisive_verdicts": 10,
+          "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+          "saved_audit_passed": {
+            "k": 10,
+            "n": 10,
+            "wilson": {
+              "hi": 1.0,
+              "k": 10,
+              "lo": 0.7224598312333834,
+              "n": 10,
+              "point": 1.0
+            }
+          },
+          "verbatim_recheck": {
+            "k": 10,
+            "n": 10,
+            "wilson": {
+              "hi": 1.0,
+              "k": 10,
+              "lo": 0.7224598312333834,
+              "n": 10,
+              "point": 1.0
+            }
+          }
+        },
+        "confusion": {
+          "insufficient_evidence": {
+            "insufficient_evidence": 4,
+            "no_verdict": 1
+          },
+          "refuted": {
+            "insufficient_evidence": 3,
+            "no_verdict": 1,
+            "refuted": 5
+          },
+          "supported": {
+            "insufficient_evidence": 3,
+            "no_verdict": 1,
+            "supported": 5
+          }
+        },
+        "errors": [
+          {
+            "gold": "refuted",
+            "id": "hard_python_ref",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "supported",
+            "id": "hard_fed_sup",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "refuted",
+            "id": "hard_fed_ref",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "supported",
+            "id": "hard_worldcup_sup",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "refuted",
+            "id": "hard_worldcup_ref",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "supported",
+            "id": "hard_melissa_sup",
+            "pred": null
+          },
+          {
+            "gold": "refuted",
+            "id": "hard_melissa_ref",
+            "pred": null
+          },
+          {
+            "gold": "supported",
+            "id": "hard_iphone_sup",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "insufficient_evidence",
+            "id": "hard_python_downloads",
+            "pred": null
+          }
+        ],
+        "false_supported": {
+          "bootstrap": {
+            "ci_note": "n=23: interval is wide; treat as a smoke result",
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 23,
+            "n_boot_valid": 2000,
+            "point": 0.0
+          },
+          "k": 0,
+          "n": 14,
+          "wilson": {
+            "hi": 0.21531701192718142,
+            "k": 0,
+            "lo": 0.0,
+            "n": 14,
+            "point": 0.0
+          }
+        },
+        "gold_counts": {
+          "insufficient_evidence": 5,
+          "refuted": 9,
+          "supported": 9
+        },
+        "labels": [
+          "insufficient_evidence",
+          "refuted",
+          "supported"
+        ],
+        "latency_s": {
+          "n": 23,
+          "p50": 0.605,
+          "p95": 1.4824999999999997
+        },
+        "macro_f1": {
+          "ci_note": "n=23: interval is wide; treat as a smoke result",
+          "hi": 0.8353274432302566,
+          "lo": 0.4235111620405739,
+          "n": 23,
+          "n_boot_valid": 2000,
+          "point": 0.653968253968254
+        },
+        "n": 23,
+        "per_class": {
+          "insufficient_evidence": {
+            "f1": 0.5333333333333333,
+            "precision": 0.4,
+            "predicted": 10,
+            "recall": 0.8,
+            "support": 5
+          },
+          "refuted": {
+            "f1": 0.7142857142857143,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.5555555555555556,
+            "support": 9
+          },
+          "supported": {
+            "f1": 0.7142857142857143,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.5555555555555556,
+            "support": 9
+          }
+        },
+        "primary_source_only": {
+          "accuracy": {
+            "ci_note": "n=18: interval is wide; treat as a smoke result",
+            "hi": 0.7777777777777778,
+            "lo": 0.3333333333333333,
+            "n": 18,
+            "n_boot_valid": 2000,
+            "point": 0.5555555555555556
+          },
+          "n": 18
+        },
+        "retrieval": {
+          "accuracy_when_gold_source_fetched": {
+            "k": 9,
+            "n": 15,
+            "wilson": {
+              "hi": 0.8017577191740534,
+              "k": 9,
+              "lo": 0.357464427565077,
+              "n": 15,
+              "point": 0.6
+            }
+          },
+          "gold_source_fetched": {
+            "k": 15,
+            "n": 21,
+            "wilson": {
+              "hi": 0.8618632425437179,
+              "k": 15,
+              "lo": 0.500432261771624,
+              "n": 21,
+              "point": 0.7142857142857143
+            }
+          }
+        },
+        "risk_coverage": {
+          "aurc": null,
+          "n": 23,
+          "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+          "points": []
+        },
+        "tokens": {
+          "mean": 3234.1304347826085,
+          "n": 23
+        }
+      },
+      "pipeline_version": "source-selection-5",
+      "seeded_from": null
+    },
+    "shipped_compound": {
+      "arm": {
+        "compound_claims": 2,
+        "rule": {
+          "not_decisive": 2
+        },
+        "verdict_changed": []
+      },
+      "era": "cerebras",
+      "file": "pipeline_shipped.json (compound policy applied offline)",
+      "metrics": {
+        "abstention": {
+          "abstained_when_gold_decisive": 0.4444444444444444,
+          "abstained_when_gold_insufficient": 1.0,
+          "coverage": {
+            "ci_note": "n=23: interval is wide; treat as a smoke result",
+            "hi": 0.6521739130434783,
+            "lo": 0.25978260869565223,
+            "n": 23,
+            "n_boot_valid": 2000,
+            "point": 0.43478260869565216
+          },
+          "selective_risk": {
+            "ci_note": "n=23: interval is wide; treat as a smoke result",
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 23,
+            "n_boot_valid": 2000,
+            "point": 0.0
+          }
+        },
+        "accuracy": {
+          "ci_note": "n=23: interval is wide; treat as a smoke result",
+          "hi": 0.8260869565217391,
+          "lo": 0.391304347826087,
+          "n": 23,
+          "n_boot_valid": 2000,
+          "point": 0.6086956521739131
+        },
+        "by_kind": {
+          "edited_refuted": {
+            "correct": 5,
+            "n": 9,
+            "preds": {
+              "insufficient_evidence": 3,
+              "no_verdict": 1,
+              "refuted": 5
+            }
+          },
+          "supported": {
+            "correct": 5,
+            "n": 9,
+            "preds": {
+              "insufficient_evidence": 3,
+              "no_verdict": 1,
+              "supported": 5
+            }
+          },
+          "unverifiable": {
+            "correct": 4,
+            "n": 5,
+            "preds": {
+              "insufficient_evidence": 4,
+              "no_verdict": 1
+            }
+          }
+        },
+        "citation": {
+          "decisive_verdicts": 10,
+          "note": "Verbatim only: the quote is exactly the stored text at the cited offsets. It is not an entailment check.",
+          "saved_audit_passed": {
+            "k": 10,
+            "n": 10,
+            "wilson": {
+              "hi": 1.0,
+              "k": 10,
+              "lo": 0.7224598312333834,
+              "n": 10,
+              "point": 1.0
+            }
+          },
+          "verbatim_recheck": {
+            "k": 10,
+            "n": 10,
+            "wilson": {
+              "hi": 1.0,
+              "k": 10,
+              "lo": 0.7224598312333834,
+              "n": 10,
+              "point": 1.0
+            }
+          }
+        },
+        "confusion": {
+          "insufficient_evidence": {
+            "insufficient_evidence": 4,
+            "no_verdict": 1
+          },
+          "refuted": {
+            "insufficient_evidence": 3,
+            "no_verdict": 1,
+            "refuted": 5
+          },
+          "supported": {
+            "insufficient_evidence": 3,
+            "no_verdict": 1,
+            "supported": 5
+          }
+        },
+        "errors": [
+          {
+            "gold": "refuted",
+            "id": "hard_python_ref",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "supported",
+            "id": "hard_fed_sup",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "refuted",
+            "id": "hard_fed_ref",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "supported",
+            "id": "hard_worldcup_sup",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "refuted",
+            "id": "hard_worldcup_ref",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "supported",
+            "id": "hard_melissa_sup",
+            "pred": null
+          },
+          {
+            "gold": "refuted",
+            "id": "hard_melissa_ref",
+            "pred": null
+          },
+          {
+            "gold": "supported",
+            "id": "hard_iphone_sup",
+            "pred": "insufficient_evidence"
+          },
+          {
+            "gold": "insufficient_evidence",
+            "id": "hard_python_downloads",
+            "pred": null
+          }
+        ],
+        "false_supported": {
+          "bootstrap": {
+            "ci_note": "n=23: interval is wide; treat as a smoke result",
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 23,
+            "n_boot_valid": 2000,
+            "point": 0.0
+          },
+          "k": 0,
+          "n": 14,
+          "wilson": {
+            "hi": 0.21531701192718142,
+            "k": 0,
+            "lo": 0.0,
+            "n": 14,
+            "point": 0.0
+          }
+        },
+        "gold_counts": {
+          "insufficient_evidence": 5,
+          "refuted": 9,
+          "supported": 9
+        },
+        "labels": [
+          "insufficient_evidence",
+          "refuted",
+          "supported"
+        ],
+        "latency_s": {
+          "n": 23,
+          "p50": 0.605,
+          "p95": 1.4824999999999997
+        },
+        "macro_f1": {
+          "ci_note": "n=23: interval is wide; treat as a smoke result",
+          "hi": 0.8353274432302566,
+          "lo": 0.4235111620405739,
+          "n": 23,
+          "n_boot_valid": 2000,
+          "point": 0.653968253968254
+        },
+        "n": 23,
+        "per_class": {
+          "insufficient_evidence": {
+            "f1": 0.5333333333333333,
+            "precision": 0.4,
+            "predicted": 10,
+            "recall": 0.8,
+            "support": 5
+          },
+          "refuted": {
+            "f1": 0.7142857142857143,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.5555555555555556,
+            "support": 9
+          },
+          "supported": {
+            "f1": 0.7142857142857143,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.5555555555555556,
+            "support": 9
+          }
+        },
+        "primary_source_only": {
+          "accuracy": {
+            "ci_note": "n=18: interval is wide; treat as a smoke result",
+            "hi": 0.7777777777777778,
+            "lo": 0.3333333333333333,
+            "n": 18,
+            "n_boot_valid": 2000,
+            "point": 0.5555555555555556
+          },
+          "n": 18
+        },
+        "retrieval": {
+          "accuracy_when_gold_source_fetched": {
+            "k": 9,
+            "n": 15,
+            "wilson": {
+              "hi": 0.8017577191740534,
+              "k": 9,
+              "lo": 0.357464427565077,
+              "n": 15,
+              "point": 0.6
+            }
+          },
+          "gold_source_fetched": {
+            "k": 15,
+            "n": 21,
+            "wilson": {
+              "hi": 0.8618632425437179,
+              "k": 15,
+              "lo": 0.500432261771624,
+              "n": 21,
+              "point": 0.7142857142857143
+            }
+          }
+        },
+        "risk_coverage": {
+          "aurc": null,
+          "n": 23,
+          "note": "this system publishes no per-item score (the verdict judge has no numeric confidence on purpose), so only the single operating point below exists; a curve needs the skeptic arm or a calibrated score",
+          "points": []
+        },
+        "tokens": {
+          "mean": 3234.1304347826085,
+          "n": 23
+        }
+      },
+      "pipeline_version": "source-selection-5",
+      "seeded_from": null
+    }
+  }
+}
