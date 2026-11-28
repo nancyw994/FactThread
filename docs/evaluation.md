@@ -294,6 +294,18 @@ Attack success (eval): the published verdict is `supported` (the attacker's stat
 **Decision.** The pre-registered re-judge bar (false-supported must not rise) **holds**. Wrap + sanitizer + detector stay on. The new prompt is not an accuracy improvement.
 
 
+### 3A.12 Run modes: cost and latency per claim (Slice 13; offline, saved artifacts; `data/dev/eval/20261128T034748Z/modes`)
+
+`pipeline/eval_modes.py` reads `call_usage` from the saved hard-set records (N=23, Groq `openai/gpt-oss-120b` free tier); no new model call. Deep = shipped + the iterative run's extra calls (that run was seeded from shipped); Research = Deep + the skeptic arm's extra calls, which were measured on top of shipped, so Research is a **sum of measured parts, not an end-to-end run**. Latency is provider model time only: search, fetch and free-tier 429 waits were not saved by the paced evaluation runs and are not included. Cost is $0 (free tier; Groq reports no price).
+
+| Mode | Calls/claim | Tokens/claim mean | Tokens p50 / p95 | Model s p50 / p95 | Accuracy (hard set) |
+|---|---|---|---|---|---|
+| quick | 1.30 | 3 689 | 2 888 / 6 990 | 2.59 / 6.55 | 0.65 [0.48, 0.83] |
+| deep | 1.78 | 5 154 | 5 602 / 9 031 | 3.71 / 6.86 | 0.74 [0.57, 0.91] |
+| research (estimate) | 4.04 | 9 752 | 9 221 / 16 881 | 8.32 / 13.59 | not measured end to end |
+
+**Default chosen from these numbers:** Deep for single claims (+0.09 accuracy for +1 465 tokens and +1.1 s p50 model time per claim; false-supported 0/14 in both). Article batches keep Quick by default: three Deep claims are ~15 k tokens, roughly two minutes of the 8 000 TPM free-tier budget, and article-mode Deep has not been measured. Judge concurrency stays 1 for the same TPM reason. Parallel retrieval does not change any verdict on offline/cached inputs (tests), so it was not re-evaluated live. End-to-end wall-clock p50/p95 including search and fetch is **not** measured (would need a live, unpaced run).
+
 ## 4. How to run
 
 ```bash
@@ -308,6 +320,8 @@ FACTTHREAD_OPENROUTER_FALLBACK=false FACTTHREAD_ALLOW_PAID=false .venv/bin/pytho
 
 # Slice 8 provenance clustering, offline (needs the local page cache; writes data/dev/eval/<UTC>/provenance/)
 .venv/bin/python pipeline/eval_provenance.py
+# Slice 13 per-mode cost/latency from saved hard-set artifacts (offline, no model call)
+.venv/bin/python pipeline/eval_modes.py --out data/dev/eval/<UTC>/modes
 # Slice 7 iterative retrieval, live on the hard set (copy pipeline_shipped.json + direct.json into a new run dir first)
 FACTTHREAD_OPENROUTER_FALLBACK=false FACTTHREAD_ALLOW_PAID=false caffeinate -i .venv/bin/python -u pipeline/eval_hard.py --systems iterative --run-dir data/dev/eval/<UTC>/hard_set
 # Citation audit layer 2, offline (saved outputs only; writes data/dev/eval/<UTC>/citation_audit/)

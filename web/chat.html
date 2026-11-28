@@ -122,7 +122,13 @@
             <option value="claim">单条声明</option>
             <option value="article">文章</option>
           </select>
-          <span class="hint">Enter 发送 · Shift+Enter 换行。PDF / 图片暂不支持。</span>
+          <label for="depth" class="hint" style="flex:none">深度</label>
+          <select id="depth" aria-label="核查深度">
+            <option value="quick">快速</option>
+            <option value="deep" selected>深入（默认）</option>
+            <option value="research">研究</option>
+          </select>
+          <span class="hint">Enter 发送 · Shift+Enter 换行。</span>
           <button class="primary btn" id="send" type="submit">核查</button>
         </div>
       </form>
@@ -492,8 +498,8 @@
         const m = addMessage({ role: "assistant", kind: "job", ref: null, claim: text });
         try {
           let view;
-          try { const sid = await ensureServerConversation(); view = (await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "msg-" + m.id })).run; }
-          catch (e) { if (e.status && e.status !== 404) throw e; view = await api("/api/jobs", { claim: text }); }
+          try { const sid = await ensureServerConversation(); view = (await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "msg-" + m.id, mode: $("depth").value })).run; }
+          catch (e) { if (e.status && e.status !== 404) throw e; view = await api("/api/jobs", { claim: text, mode: $("depth").value }); }
           m.ref = view.id; m.view = view; refresh(m); watchJob(m);
         }
         catch (e) { m.error = e.message; refresh(m); }

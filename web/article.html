@@ -108,7 +108,13 @@
       </div>
       <div id="list"></div>
       <div class="row">
-        <span class="note">每批最多选择 3 条，按顺序核查。</span>
+        <span class="note">每批最多选择 3 条，结果按所选顺序显示。</span>
+        <label for="check-mode" class="note">深度</label>
+        <select id="check-mode" aria-label="核查深度">
+          <option value="quick" selected>快速：一轮检索</option>
+          <option value="deep">深入：最多两轮检索</option>
+          <option value="research">研究：两轮检索加独立反向检索</option>
+        </select>
         <button id="run" type="button">核查所选</button>
       </div>
     </section>
@@ -118,6 +124,8 @@
       <p id="wait" class="meta" hidden></p>
       <div class="row">
         <button id="resume" class="secondary" type="button" hidden>继续未完成的条目</button>
+        <button id="cancel-check" class="secondary" type="button" hidden>取消核查</button>
+        <span id="cancel-note" class="meta" role="status" hidden></span>
       </div>
     </section>
   </main>
@@ -292,6 +300,18 @@
       if (!articleId || !picked.ids.length || picked.ids.length > 3) return;
       post(`/api/articles/${articleId}/check`, picked);
     });
+    const cancelButton = document.querySelector("#cancel-check");
+    const cancelNote = document.querySelector("#cancel-note");
+    cancelButton.addEventListener("click", () => {
+      if (!articleId || cancelButton.disabled) return;
+      cancelButton.disabled = true;
+      fetch(`/api/articles/${articleId}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+        .then(async (response) => {
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || "没有取消。");
+          render(payload);
+        }).catch((error) => fail(error.message));
+    });
     resume.addEventListener("click", () => {
       if (!articleId || resume.disabled) return;
       post(`/api/articles/${articleId}/continue`, {});
@@ -308,7 +328,7 @@
         ids.push(card.dataset.id);
         claims[card.dataset.id] = card.querySelector("input[type=text]").value;
       }
-      return { ids, claims, article_source_url: sourceBox.value };
+      return { ids, claims, article_source_url: sourceBox.value, mode: document.querySelector("#check-mode").value };
     }
 
     function updateRun() {
@@ -396,6 +416,12 @@
       const pending = (payload.claims || []).some((item) => item.verdict_label === "判断：等待重试" && !item.verdict);
       resume.hidden = !pending && !payload.can_continue;
       resume.disabled = payload.status === "running" || !payload.can_continue;
+      cancelButton.hidden = payload.status !== "running" || payload.phase !== "check";
+      cancelButton.disabled = !payload.can_cancel;
+      cancelNote.hidden = !(payload.cancelling || payload.cancelled);
+      cancelNote.textContent = payload.cancelling
+        ? "正在取消：不再发出新的检索、抓取或模型请求。"
+        : "已取消：已完成的条目保留结果，未完成的条目没有判断，可以继续。";
       showWait(payload);
       updateRun();
       if (payload.status === "error") fail(payload.error || "核查没有完成。");

@@ -357,3 +357,19 @@ class ArticleCancelAndModeTests(unittest.TestCase):
 
 
 CLAIMS_TEXT = " ".join(CLAIMS[:3])
+
+
+class ModeCostTests(unittest.TestCase):
+    def test_mode_costs_add_measured_parts_and_mark_research_as_estimate(self) -> None:
+        import eval_modes
+
+        shipped = {"a": {"calls": 1, "seconds": 2.0, "tokens": 2000}, "b": {"calls": 2, "seconds": 4.0, "tokens": 5000}}
+        extra_iter = {"a": {"calls": 1, "seconds": 1.0, "tokens": 1000}, "b": {"calls": 0, "seconds": 0, "tokens": 0}}
+        extra_skep = {"a": {"calls": 2, "seconds": 3.0, "tokens": 4000}, "b": {"calls": 2, "seconds": 3.0, "tokens": 4000}}
+        out = eval_modes.summarize(shipped, extra_iter, extra_skep)["modes"]
+        self.assertEqual(out["quick"]["tokens_per_claim_mean"], 3500)
+        self.assertEqual(out["deep"]["tokens_per_claim_mean"], 4000)
+        self.assertEqual(out["research"]["tokens_per_claim_mean"], 8000)
+        self.assertEqual(out["deep"]["model_seconds_per_claim_p50"], 3.5)
+        self.assertFalse(out["research"]["measured"])
+        self.assertTrue(out["deep"]["measured"])

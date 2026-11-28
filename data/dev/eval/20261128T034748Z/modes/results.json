@@ -1,0 +1,44 @@
+{
+  "n_claims": 23,
+  "modes": {
+    "quick": {
+      "n": 23,
+      "model_calls_per_claim_mean": 1.3,
+      "tokens_per_claim_mean": 3689,
+      "tokens_per_claim_p50": 2888.0,
+      "tokens_per_claim_p95": 6989.599999999999,
+      "model_seconds_per_claim_p50": 2.59,
+      "model_seconds_per_claim_p95": 6.55,
+      "accuracy": "0.65 [0.48, 0.83] (shipped)",
+      "measured": true
+    },
+    "deep": {
+      "n": 23,
+      "model_calls_per_claim_mean": 1.78,
+      "tokens_per_claim_mean": 5154,
+      "tokens_per_claim_p50": 5602.0,
+      "tokens_per_claim_p95": 9030.899999999998,
+      "model_seconds_per_claim_p50": 3.71,
+      "model_seconds_per_claim_p95": 6.86,
+      "accuracy": "0.74 [0.57, 0.91] (iterative)",
+      "measured": true
+    },
+    "research": {
+      "n": 23,
+      "model_calls_per_claim_mean": 4.04,
+      "tokens_per_claim_mean": 9752,
+      "tokens_per_claim_p50": 9221.0,
+      "tokens_per_claim_p95": 16880.899999999998,
+      "model_seconds_per_claim_p50": 8.32,
+      "model_seconds_per_claim_p95": 13.59,
+      "accuracy": "not measured end to end (skeptic on shipped: 0.65, 0 label changes)",
+      "measured": false
+    }
+  },
+  "cost_usd": "0 (Groq free tier; provider reports no price)",
+  "inputs": [
+    "data/dev/eval/20261127T225305Z/hard_set/pipeline_shipped.json",
+    "data/dev/eval/20261127T225305Z/hard_set/pipeline_iterative.json",
+    "data/dev/eval/20261119T192559Z/hard_set/pipeline_skeptic.json"
+  ]
+}

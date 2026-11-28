@@ -20,9 +20,9 @@ Constraints that apply to every slice: free-tier Groq only, no OpenRouter/paid f
 | 8 | Provenance / syndication clustering | **done**: display default-on (pairwise precision 0.80 [0.55, 0.93], recall 0.92, 0 fabricated origins); verdict flag off (0 hard-set label changes) |
 | 9 | Abstention-aware evaluation harness | **done** for saved artifacts + guarded live mode; 9b hard set + 4-arm live A/B **done** (N=23); risk–coverage score and 2nd labeller todo |
 | 10 | Prompt-injection fixtures and hardening suite | **done**: wrap+sanitize+detector on; fixtures 0/16 live attack success; Cerebras paired re-judge FS 0/14 both arms (criterion holds), v2 0.57 vs legacy 0.61 |
-| 11 | PDF / scan / image ingestion | todo |
-| 12 | Server-side conversations, follow-ups, recheck, SSE, cancel, export | todo |
-| 13 | Parallel multi-claim orchestration with budgets | todo |
+| 11 | PDF / scan / image ingestion | **done** (local parsing + OCR, page/OCR locators; see 11) |
+| 12 | Server-side conversations, follow-ups, recheck, SSE, cancel, export | **done** for single-claim runs (see 12) |
+| 13 | Parallel multi-claim orchestration with budgets | **done**: ordered parallel retrieval (cap 3), judge cap 1, shared rate-limit pause, Quick/Deep/Research modes with measured cost, article cancel; wall-clock p50/p95 not measured |
 | 14 | Hardening, accessibility audit, deployment docs, deletion/retention | todo |
 
 ---
@@ -137,9 +137,15 @@ Follow-up types: `compare_evidence` and `find_primary_source` (offline), `challe
 
 Not done / open: article-mode claims have no cancel and no follow-ups (they keep their own retry/continue); upload as evidence inside article mode; no auth/ownership (Slice 14); `recheck` uses a per-run page cache, so a provider cooldown recorded only in the shared cache is not seen by that run's judge (the pipeline's own 429 back-off still applies); no live model run was needed or made for this slice.
 
-## Slice 13 — orchestration at scale — todo
+## Slice 13 — orchestration at scale — done (2026-11-28)
 
-Per-claim DAG with concurrency limits, budgets (Quick/Deep/Research), retries, rate-limit cooldown sharing. Acceptance: p50/p95 latency and cost per claim reported for each mode; Deep default chosen from measurements.
+Planned: per-claim DAG with concurrency limits, budgets (Quick/Deep/Research), retries, rate-limit cooldown sharing. Acceptance: p50/p95 latency and cost per claim reported for each mode; Deep default chosen from measurements.
+
+Built: `pipeline/orchestrator.py` (`run_ordered` with a concurrency cap, cancel token propagated into each worker, lowest-index error / cancel-first raising; per-phase rate-limit `Gate`; `MODES` quick/deep/research; env caps `FACTTHREAD_RETRIEVAL_CONCURRENCY` default 3, `FACTTHREAD_JUDGE_CONCURRENCY` default 1); `search_evidence.investigate(concurrency=, judge_concurrency=)` (default 1 = old path; evaluation runners unchanged); single-flight, atomic page-cache writes (`acquire_url._cached_page`); `mode` on single-claim and article runs; article cancel `POST /api/articles/{id}/cancel`; 深度 selectors on `/chat` and `/article`, 取消核查 on `/article`; `pipeline/eval_modes.py`. Details: `docs/architecture.md` §1.7, `docs/evaluation.md` §3A.12.
+
+Acceptance as run: parallel == sequential on offline cold-cache and warm-cache inputs after removing timestamps, 40/40 repeated runs (`tests/test_orchestrator.py`); one documented cold-cache difference (which of two claims sharing an uncached URL says `fetched` vs `hit`). Order preserved, cap respected, cancel → 0 fetches / 0 model calls after the cancel, a 429 in one judge worker pauses the rest. Per-mode cost/latency from saved hard-set records (§3A.12): quick 3 689 tokens/claim, model s p50/p95 2.6/6.6; deep 5 154, 3.7/6.9; research (sum of parts) 9 752, 8.3/13.6. Deep stays the single-claim default (+0.09 accuracy); article default stays Quick (TPM). No live model call was made for this slice.
+
+Not done / open: end-to-end wall-clock p50/p95 including search/fetch (needs an unpaced live run); Research mode not measured end to end; article-mode Deep not measured; judge concurrency > 1 not measured on Groq; follow-ups for article claims; upload-as-evidence inside article mode; no explicit per-run token budget enforcement beyond the existing per-arm caps (iterative `token_cap` 9 000, skeptic caps).
 
 ## Slice 14 — hardening and release — todo
 

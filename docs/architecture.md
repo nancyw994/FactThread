@@ -128,6 +128,26 @@ Sidebar (new check, history search, delete), conversation, composer (Enter sends
 
 **Not done:** reuse of an upload already in an article as evidence for the article's own claims; `POST /claims/{id}/reverify` for article claims (follow-ups cover single-claim runs; article claims still use their own retry); cancel for article-mode checks; pagination beyond `limit/offset` on conversations; auth/ownership (single local user; Slice 14).
 
+### 1.7 Orchestration: concurrency caps, modes, article cancel (Slice 13; `pipeline/orchestrator.py`)
+
+`search_evidence.investigate` runs in two phases, each through `orchestrator.run_ordered(items, fn, concurrency=N)`:
+
+* **Retrieval** (search + page fetch per claim), cap `FACTTHREAD_RETRIEVAL_CONCURRENCY` (web app default 3 = article batch size, max 8).
+* **Judge** (model call per claim), cap `FACTTHREAD_JUDGE_CONCURRENCY` (default **1**, max 4). Groq's free tier gives 8 000 tokens/minute for `openai/gpt-oss-120b` and a Deep claim uses ~5.2 k model tokens (evaluation §3A.12), so parallel judge calls would mostly become 429 waits; it stays sequential until a measurement says otherwise.
+
+`investigate(concurrency=1, judge_concurrency=1)` is the default, so the evaluation runners stay sequential and reproducible; only the web app passes the caps. `concurrency <= 1` is literally the old loop on the calling thread.
+
+Guarantees (tests `tests/test_orchestrator.py`):
+
+* **Order.** Results are written back by index; claim order never depends on which worker finishes first.
+* **Same answer as sequential.** On offline fakes with a cold cache and distinct pages, and on a warm cache with a page shared by every claim, the parallel payload equals the sequential one after removing timestamps (40/40 repeated runs). One documented difference: on a *cold* cache, when two claims in one batch select the same URL, the page is fetched once (per-file lock, `acquire_url._page_lock`) and which claim reports `cache: fetched` vs `hit` depends on timing; content is identical (test `test_cold_cache_shared_page_differs_only_in_the_cache_label`).
+* **Cancellation.** The caller's `cancellation.Token` is entered in every worker thread; the first `Cancelled` stops new items, running ones stop at their next `check()`, and `Cancelled` wins over ordinary errors. Test: cancel during the first searches → 0 fetches and 0 model calls.
+* **Rate limits.** A per-phase `Gate`: a search rate-limit pause or a judge 429 / shared provider cooldown seen by one worker stops the others from starting new requests (later claims get `not_run` with the usual "not treated as false" note); the shared `model_cooldown.json` remains the cross-run signal. The page cache write is atomic (`os.replace`).
+
+**Modes** (Spec §4): `quick` = one retrieval round; `deep` = up to two rounds (iterative retrieval), the default; `research` = deep + the independent counter-search (skeptic arm). Modes only select existing, separately measured arms (`orchestrator.MODES`); `FACTTHREAD_ITERATIVE_RETRIEVAL=off` still switches iterative off in every mode. Single-claim runs accept `mode` on `POST /api/jobs` and `POST /api/conversations/{id}/messages` (stored in run meta; a repeat claim is reused only from a run of the same mode; pre-Slice-13 runs count as `deep`). The chat composer has a 深度 selector. Article checks accept `mode` on `POST /api/articles/{id}/check`; **no mode keeps the article page's measured behaviour (`quick`, one round)** — a 3-claim Deep batch is ~15 k tokens, about two minutes of Groq free-tier TPM.
+
+**Article cancel:** `POST /api/articles/{id}/cancel` (409 when nothing is running). Every claim worker stops starting searches, fetches and model calls; an answer already on the wire is discarded; claims finished before the cancel keep their verdict, the rest stay unfinished (`can_continue`), and the snapshot shows `cancelled: true`. The article page has a 取消核查 button and a 深度 selector.
+
 ---
 
 ## 2. Mapping runtime roles (Spec §6) to modules
