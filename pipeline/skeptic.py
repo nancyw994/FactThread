@@ -49,6 +49,9 @@ _WORDS = re.compile(r"\s+")
 def generate_queries(claim: str, complete: Callable[[str, str], str]) -> tuple[list[dict[str, str]], str | None]:
     """(queries, error). Only the claim text is sent. A bad reply is an error, never a substitute query."""
     system = PROMPT.read_text(encoding="utf-8")
+    import cancellation
+
+    cancellation.check()
     try:
         text = complete(system, json.dumps({"claim": claim}, ensure_ascii=False))
         data = json.loads(text[text.index("{"): text.rindex("}") + 1])

@@ -613,6 +613,9 @@ def _search_once(
     rng: Callable[[], float],
     tries: int,
 ) -> tuple[list[dict[str, str]], str | None, bool, int]:
+    import cancellation
+
+    cancellation.check()  # a cancelled run starts no new search
     hits, error = search(query, MAX_CANDIDATES)
     limited, wait = _rate_limited_text(error or "")
     if not error or not limited:

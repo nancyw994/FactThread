@@ -55,6 +55,9 @@ def fetch_page(url: str, *, getter: Callable[[str], dict[str, Any]] | None = Non
     fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if not original:
         return _page(original, original, fetched_at, None, "", True, "fetch_failed", "The URL is empty.")
+    import cancellation
+
+    cancellation.check()  # a cancelled run starts no new fetch
     try:
         response = (getter or _http_get)(original)
     except Exception as exc:  # noqa: BLE001 — a failed read is a recorded status, not a verdict
@@ -235,6 +238,9 @@ def judge_acquired(
     attempts = {"attempts": 0, "failures": 0, "successes": 0}
 
     def counted(system: str, user: str) -> str:
+        import cancellation
+
+        cancellation.check()  # a cancelled run starts no new model call
         attempts["attempts"] += 1
         try:
             if bound is None:

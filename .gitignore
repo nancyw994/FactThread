@@ -16,3 +16,6 @@ data/dev/eval/hard_set_sources/
 
 # uploaded documents (extracted text of third-party files); local only
 data/web/uploads/
+
+# conversation / run history (Slice 12); local only
+data/web/factthread.db*

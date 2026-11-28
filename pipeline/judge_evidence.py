@@ -281,6 +281,9 @@ def _llm_client():
 
 def _live_complete(model: str, meter: CallMeter) -> Callable[[str, str], str]:
     def complete(system: str, user: str) -> str:
+        import cancellation
+
+        cancellation.check()  # a cancelled run starts no new model call
         try:
             result = _llm_client().ask_llm_usage({"instructions": system}, user, model=model)
         except RuntimeError as exc:

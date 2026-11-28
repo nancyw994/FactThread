@@ -12,22 +12,30 @@ The article checker remains ``python web/server.py``.
 
 from __future__ import annotations
 
+import copy
+import html as html_lib
 import json
 import re
+import shutil
 import sys
 import threading
+import time
 import traceback
+import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlparse, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlparse, urlsplit, urlunsplit
 
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
+sys.path.insert(0, str(WEB))
 
 import acquire_url  # noqa: E402
+import cancellation  # noqa: E402
+import store as run_store  # noqa: E402
 import article_text  # noqa: E402
 import citation_audit  # noqa: E402
 import compound  # noqa: E402
@@ -45,6 +53,18 @@ ARTICLE_PAGE = WEB / "article.html"
 CHAT_PAGE = WEB / "chat.html"
 JOBS = ROOT / "data" / "web" / "jobs"
 UPLOADS = ROOT / "data" / "web" / "uploads"
+DB = ROOT / "data" / "web" / "factthread.db"
+UPLOAD_HOST = "upload.factthread.invalid"  # reserved TLD: never resolvable, never fetched over the network
+FOLLOWUPS = {
+    "compare_evidence": "对比证据",
+    "find_primary_source": "找原始来源",
+    "challenge": "质疑结论",
+    "recheck": "重新核查",
+    "upload_evidence": "用上传的文件作证据",
+}
+ACTIVE = frozenset({"running", "cancelling"})
+SSE_HEARTBEAT_S = 15.0
+SSE_MAX_S = 3600.0
 VERDICTS = acquire_url.VERDICTS
 VERDICT_LABELS = {
     "supported": "支持",
@@ -375,6 +395,7 @@ class App:
         rng: Callable[[], float] | None = None,
         ingest: Callable[..., dict[str, Any]] | None = None,
         uploads_dir: Path | None = None,
+        db_path: Path | None = None,
     ) -> None:
         self.ingest = ingest or ingest_document.ingest
         self.uploads_dir = uploads_dir or ((jobs_dir.parent / "uploads") if jobs_dir is not None else UPLOADS)
@@ -391,6 +412,11 @@ class App:
         self.allow_openrouter = False
         self.jobs: dict[str, dict[str, Any]] = {}
         self.lock = threading.Lock()
+        self.runs_dir = (jobs_dir.parent / "runs") if jobs_dir is not None else (JOBS.parent / "runs")
+        self.db_path = db_path or ((jobs_dir.parent / "factthread.db") if jobs_dir is not None else DB)
+        self.store = run_store.Store(self.db_path)
+        self.events_cond = threading.Condition()
+        self._restore()
         self.articles = article_mode.ArticleBook(
             view=public_view,
             extract=extract,
@@ -459,11 +485,27 @@ class App:
             raise ValueError("请提供文章网址。")
         return article_text.fetch_article(url, getter=self.getter)
 
-    def start(self, claim: str) -> dict[str, Any]:
+    def start(self, claim: str, *, idempotency_key: Any = None, conversation_id: str | None = None) -> dict[str, Any]:
         text = _claim(claim)
+        key = _idem(idempotency_key)
+        if key:
+            row = self.store.run_by_key(key)
+            if row and row["id"] in self.jobs:
+                view = self.snapshot(row["id"])
+                view["idempotent_replay"] = True
+                return view
+        if conversation_id and not self.store.get_conversation(conversation_id):
+            raise KeyError(conversation_id)
         with self.lock:
-            existing = next((job for job in self.jobs.values() if job["claim"] == text and job.get("pipeline")), None)
-        if existing and existing["status"] != "running":
+            existing = next(
+                (
+                    job for job in self.jobs.values()
+                    if job["claim"] == text and job.get("pipeline") and job.get("kind", "check") == "check"
+                    and job["status"] in {"done", "running"}
+                ),
+                None,
+            )
+        if existing and existing["status"] not in ACTIVE:
             record = existing["pipeline"]["claims"][0]
             self._apply_shared_cooldown(record)
             stale = record.get("pipeline_version") != search_evidence.PIPELINE_VERSION
@@ -472,33 +514,34 @@ class App:
                     existing["status"] = "running"
                     existing["error"] = None
                 self._spawn(existing, previous=existing.get("pipeline"))
-                return self.snapshot(existing["id"])
+                return _reused(self.snapshot(existing["id"]))
             if record.get("search_status") in search_evidence.SEARCH_DONE or record.get("fetches"):
                 if _cooling(record):
-                    return self.snapshot(existing["id"])
+                    return _reused(self.snapshot(existing["id"]))
                 if self._view(record, existing.get("pipeline")).get("can_continue"):
-                    return self.continue_job(existing["id"])
-                return self.snapshot(existing["id"])
-        job_id = _job_id()
-        job = {
-            "id": job_id,
-            "claim": text,
-            "status": "running",
-            "error": None,
-            "pipeline": None,
-            "view": self._view({"claim": text, "search_status": "not_run", "fetch_status": "not_run", "judge_status": "not_run"}),
-        }
+                    return _reused(self.continue_job(existing["id"]))
+                return _reused(self.snapshot(existing["id"]))
+        # A cancelled or interrupted earlier run of the same claim: start again from its last
+        # *saved* state (never from the partial work of the stopped run).
         with self.lock:
-            self.jobs[job_id] = job
-        self._spawn(job, previous=None)
-        return self.snapshot(job_id)
+            earlier = next(
+                (
+                    job for job in reversed(list(self.jobs.values()))
+                    if job["claim"] == text and job.get("pipeline") and job.get("kind", "check") == "check"
+                    and job["status"] in {"cancelled", "interrupted"}
+                ),
+                None,
+            )
+        job = self._new_job(text, kind="check", conversation_id=conversation_id, idempotency_key=key)
+        self._spawn(job, previous=_rekey(earlier.get("pipeline"), job["id"]) if earlier else None)
+        return self.snapshot(job["id"])
 
     def continue_job(self, job_id: str) -> dict[str, Any]:
         with self.lock:
             job = self.jobs.get(job_id)
             if job is None:
                 raise KeyError(job_id)
-            if job["status"] == "running":
+            if job["status"] in ACTIVE:
                 raise RuntimeError("running")
             record = ((job.get("pipeline") or {}).get("claims") or [{}])[0]
             self._apply_shared_cooldown(record)
@@ -519,53 +562,450 @@ class App:
             if job is None:
                 raise KeyError(job_id)
             record = ((job.get("pipeline") or {}).get("claims") or [None])[0]
-            if record and job["status"] != "running":
+            if record and job["status"] not in ACTIVE and job["status"] != "cancelled" and not job.get("offline"):
                 self._apply_shared_cooldown(record)
                 job["view"] = self._view(record, job.get("pipeline"))
             view = dict(job["view"])
             view["id"] = job["id"]
             view["status"] = job["status"]
             view["error"] = job["error"]
-            return view
+            view["kind"] = job.get("kind", "check")
+            view["conversation_id"] = job.get("conversation_id")
+            view["parent_run_id"] = job.get("parent_run_id")
+            view["followup_type"] = job.get("followup_type")
+            view["followup_label"] = FOLLOWUPS.get(job.get("followup_type") or "")
+            view["can_cancel"] = job["status"] == "running"
+            view["created_at"] = job.get("created_at")
+            meta = job.get("meta") or {}
+            for field in ("answer", "reuse", "as_of", "notices"):
+                if meta.get(field) is not None:
+                    view[field] = meta[field]
+            upload_id = job.get("upload_id")
+        if upload_id and job["status"] == "done":
+            _mark_upload_evidence(view, self.get_document(upload_id), upload_id)
+        return view
 
-    def _spawn(self, job: dict[str, Any], previous: dict[str, Any] | None) -> None:
-        thread = threading.Thread(target=self._run, args=(job, previous), daemon=True)
+    def _spawn(self, job: dict[str, Any], previous: dict[str, Any] | None, **plan: Any) -> None:
+        with self.lock:
+            job["token"] = cancellation.Token()
+            job["status"] = "running"
+            job["error"] = None
+            job["_last_stage"] = None
+        self.store.update_run(job["id"], status="running", error=None)
+        self._emit(job, "status", {"status": "running"})
+        thread = threading.Thread(target=self._run, args=(job, previous, plan), daemon=True)
         thread.start()
 
-    def _run(self, job: dict[str, Any], previous: dict[str, Any] | None) -> None:
+    def _run(self, job: dict[str, Any], previous: dict[str, Any] | None, plan: dict[str, Any] | None = None) -> None:
+        plan = plan or {}
+        token: cancellation.Token = job["token"]
+
         def progress(stage: str, record: dict[str, Any]) -> None:
             with self.lock:
-                if job["status"] == "running":
-                    job["view"] = self._view(record, active=stage)
+                if job["status"] != "running":
+                    return  # cancelling: the page keeps the last view, nothing new is shown
+                job["view"] = self._view(record, active=stage)
+                stages = job["view"].get("stages")
+            signature = (stage, json.dumps(stages, sort_keys=True, ensure_ascii=False))
+            if signature != job.get("_last_stage"):
+                job["_last_stage"] = signature
+                self._emit(job, "stage", {"stage": stage, "stages": stages})
 
         try:
-            result = search_evidence.investigate(
-                [{"id": job["id"], "claim": job["claim"]}],
-                search=self.search,
-                getter=self.getter,
-                judge="llm",
-                allow_openrouter_fallback=self.allow_openrouter,
-                allow_paid=self.allow_paid,
-                cache_dir=self.cache_dir,
-                complete=self.complete,
-                sleeper=self.sleeper or acquire_url.time.sleep,
-                rng=self.rng or acquire_url.random.random,
-                previous=previous,
-                checkpoint=self.jobs_dir / f"{job['id']}.json",
-                progress=progress,
-                iterative=iterative.enabled(),
-                compound_policy=compound.enabled(),
-            )
+            with cancellation.scope(token):
+                result = search_evidence.investigate(
+                    [{"id": job["id"], "claim": job["claim"]}],
+                    search=cancellation.guard(plan.get("search", self.search)),
+                    getter=cancellation.guard(plan.get("getter", self.getter)),
+                    judge="llm",
+                    allow_openrouter_fallback=self.allow_openrouter,
+                    allow_paid=self.allow_paid,
+                    cache_dir=plan.get("cache_dir", self.cache_dir),
+                    complete=cancellation.guard(self.complete),
+                    sleeper=cancellation.sleeper(self.sleeper or acquire_url.time.sleep),
+                    rng=self.rng or acquire_url.random.random,
+                    previous=previous,
+                    checkpoint=self.jobs_dir / f"{job['id']}.json",
+                    progress=progress,
+                    iterative=iterative.enabled(),
+                    compound_policy=compound.enabled(),
+                    skeptic=bool(plan.get("skeptic")),
+                )
+                cancellation.check()  # cancelled while the last request was on the wire: discard it
+        except cancellation.Cancelled:
+            self._finish_cancelled(job, previous)
+            return
         except Exception as exc:  # noqa: BLE001 — the page shows a short failure, not a secret
             traceback.print_exc()
             with self.lock:
                 job["status"] = "error"
                 job["error"] = _safe_error(exc)
+            self.store.update_run(job["id"], status="error", error=job["error"])
+            self._emit(job, "status", {"status": "error", "error": job["error"]})
             return
         with self.lock:
-            job["pipeline"] = result
-            job["view"] = self._view(result["claims"][0], result)
-            job["status"] = "done"
+            if token.is_set():
+                cancelled = True
+            else:
+                cancelled = False
+                job["pipeline"] = result
+                job["view"] = self._view(result["claims"][0], result)
+                job["status"] = "done"
+        if cancelled:
+            self._finish_cancelled(job, previous)
+            return
+        after = plan.get("after")
+        if after is not None:
+            try:
+                after(job, result)
+            except Exception:  # noqa: BLE001 — a reuse report must not hide the verdict
+                traceback.print_exc()
+        self.store.update_run(job["id"], status="done", pipeline=_storable(result), view=job["view"], meta=job.get("meta"))
+        self._emit(job, "result", {"view": self.snapshot(job["id"])})
+        self._emit(job, "status", {"status": "done"})
+
+    # ------------------------------------------------------------------ Slice 12: runs, events, cancel
+    def _blank_view(self, claim: str) -> dict[str, Any]:
+        return self._view({"claim": claim, "search_status": "not_run", "fetch_status": "not_run", "judge_status": "not_run"})
+
+    def _new_job(self, claim: str, *, kind: str, status: str = "running", **fields: Any) -> dict[str, Any]:
+        job_id = _job_id()
+        job = {
+            "id": job_id,
+            "claim": claim,
+            "status": status,
+            "error": None,
+            "pipeline": fields.get("pipeline"),
+            "view": fields.get("view") or self._blank_view(claim),
+            "kind": kind,
+            "conversation_id": fields.get("conversation_id"),
+            "parent_run_id": fields.get("parent_run_id"),
+            "followup_type": fields.get("followup_type"),
+            "upload_id": fields.get("upload_id"),
+            "meta": fields.get("meta") or {},
+            "offline": bool(fields.get("offline")),
+            "created_at": run_store.now(),
+            "token": None,
+        }
+        self.store.create_run(
+            job_id, kind=kind, claim=claim, status=status,
+            conversation_id=job["conversation_id"], parent_run_id=job["parent_run_id"],
+            followup_type=job["followup_type"], upload_id=job["upload_id"],
+            idempotency_key=fields.get("idempotency_key"), meta=job["meta"], view=job["view"],
+        )
+        with self.lock:
+            self.jobs[job_id] = job
+        return job
+
+    def _restore(self) -> None:
+        """Reload run history after a restart. A run that was in flight is marked interrupted, never done."""
+        for row in self.store.all_runs():
+            status = row["status"]
+            if status in ACTIVE:
+                status = "interrupted"
+                self.store.update_run(row["id"], status=status)
+                self.store.add_event(row["id"], "status", {"status": "interrupted"})
+            view = row.get("view") or self._blank_view(row["claim"])
+            if status in {"cancelled", "interrupted"}:
+                view = self._stopped_view(row["claim"], status)
+            meta = row.get("meta") or {}
+            self.jobs[row["id"]] = {
+                "id": row["id"], "claim": row["claim"], "status": status, "error": row.get("error"),
+                "pipeline": row.get("pipeline"), "view": view, "kind": row.get("kind") or "check",
+                "conversation_id": row.get("conversation_id"), "parent_run_id": row.get("parent_run_id"),
+                "followup_type": row.get("followup_type"), "upload_id": row.get("upload_id"), "meta": meta,
+                "offline": bool(meta.get("offline")), "created_at": row.get("created_at"), "token": None,
+            }
+
+    def _stopped_view(self, claim: str, status: str) -> dict[str, Any]:
+        view = self._blank_view(claim)
+        view["verdict"] = None
+        view["verdict_label"] = None
+        view["explanation"] = None
+        view["status_note"] = (
+            "已取消：之后的搜索、读取和模型调用都没有再发出，本次核查没有发布结论。"
+            if status == "cancelled"
+            else "服务重启时这项核查还没完成，没有发布结论。可以重新提交。"
+        )
+        return view
+
+    def _finish_cancelled(self, job: dict[str, Any], previous: dict[str, Any] | None) -> None:
+        checkpoint = self.jobs_dir / f"{job['id']}.json"
+        with self.lock:
+            job["status"] = "cancelled"
+            job["error"] = None
+            job["pipeline"] = previous  # the last saved state, not the stopped run's partial work
+            job["view"] = self._stopped_view(job["claim"], "cancelled")
+        try:
+            if previous:
+                checkpoint.write_text(json.dumps(previous, ensure_ascii=False), encoding="utf-8")
+            else:
+                checkpoint.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self.store.update_run(job["id"], status="cancelled", pipeline=_storable(previous), view=job["view"])
+        self._emit(job, "status", {"status": "cancelled", "view": self.snapshot(job["id"])})
+
+    def cancel(self, job_id: str) -> dict[str, Any]:
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if job is None:
+                raise KeyError(job_id)
+            if job["status"] != "running" or job.get("token") is None:
+                raise RuntimeError("not_running")
+            job["token"].cancel("user")
+            job["status"] = "cancelling"
+        self.store.update_run(job_id, status="cancelling")
+        self._emit(job, "status", {"status": "cancelling"})
+        return self.snapshot(job_id)
+
+    def _emit(self, job: dict[str, Any], event_type: str, data: dict[str, Any]) -> int:
+        try:
+            seq = self.store.add_event(job["id"], event_type, data)
+        except Exception:  # noqa: BLE001 — a deleted run has no event log
+            return 0
+        with self.events_cond:
+            self.events_cond.notify_all()
+        return seq
+
+    def events_after(self, job_id: str, after: int, timeout: float) -> tuple[list[dict[str, Any]], str]:
+        """Events newer than ``after``; waits up to ``timeout`` for one. Returns (events, current status)."""
+        deadline = time.monotonic() + timeout
+        while True:
+            with self.lock:
+                job = self.jobs.get(job_id)
+                if job is None:
+                    raise KeyError(job_id)
+                status = job["status"]
+            events = self.store.events(job_id, after)
+            if events or status in run_store.TERMINAL:
+                return events, status
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return [], status
+            with self.events_cond:
+                self.events_cond.wait(min(remaining, 1.0))
+
+    # ------------------------------------------------------------------ conversations
+    def create_conversation(self, title: Any = "") -> dict[str, Any]:
+        return self.store.create_conversation(_job_id(), str(title or "").strip()[:200])
+
+    def list_conversations(self, limit: Any = 50, offset: Any = 0) -> dict[str, Any]:
+        try:
+            limit_n, offset_n = int(limit or 50), int(offset or 0)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("分页参数不对。") from exc
+        return {"conversations": self.store.list_conversations(limit_n, offset_n)}
+
+    def conversation(self, conversation_id: str) -> dict[str, Any]:
+        conv = self.store.get_conversation(conversation_id)
+        if conv is None:
+            raise KeyError(conversation_id)
+        messages = self.store.messages(conversation_id)
+        runs = {}
+        for message in messages:
+            run_id = message.get("run_id")
+            if run_id and run_id not in runs and run_id in self.jobs:
+                runs[run_id] = self.snapshot(run_id)
+        return {**conv, "messages": messages, "runs": runs}
+
+    def post_message(self, conversation_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if self.store.get_conversation(conversation_id) is None:
+            raise KeyError(conversation_id)
+        key = _idem(payload.get("idempotency_key"))
+        if key:
+            row = self.store.run_by_key(key)
+            if row and row["id"] in self.jobs:
+                return {"conversation_id": conversation_id, "run": self.snapshot(row["id"]), "idempotent_replay": True,
+                        "messages": [m for m in self.store.messages(conversation_id) if m.get("run_id") == row["id"]]}
+        text = str(payload.get("text") or "").strip()[:MAX_CLAIM]
+        followup = payload.get("followup")
+        if followup:
+            if not isinstance(followup, dict):
+                raise ValueError("追问格式不对。")
+            ftype = str(followup.get("type") or "")
+            view = self.followup(
+                str(followup.get("run_id") or ""), ftype, conversation_id=conversation_id, text=text,
+                as_of=followup.get("as_of"), upload_id=followup.get("upload_id"), idempotency_key=key,
+                claim=followup.get("claim"),
+            )
+            user_text = text or FOLLOWUPS.get(ftype, ftype)
+            kind = "followup"
+        else:
+            view = self.start(text, idempotency_key=key, conversation_id=conversation_id)
+            user_text = text
+            kind = "claim"
+        meta = {"followup_type": view.get("followup_type"), "reused_run": bool(view.get("reused"))}
+        if view.get("reused") and view.get("conversation_id") != conversation_id:
+            meta["reused_from_conversation"] = view.get("conversation_id")
+        user = self.store.add_message(_job_id(), conversation_id, "user", kind, user_text, run_id=view["id"])
+        reply = self.store.add_message(_job_id(), conversation_id, "assistant", "run", "", run_id=view["id"], meta=meta)
+        return {"conversation_id": conversation_id, "run": view, "messages": [user, reply]}
+
+    def delete_conversation(self, conversation_id: str) -> dict[str, Any]:
+        if self.store.get_conversation(conversation_id) is None:
+            raise KeyError(conversation_id)
+        runs = self.store.delete_conversation(conversation_id)
+        for run in runs:
+            self._drop_run_artifacts(run["id"], run.get("upload_id"))
+        return {"deleted": True, "runs_deleted": len(runs)}
+
+    def delete_run(self, job_id: str) -> dict[str, Any]:
+        with self.lock:
+            job = self.jobs.get(job_id)
+        if job is None:
+            raise KeyError(job_id)
+        self.store.delete_run(job_id)
+        self._drop_run_artifacts(job_id, job.get("upload_id"))
+        return {"deleted": True}
+
+    def _drop_run_artifacts(self, job_id: str, upload_id: str | None) -> None:
+        with self.lock:
+            job = self.jobs.pop(job_id, None)
+        if job and job.get("token") is not None and job["status"] in ACTIVE:
+            job["token"].cancel("deleted")
+        for path in (self.jobs_dir / f"{job_id}.json",):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        shutil.rmtree(self.runs_dir / job_id, ignore_errors=True)
+        if upload_id and re.fullmatch(r"[0-9a-f]{16}", upload_id) and not self.store.upload_in_use(upload_id):
+            if not self._upload_used_by_article(upload_id):
+                self.uploads.pop(upload_id, None)
+                try:
+                    (self.uploads_dir / f"{upload_id}.json").unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def _upload_used_by_article(self, upload_id: str) -> bool:
+        folder = self.articles.articles_dir if hasattr(self.articles, "articles_dir") else None
+        if not folder or not Path(folder).exists():
+            return False
+        for path in Path(folder).glob("*.json"):
+            try:
+                if upload_id in path.read_text(encoding="utf-8"):
+                    return True
+            except OSError:
+                continue
+        return False
+
+    def feedback(self, job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if job_id not in self.jobs:
+            raise KeyError(job_id)
+        rating = str(payload.get("rating") or "")
+        if rating not in {"helpful", "not_helpful", "wrong_verdict", "bad_citation"}:
+            raise ValueError("反馈类型不对。")
+        return self.store.add_feedback(job_id, rating, str(payload.get("note") or ""))
+
+    def export(self, job_id: str, fmt: str = "json") -> tuple[str, str]:
+        view = self.snapshot(job_id)
+        events = [{"seq": e["seq"], "type": e["type"], "created_at": e["created_at"],
+                   "stage": e["data"].get("stage"), "status": e["data"].get("status")} for e in self.store.events(job_id)]
+        if fmt == "md":
+            return _markdown(view, events), "text/markdown; charset=utf-8"
+        payload = {"export_version": 1, "exported_at": run_store.now(), "run": view, "events": events,
+                   "feedback": self.store.feedback(job_id)}
+        return json.dumps(payload, ensure_ascii=False, indent=2), "application/json; charset=utf-8"
+
+    # ------------------------------------------------------------------ follow-ups
+    def followup(
+        self, parent_id: str, ftype: str, *, conversation_id: str | None = None, text: str = "",
+        as_of: Any = None, upload_id: Any = None, idempotency_key: str | None = None, claim: Any = None,
+    ) -> dict[str, Any]:
+        """A follow-up is its own run, linked to the run it asks about. Reused evidence is listed, never silent."""
+        if ftype not in FOLLOWUPS:
+            raise ValueError("不支持这种追问。")
+        with self.lock:
+            parent = self.jobs.get(parent_id) if parent_id else None
+        if parent_id and parent is None:
+            raise KeyError(parent_id)
+        if parent is not None and parent["status"] in ACTIVE:
+            raise RuntimeError("running")
+        record = (((parent or {}).get("pipeline") or {}).get("claims") or [None])[0]
+        base_claim = (parent or {}).get("claim") or (_claim(claim) if claim else "")
+        if not base_claim:
+            raise ValueError("请先选一项核查，或写出要核查的说法。")
+        common = {"conversation_id": conversation_id, "parent_run_id": parent_id or None, "followup_type": ftype,
+                  "idempotency_key": idempotency_key}
+        if ftype in {"compare_evidence", "find_primary_source"}:
+            if record is None:
+                raise ValueError("这项核查还没有保存的证据，可以先重新核查。")
+            answer = _compare_answer(record, parent) if ftype == "compare_evidence" else _primary_answer(record, parent)
+            reuse = _reuse_rows(record, None, parent_id)
+            meta = {"answer": answer, "reuse": reuse, "offline": True,
+                    "notices": ["这条回答只用了已保存的证据，没有新的搜索、读取或模型调用。"]}
+            job = self._new_job(base_claim, kind="followup", status="done", meta=meta, offline=True,
+                                view=self._blank_view(base_claim), **common)
+            self._emit(job, "result", {"view": self.snapshot(job["id"])})
+            self._emit(job, "status", {"status": "done"})
+            return self.snapshot(job["id"])
+        if ftype == "challenge":
+            if record is None or not record.get("fetches"):
+                raise ValueError("这项核查还没有读到的页面，可以先重新核查。")
+            notices = [
+                "重新判断用的是已保存的页面原文（列在“复用的证据”里），并另做一轮独立的反向搜索。",
+                "你写的质疑理由已记录在对话里，但没有发给模型：未经核实的说法不能当证据。",
+            ]
+            job = self._new_job(base_claim, kind="followup", meta={"notices": notices, "challenge_text": text[:2000]}, **common)
+            previous = _rekey(parent.get("pipeline"), job["id"])
+            rec = previous["claims"][0]
+            for field in ("verdict", "explanation", "citation_passed", "validation_status"):
+                rec[field] = None
+            rec["judge_status"] = "not_run"
+            rec["evidence_refs"] = []
+            for field in ("counter_search", "adjudication", "primary_outcome"):
+                rec.pop(field, None)
+            self._spawn(job, previous, skeptic=True, after=lambda j, result: self._after_reuse(j, result, record, parent_id))
+            return self.snapshot(job["id"])
+        if ftype == "recheck":
+            notices = ["重新搜索并重新读取所有页面，不使用之前保存的页面副本。"]
+            stamp = _as_of(as_of)
+            if stamp and stamp < datetime.now(timezone.utc).date().isoformat():
+                notices.append(
+                    f"你要求按 {stamp} 的情况核查。FactThread 只能读到网页今天的版本，读不到当时的版本；"
+                    "结论反映的是今天检索到的证据。"
+                )
+            job = self._new_job(base_claim, kind="followup", meta={"notices": notices, "as_of": stamp or run_store.now()[:10]}, **common)
+            cache = self.runs_dir / job["id"] / "pages"
+            self._spawn(job, None, cache_dir=cache, after=lambda j, result: self._after_reuse(j, result, record, parent_id))
+            return self.snapshot(job["id"])
+        # upload_evidence
+        document = self.get_document(str(upload_id or ""))
+        if document is None:
+            raise ValueError("没有找到这份上传的文件，请重新上传。")
+        if not str(document.get("text") or "").strip():
+            raise ValueError("这份文件没有可读的文字。")
+        notices = ["这次判断只用你上传的文件作证据，没有搜索网页；文件不是独立来源，结论不代表已被其他来源证实。"]
+        status = document.get("parse_status")
+        if status in {"ocr", "ocr_low_confidence"}:
+            notices.append("文件文字来自 OCR 识别，可能有识别错误；引用处请对照原图核对。")
+        if status == "partial":
+            notices.append("文件有部分页面没有读出文字，那些页面上的内容没有被使用。")
+        if document.get("truncated"):
+            notices.append("文件超过字数上限，后面的页面没有被使用。")
+        if document.get("kind") == "image":
+            notices.append(ingest_document.AUTHENTICITY_NOTICE)
+        job = self._new_job(base_claim, kind="followup", upload_id=str(upload_id), meta={"notices": notices}, **common)
+        url = f"https://{UPLOAD_HOST}/{upload_id}"
+        page = _document_html(document)
+        title = str(document.get("filename") or "上传的文件")
+
+        def search(query: str, limit: int) -> tuple[list[dict[str, str]], None]:
+            return [{"url": url, "title": title, "quote": ""}], None
+
+        def getter(target: str) -> dict[str, Any]:
+            if target != url:
+                return {"http_status": None, "final_url": target, "raw": "", "truncated": False,
+                        "error": "只读取上传的文件，不访问其他网址。"}
+            return {"http_status": 200, "final_url": url, "raw": page, "truncated": False, "error": None}
+
+        self._spawn(job, None, search=search, getter=getter, cache_dir=self.runs_dir / job["id"] / "pages")
+        return self.snapshot(job["id"])
+
+    def _after_reuse(self, job: dict[str, Any], result: dict[str, Any], before: dict[str, Any] | None, parent_id: str) -> None:
+        after = (result.get("claims") or [None])[0]
+        job.setdefault("meta", {})["reuse"] = _reuse_rows(before, after, parent_id)
 
     def _view(self, record: dict[str, Any], pipeline: dict[str, Any] | None = None, active: str | None = None) -> dict[str, Any]:
         """Show the switches used for this run. A stored verdict is not rewritten."""
@@ -589,6 +1029,201 @@ class App:
         current = _retry_at(record)
         if current is None or shared > current:
             record["retry_at"] = shared.isoformat()
+
+
+def _idem(value: Any) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", text):
+        raise ValueError("idempotency_key 格式不对。")
+    return text
+
+
+def _reused(view: dict[str, Any]) -> dict[str, Any]:
+    view["reused"] = True
+    return view
+
+
+def _rekey(pipeline: dict[str, Any] | None, job_id: str) -> dict[str, Any] | None:
+    if not pipeline:
+        return None
+    copied = copy.deepcopy(pipeline)
+    for record in copied.get("claims") or []:
+        record["id"] = job_id
+    return copied
+
+
+def _storable(pipeline: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The pipeline result without anything that looks like a secret. Human labels are dropped."""
+    if not pipeline:
+        return pipeline
+    copied = copy.deepcopy(pipeline)
+    for record in copied.get("claims") or []:
+        record.pop("human_label", None)
+        record.pop("human_basis", None)
+    return copied
+
+
+def _as_of(value: Any) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").date().isoformat()
+    except ValueError as exc:
+        raise ValueError("日期格式应为 YYYY-MM-DD。") from exc
+
+
+def _fetch_rows(record: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    rows: dict[str, dict[str, Any]] = {}
+    for item in (record or {}).get("fetches") or []:
+        url = str(item.get("final_url") or item.get("url") or "")
+        if url:
+            rows[url] = item
+    return rows
+
+
+def _reuse_rows(before: dict[str, Any] | None, after: dict[str, Any] | None, parent_id: str | None) -> list[dict[str, Any]]:
+    """Which pages a follow-up took from the earlier run and which it read again, with read times."""
+    old = _fetch_rows(before)
+    out: list[dict[str, Any]] = []
+    if after is None:
+        for url, item in old.items():
+            out.append({"url": _display_url(url), "fetched_at": item.get("fetched_at"), "status": "reused",
+                        "label": f"复用核查 {parent_id} 保存的页面" if parent_id else "复用保存的页面",
+                        "from_run": parent_id})
+        return out
+    for url, item in _fetch_rows(after).items():
+        previous = old.get(url)
+        if previous is not None and previous.get("fetched_at") and previous.get("fetched_at") == item.get("fetched_at"):
+            status, label = "reused", "复用之前保存的页面（读取时间见右侧）"
+        elif previous is not None:
+            status, label = "refetched", "之前读过，这次重新读取"
+        else:
+            status, label = "new", "这次新读取的页面"
+        out.append({"url": _display_url(url), "fetched_at": item.get("fetched_at"), "status": status, "label": label,
+                    "from_run": parent_id if status == "reused" else None})
+    return out
+
+
+def _display_url(url: str) -> str:
+    return "" if urlsplit(url).hostname == UPLOAD_HOST else url
+
+
+def _compare_answer(record: dict[str, Any], parent: dict[str, Any] | None) -> dict[str, Any]:
+    published = record.get("judge_status") == "completed" and record.get("verdict") in VERDICTS
+    cited = {str(item.get("url") or "") for item in record.get("evidence_refs") or []} if published else set()
+    quotes: dict[str, list[str]] = {}
+    for item in (record.get("evidence_refs") if published else record.get("passages")) or []:
+        quotes.setdefault(str(item.get("url") or ""), []).append(_excerpt(str(item.get("quote") or "")))
+    items = []
+    for row in _reads(record):
+        url = row.get("url") or ""
+        items.append({
+            "url": url, "role": row.get("role"), "role_label": row.get("role_label"), "read": row.get("detail"),
+            "fetched_at": (_fetch_rows(record).get(url) or {}).get("fetched_at"),
+            "cited": any(_same_url(url, other) for other in cited),
+            "quotes": next((q for u, q in quotes.items() if _same_url(u, url)), []),
+        })
+    clusters = ((record.get("provenance") or {}).get("clusters")) or []
+    return {
+        "type": "compare_evidence",
+        "title": "已保存证据对比",
+        "verdict_label": VERDICT_LABELS.get(record.get("verdict") or "") if published else None,
+        "items": items,
+        "origins": [{"origin": c.get("origin"), "origin_status": c.get("origin_status"), "urls": c.get("urls")} for c in clusters],
+        "summary": f"共读取 {len(items)} 个页面，其中 {sum(1 for i in items if i['cited'])} 个被引用；按转载和共同上游归并后为 {len(clusters)} 个来源。",
+    }
+
+
+def _primary_answer(record: dict[str, Any], parent: dict[str, Any] | None) -> dict[str, Any]:
+    reads = _reads(record)
+    originals = [row for row in reads if row.get("role") == "original"]
+    read_ok = [row for row in originals if row.get("fetch_status") in {"ok", "truncated"}]
+    named = [{"url": s.get("url"), "host": s.get("host"), "fetch_status": s.get("fetch_status")}
+             for s in record.get("named_sources") or []]
+    wires = [c for c in ((record.get("provenance") or {}).get("clusters") or []) if c.get("origin_status") == "attributed"]
+    if read_ok:
+        summary = "已保存的证据里有原始文档，并且已读到：" + "、".join(r["url"] for r in read_ok)
+    elif originals:
+        summary = "说法提到了原始文档，但没有读到它：" + "、".join(r["url"] for r in originals)
+    else:
+        summary = "已保存的证据里没有可识别的原始文档。可以用“重新核查”去重新搜索；这里不猜测原始来源。"
+    return {
+        "type": "find_primary_source",
+        "title": "原始来源",
+        "summary": summary,
+        "originals": originals,
+        "named_sources": named,
+        "attributed_origins": [{"origin": c.get("origin"), "urls": c.get("urls")} for c in wires],
+    }
+
+
+def _document_html(document: dict[str, Any]) -> str:
+    text = str(document.get("text") or "")
+    paragraphs = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
+    body = "".join(f"<p>{html_lib.escape(p)}</p>" for p in paragraphs)
+    title = html_lib.escape(str(document.get("filename") or "upload"))
+    return f"<html><head><title>{title}</title></head><body>{body}</body></html>"
+
+
+def _mark_upload_evidence(view: dict[str, Any], document: dict[str, Any] | None, upload_id: str) -> None:
+    """Label uploaded-file citations as the user's own material and attach page/OCR locators."""
+    view["evidence_scope"] = "user_upload"
+    view["upload"] = {
+        "upload_id": upload_id,
+        "filename": (document or {}).get("filename"),
+        "kind": (document or {}).get("kind"),
+        "parse_status": (document or {}).get("parse_status"),
+        "available": document is not None,
+    }
+    for item in view.get("citations") or []:
+        if urlsplit(str(item.get("url") or "")).hostname != UPLOAD_HOST:
+            continue
+        item["url"] = ""
+        item["role"] = "user_upload"
+        item["role_label"] = "你上传的文件"
+        quote = str(item.get("quote") or "")
+        item["source_locator"] = ingest_document.locate(document, quote, [[0, len(quote)]]) if document and quote else None
+    for row in view.get("reads") or []:
+        if urlsplit(str(row.get("url") or "")).hostname == UPLOAD_HOST:
+            row["url"] = ""
+            row["role"] = "user_upload"
+            row["role_label"] = "你上传的文件"
+
+
+def _markdown(view: dict[str, Any], events: list[dict[str, Any]]) -> str:
+    lines = [f"# FactThread 核查记录 {view.get('id')}", "", f"- 说法：{view.get('claim') or ''}",
+             f"- 状态：{view.get('status')}", f"- 创建时间（UTC）：{view.get('created_at') or ''}"]
+    if view.get("followup_label"):
+        lines.append(f"- 追问：{view['followup_label']}（针对 {view.get('parent_run_id')}）")
+    if view.get("evidence_scope") == "user_upload":
+        lines.append("- 证据范围：只用了用户上传的文件")
+    lines.append(f"- 结论：{view.get('verdict_label') or '未发布结论'}")
+    if view.get("explanation"):
+        lines += ["", "## 说明", "", str(view["explanation"])]
+    if view.get("citations"):
+        lines += ["", "## 引用" if view.get("verdict") else "## 已获取的证据", ""]
+        for item in view["citations"]:
+            where = item.get("url") or ((item.get("source_locator") or {}).get("label")) or item.get("role_label") or ""
+            lines.append(f"- {where}：“{item.get('quote') or ''}”")
+    answer = view.get("answer")
+    if answer:
+        lines += ["", f"## {answer.get('title')}", "", str(answer.get("summary") or "")]
+        for item in answer.get("items") or []:
+            lines.append(f"- {item.get('url')}（{item.get('role_label')}，{item.get('read')}{'，被引用' if item.get('cited') else ''}）")
+    if view.get("reuse"):
+        lines += ["", "## 复用的证据", ""]
+        for row in view["reuse"]:
+            lines.append(f"- {row.get('url') or '上传的文件'}：{row.get('label')}（读取于 {row.get('fetched_at') or '未知'}）")
+    notes = list(view.get("notices") or []) + list(view.get("limitations") or [])
+    if view.get("status_note"):
+        notes.append(view["status_note"])
+    if notes:
+        lines += ["", "## 说明与限制", ""] + [f"- {n}" for n in notes]
+    lines += ["", "## 过程记录", ""] + [f"- {e['created_at']} {e['type']} {e.get('stage') or e.get('status') or ''}" for e in events]
+    return "\n".join(lines) + "\n"
 
 
 def _cooling(record: dict[str, Any]) -> bool:
@@ -616,7 +1251,31 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
         protocol_version = "HTTP/1.1"
 
         def do_GET(self) -> None:  # noqa: N802
-            path = urlparse(self.path).path
+            parsed = urlparse(self.path)
+            path = _alias(parsed.path)
+            query = parse_qs(parsed.query)
+            if path == "/api/conversations":
+                try:
+                    return self._send_json(200, app.list_conversations(
+                        (query.get("limit") or [50])[0], (query.get("offset") or [0])[0]))
+                except ValueError as exc:
+                    return self._send_json(400, {"error": str(exc)})
+            if path.startswith("/api/conversations/"):
+                conversation_id = path.removeprefix("/api/conversations/").strip("/")
+                try:
+                    return self._send_json(200, app.conversation(conversation_id))
+                except KeyError:
+                    return self._send_json(404, {"error": "没有这个对话。"})
+            if path.startswith("/api/jobs/") and path.endswith("/events"):
+                return self._events(path.removeprefix("/api/jobs/").removesuffix("/events").strip("/"), query)
+            if path.startswith("/api/jobs/") and path.endswith("/export"):
+                job_id = path.removeprefix("/api/jobs/").removesuffix("/export").strip("/")
+                fmt = (query.get("format") or ["json"])[0]
+                try:
+                    body, content_type = app.export(job_id, "md" if fmt == "md" else "json")
+                except KeyError:
+                    return self._send_json(404, {"error": "没有这项核查。"})
+                return self._send(200, body.encode("utf-8"), content_type)
             if path in {"/", "/check"}:
                 body = PAGE.read_bytes()
                 return self._send(200, body, "text/html; charset=utf-8")
@@ -643,8 +1302,19 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                     return self._send_json(404, {"error": "没有这项核查。"})
             return self._send_json(404, {"error": "没有这个页面。"})
 
+        def do_DELETE(self) -> None:  # noqa: N802
+            path = _alias(urlparse(self.path).path)
+            try:
+                if path.startswith("/api/conversations/"):
+                    return self._send_json(200, app.delete_conversation(path.removeprefix("/api/conversations/").strip("/")))
+                if path.startswith("/api/jobs/"):
+                    return self._send_json(200, app.delete_run(path.removeprefix("/api/jobs/").strip("/")))
+            except KeyError:
+                return self._send_json(404, {"error": "没有找到要删除的内容。"})
+            return self._send_json(404, {"error": "没有这个页面。"})
+
         def do_POST(self) -> None:  # noqa: N802
-            path = urlparse(self.path).path
+            path = _alias(urlparse(self.path).path)
             if path == "/api/upload":
                 return self._upload()
             try:
@@ -653,7 +1323,28 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 return self._send_json(400, {"error": str(exc)})
             try:
                 if path == "/api/jobs":
-                    return self._send_json(202, app.start(payload.get("claim")))
+                    return self._send_json(202, app.start(payload.get("claim"), idempotency_key=payload.get("idempotency_key")))
+                if path == "/api/conversations":
+                    return self._send_json(201, app.create_conversation(payload.get("title")))
+                if path.startswith("/api/conversations/") and path.endswith("/messages"):
+                    conversation_id = path.removeprefix("/api/conversations/").removesuffix("/messages").strip("/")
+                    return self._send_json(202, app.post_message(conversation_id, payload))
+                if path.startswith("/api/jobs/") and path.endswith("/cancel"):
+                    job_id = path.removeprefix("/api/jobs/").removesuffix("/cancel").strip("/")
+                    try:
+                        return self._send_json(202, app.cancel(job_id))
+                    except RuntimeError:
+                        return self._send_json(409, {"error": "这项核查已经结束，不能取消。"})
+                if path.startswith("/api/jobs/") and path.endswith("/feedback"):
+                    job_id = path.removeprefix("/api/jobs/").removesuffix("/feedback").strip("/")
+                    return self._send_json(201, app.feedback(job_id, payload))
+                if path.startswith("/api/jobs/") and path.endswith("/followup"):
+                    job_id = path.removeprefix("/api/jobs/").removesuffix("/followup").strip("/")
+                    return self._send_json(202, app.followup(
+                        job_id, str(payload.get("type") or ""), text=str(payload.get("text") or "")[:MAX_CLAIM],
+                        as_of=payload.get("as_of"), upload_id=payload.get("upload_id"),
+                        idempotency_key=_idem(payload.get("idempotency_key")),
+                    ))
                 if path == "/api/fetch-article":
                     fetched = app.fetch_article(payload.get("url"))
                     return self._send_json(200 if fetched.get("ok") else 422, fetched)
@@ -724,6 +1415,47 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 result["error"] = result.get("reason")
             return self._send_json(200 if result.get("ok") else 422, result)
 
+        def _events(self, job_id: str, query: dict[str, list[str]]) -> None:
+            """Server-sent events for one run: stage changes, the final result, and status (incl. cancel)."""
+            try:
+                after = int(self.headers.get("Last-Event-ID") or (query.get("after") or [0])[0] or 0)
+            except ValueError:
+                after = 0
+            if job_id not in app.jobs:
+                return self._send_json(404, {"error": "没有这项核查。"})
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.close_connection = True
+            started = time.monotonic()
+            try:
+                self.wfile.write(b"retry: 3000\n\n")
+                self.wfile.flush()
+                while time.monotonic() - started < SSE_MAX_S:
+                    try:
+                        events, status = app.events_after(job_id, after, SSE_HEARTBEAT_S)
+                    except KeyError:
+                        self.wfile.write(b"event: deleted\ndata: {}\n\n")
+                        return
+                    if not events:
+                        if status in run_store.TERMINAL:
+                            return
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+                        continue
+                    for event in events:
+                        after = event["seq"]
+                        data = json.dumps(event["data"], ensure_ascii=False)
+                        self.wfile.write(f"id: {after}\nevent: {event['type']}\ndata: {data}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                    if any(e["type"] == "status" and e["data"].get("status") in run_store.TERMINAL for e in events):
+                        return
+            except (BrokenPipeError, ConnectionResetError):
+                return
+
         def _read_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length") or "0")
             if length < 0 or length > MAX_BODY:
@@ -750,6 +1482,11 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(body)
 
     return Handler
+
+
+def _alias(path: str) -> str:
+    """Spec §8 names (/runs) map onto the existing /jobs routes."""
+    return "/api/jobs/" + path.removeprefix("/api/runs/") if path.startswith("/api/runs/") else path
 
 
 def serve(app: App, port: int = 8000) -> ThreadingHTTPServer:
