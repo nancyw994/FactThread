@@ -58,7 +58,7 @@ CSP = (
 _SECRET_TEXT = re.compile(
     r"(gsk_[A-Za-z0-9]{8,}|sk-[A-Za-z0-9_-]{8,}|csk-[A-Za-z0-9]{8,}|xai-[A-Za-z0-9]{8,}|"
     r"(?i:bearer)\s+[A-Za-z0-9._~+/=-]{8,}|"
-    r"(?i:(?:api[_-]?key|secret|token|password|authorization)[\"']?\s*[:=]\s*[\"']?)[^\s\"',;]{4,})"
+    r"(?i:(?:api[_-]?key|secret|token|password|authorization)[\"']?\s*[:=]\s*[\"']?)(?i:bearer\s+)?[^\s\"',;]{4,})"
 )
 
 
@@ -73,6 +73,14 @@ def log(line: str) -> None:
         sys.stderr.flush()
     except Exception:  # noqa: BLE001 — logging must never break a request
         pass
+
+
+ACCESS_LOG = False
+
+
+def access(line: str) -> None:
+    if ACCESS_LOG:
+        log(line)
 
 
 def log_exception(context: str = "") -> None:

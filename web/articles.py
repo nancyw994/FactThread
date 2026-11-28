@@ -21,6 +21,7 @@ import extract_claims
 import ingest_document
 import orchestrator
 import search_evidence
+import security
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = ROOT / "config" / "prompts" / "extract_claims.md"
@@ -376,7 +377,7 @@ class ArticleBook:
             extracted = extract_claims.extract_claims(article["text"], self.extract_complete)
             candidates = [_stored_candidate(item) for item in extracted.get("claims") or []]
         except Exception as exc:  # noqa: BLE001 — the page gets a short failure, not a key
-            traceback.print_exc()
+            security.log_exception()
             with self.lock:
                 article["status"] = "error"
                 article["error"] = _safe_error(exc)
@@ -464,7 +465,7 @@ class ArticleBook:
             self._finish_cancelled(article)
             return
         except Exception as exc:  # noqa: BLE001
-            traceback.print_exc()
+            security.log_exception()
             with self.lock:
                 article["status"] = "error"
                 article["error"] = _safe_error(exc)

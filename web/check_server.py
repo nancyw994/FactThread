@@ -648,7 +648,7 @@ class App:
             self._finish_cancelled(job, previous)
             return
         except Exception as exc:  # noqa: BLE001 — the page shows a short failure, not a secret
-            traceback.print_exc()
+            security.log_exception()
             with self.lock:
                 job["status"] = "error"
                 job["error"] = _safe_error(exc)
@@ -671,7 +671,7 @@ class App:
             try:
                 after(job, result)
             except Exception:  # noqa: BLE001 — a reuse report must not hide the verdict
-                traceback.print_exc()
+                security.log_exception()
         self.store.update_run(job["id"], status="done", pipeline=_storable(result), view=job["view"], meta=job.get("meta"))
         self._emit(job, "result", {"view": self._safe_snapshot(job["id"])})
         self._emit(job, "status", {"status": "done"})
@@ -1332,7 +1332,7 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 except Exception:  # noqa: BLE001
                     pass
             finally:
-                security.log(
+                security.access(
                     f"[access] {method} {path} {self._status} {int((time.monotonic() - self._started) * 1000)}ms "
                     f"user={self.user or '-'}"
                 )
@@ -1406,7 +1406,7 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                     self._send_json(404, {"error": "没有这项内容。"})
                     return False
             if payload.get("idempotency_key"):
-                payload["idempotency_key"] = f"{self.user}:{payload['idempotency_key']}"[:200]
+                payload["idempotency_key"] = f"{self.user}:{payload['idempotency_key']}"[:128]
             return True
 
         def _adopt(self, status: int, payload: dict[str, Any]) -> None:
@@ -1729,6 +1729,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
+    security.ACCESS_LOG = True  # one redacted line per request on stderr (tests keep it off)
     app = App()
     server = serve(app, args.port)
     print(f"FactThread check: http://127.0.0.1:{server.server_address[1]}")
