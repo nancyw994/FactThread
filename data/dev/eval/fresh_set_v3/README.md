@@ -66,3 +66,12 @@ A few rows may be judgement calls (v2 had three). Pick one label and explain the
 
 The evaluation (`pipeline/eval_hard.py --set fresh_set_v3 --systems iterative,iterative_fallback`) refuses to start while any
 `human_label` is empty or invalid, if a claim was edited, or if labels change after a run started.
+
+## Labels (recorded 2026-11-28)
+
+`human_label` and `human_basis` in `labelling_sheet.csv` are Nancy's own manual labels for all 40 claims
+(12 supported / 14 refuted / 14 insufficient_evidence), exported from her Numbers file and merged by id.
+`id`, `claim`, `suggested_sources` and `notes` were checked to be identical to the committed unlabelled sheet.
+Only leading/trailing whitespace (a trailing newline Numbers adds to some cells) was trimmed; the loader strips it anyway.
+The .numbers file is not committed. `status`/`validate` report READY. Nothing has been run yet at this commit.
+
