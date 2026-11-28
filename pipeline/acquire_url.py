@@ -842,8 +842,15 @@ def _is_boilerplate(paragraph: str) -> bool:
 
 
 def _best_paragraph(claim: str, source_id: str, body: str) -> dict[str, Any] | None:
-    """The selector the pipeline ships. Today it is the original one; passages.py ranks are evaluated, not wired."""
-    return _best_paragraph_legacy(claim, source_id, body)
+    """The selector the pipeline ships: the original one, plus the gated BM25 fallback when
+    FACTTHREAD_PASSAGE_FALLBACK is on and the original finds nothing (recovery.py)."""
+    passage = _best_paragraph_legacy(claim, source_id, body)
+    if passage is None:
+        import recovery
+
+        if recovery.fallback_enabled():
+            passage = recovery.fallback_passage(claim, source_id, body)
+    return passage
 
 
 def _best_paragraph_legacy(claim: str, source_id: str, body: str) -> dict[str, Any] | None:

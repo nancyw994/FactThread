@@ -336,6 +336,7 @@ def _judge_llm(
     user = injection.wrap_user(packet, kind="evidence")
     raw, decision, failures, meta = _ask_judge(system, user, "initial", complete, meter, bodies)
     judge_requests = [_judge_request("initial", raw, failures, meta, model)]
+    decisions = [decision]
     repairs = 0
     while failures and repairs < MAX_REPAIRS:
         reason = "; ".join(failures)
@@ -349,7 +350,10 @@ def _judge_llm(
         )
         raw, decision, failures, meta = _ask_judge(system, repair, "repair", complete, meter, bodies)
         judge_requests.append(_judge_request("repair", raw, failures, meta, model))
+        decisions.append(decision)
         repairs += 1
+    if failures:
+        decision, failures = _subspan_last_resort(decisions, failures, packet, bodies, judge_requests)
     if failures:
         judged = _unpublished(
             row,
@@ -367,6 +371,33 @@ def _judge_llm(
     _attach_llm_checks(judged, row, decision, spans)
     judged["limitations"] = _consistent_limits(judged.get("limitations") or [], scope)
     return judged
+
+
+def _subspan_last_resort(
+    decisions: list[dict[str, Any]],
+    failures: list[str],
+    packet: dict[str, Any] | None,
+    bodies: dict[str, str],
+    judge_requests: list[dict[str, Any]],
+) -> tuple[dict[str, Any], list[str]]:
+    """FACTTHREAD_CITATION_SUBSPAN (recovery.py, default off). Runs only after the repair budget is
+    spent, so a reply that passes today is never replaced. Tries the latest reply first: its refs
+    whose quote is a verbatim slice of a supplied span get the exact offsets of that slice. The
+    quote text is never changed and every ref must then pass exact validation, or nothing changes."""
+    import recovery
+
+    spans = (packet or {}).get("supplied_spans") or []
+    if not spans or not recovery.subspan_enabled():
+        return decisions[-1], failures
+    for index in range(len(decisions) - 1, -1, -1):
+        moved = recovery.reanchor_refs(decisions[index]["evidence_refs"], spans, bodies)
+        if not any(isinstance(ref, dict) and ref.get("anchor_repair") for ref in moved):
+            continue
+        candidate = {**decisions[index], "evidence_refs": moved}
+        if not _reply_failures(candidate, bodies):
+            judge_requests[index]["accepted_by"] = recovery.SUBSPAN_VERSION
+            return candidate, []
+    return decisions[-1], failures
 
 
 def _ask_judge(
