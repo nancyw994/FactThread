@@ -221,3 +221,26 @@ class AuthOwnershipTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RetentionTests(unittest.TestCase):
+    def test_purge_removes_only_old_finished_history(self) -> None:
+        s = Server()
+        try:
+            status, conv, _ = s.req("POST", "/api/conversations", {"title": "old"})
+            status, out, _ = s.req("POST", f"/api/conversations/{conv['id']}/messages", {"text": SENTENCE})
+            s.wait(out["run"]["id"])
+            status, fresh, _ = s.req("POST", "/api/conversations", {"title": "new"})
+            s.app.store._exec("UPDATE conversations SET updated_at = '2000-01-01T00:00:00+00:00' WHERE id = ?", (conv["id"],))
+            dry = s.app.purge_older_than(30)
+            self.assertEqual((dry["conversations"], dry["apply"]), (1, False))
+            self.assertIsNotNone(s.app.store.get_conversation(conv["id"]))
+            done = s.app.purge_older_than(30, apply=True)
+            self.assertEqual(done["conversations"], 1)
+            self.assertIsNone(s.app.store.get_conversation(conv["id"]))
+            self.assertIsNotNone(s.app.store.get_conversation(fresh["id"]))
+            self.assertEqual(s.req("GET", f"/api/jobs/{out['run']['id']}")[0], 404)
+            with self.assertRaises(ValueError):
+                s.app.purge_older_than(0)
+        finally:
+            s.close()

@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import html as html_lib
 import json
+import os
 import re
 import shutil
 import sys
@@ -904,6 +905,58 @@ class App:
                 except OSError:
                     pass
 
+    def purge_older_than(self, days: float, *, apply: bool = False) -> dict[str, Any]:
+        """Retention (Slice 14). Removes conversations not updated, and stand-alone runs not created,
+        within ``days``, plus saved articles and uploads whose file is older and no longer referenced.
+        Running work is never removed. ``apply=False`` only reports what would go."""
+        from datetime import timedelta
+
+        if days <= 0:
+            raise ValueError("days must be > 0")
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        stamp = cutoff.isoformat()
+        conversations = [row["id"] for row in self.store.conversations_older_than(stamp)]
+        with self.lock:
+            active = {job_id for job_id, job in self.jobs.items() if job["status"] in ACTIVE}
+        runs = [row["id"] for row in self.store.runs_older_than(stamp)
+                if not row.get("conversation_id") and row["id"] not in active]
+        old_files = lambda folder: [  # noqa: E731
+            path for path in (Path(folder).glob("*.json") if folder and Path(folder).is_dir() else [])
+            if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) < cutoff
+        ]
+        with self.articles.lock:
+            running_articles = {aid for aid, art in self.articles.articles.items() if art.get("status") == "running"}
+        articles = [path for path in old_files(self.articles.articles_dir) if path.stem not in running_articles]
+        report = {"cutoff": stamp, "apply": apply, "conversations": len(conversations), "runs": len(runs),
+                  "articles": len(articles), "uploads": 0}
+        if not apply:
+            report["uploads"] = len(old_files(self.uploads_dir))
+            return report
+        for conversation_id in conversations:
+            try:
+                self.delete_conversation(conversation_id)
+            except KeyError:
+                pass
+        for run_id in runs:
+            try:
+                self.delete_run(run_id)
+            except KeyError:
+                self.store.delete_run(run_id)
+        for path in articles:
+            with self.articles.lock:
+                self.articles.articles.pop(path.stem, None)
+            path.unlink(missing_ok=True)
+            self.store.drop_owner("article", path.stem)
+        for path in old_files(self.uploads_dir):
+            upload_id = path.stem
+            if self.store.upload_in_use(upload_id) or self._upload_used_by_article(upload_id):
+                continue
+            self.uploads.pop(upload_id, None)
+            path.unlink(missing_ok=True)
+            self.store.drop_owner("upload", upload_id)
+            report["uploads"] += 1
+        return report
+
     def _upload_used_by_article(self, upload_id: str) -> bool:
         folder = self.articles.articles_dir if hasattr(self.articles, "articles_dir") else None
         if not folder or not Path(folder).exists():
@@ -1728,9 +1781,21 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--purge-older-than-days", type=float, default=None,
+                        help="retention: delete history older than N days, print a summary and exit")
+    parser.add_argument("--dry-run", action="store_true", help="with --purge-older-than-days: only report")
     args = parser.parse_args()
     security.ACCESS_LOG = True  # one redacted line per request on stderr (tests keep it off)
     app = App()
+    if args.purge_older_than_days is not None:
+        print(json.dumps(app.purge_older_than(args.purge_older_than_days, apply=not args.dry_run)))
+        return
+    retention = os.environ.get("FACTTHREAD_RETENTION_DAYS")
+    if retention:
+        try:
+            print("retention:", json.dumps(app.purge_older_than(float(retention), apply=True)))
+        except ValueError:
+            security.log("[warn] FACTTHREAD_RETENTION_DAYS must be a positive number; retention not applied")
     server = serve(app, args.port)
     print(f"FactThread check: http://127.0.0.1:{server.server_address[1]}")
     try:
