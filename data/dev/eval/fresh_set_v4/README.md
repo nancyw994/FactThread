@@ -44,6 +44,15 @@ Rules of thumb:
 - If a claim attributes something to a named source, judge what that source says.
 - Don't use the claim's plausibility. Label from sources only.
 
+Labelling rule for the **next** set onward (added 2026-11-29; v4 was labelled under the rules above and its labels were not changed):
+
+- Do not refute a claim solely because it omits context or makes a weaker factual assertion than the available evidence supports.
+  （不要仅仅因为一个陈述省略了背景信息，或者不如证据中的陈述精确，就将其判定为错误。）
+- Weaker-but-true, or extra true context left out, stays `supported`. In this set: fs32 (passed *NSYNC's 2.416 million; Adele's higher record omitted), fs35 (highest turnout since 1993; 1969 is the earlier comparable election).
+- A specific asserted fact that conflicts with the evidence stays `refuted`. That is not omission. In this set: fs28 (away win since 2002; Europe won away in 2012), fs15 (Cuomo and Sliwa totals swapped), fs01 (previews $5 million more; actually $5 million less).
+- Unique / first / highest / only / never that the evidence contradicts is a false assertion, so `refuted`, not omission (fs28).
+- Misleading context, if later measured, is a separate `context_warning` field, never part of `human_label`. Not implemented.
+
 A few rows may be judgement calls. Pick one label and explain the choice in `human_basis`.
 
 ## How to fill it (about 40 minutes)

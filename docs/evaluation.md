@@ -457,6 +457,16 @@ Claims whose selection the flag changes: 52 of 80 (the 29 targets and other inco
 - **Reported, not decisive:** per-system accuracy with CI, false-supported, supported and decisive recall, no-verdict count, decisive-wrong claims, per-claim diffs, verdicts lost and gained, tokens, the replay gap, and the §3A.9f failure-mode table re-run on the v4 `iterative` arm.
 - **Hygiene.** Cerebras `gpt-oss-120b` on the trial credit only (`FACTTHREAD_PROVIDER=cerebras`, `FACTTHREAD_ALLOW_PAID=false`, `FACTTHREAD_OPENROUTER_FALLBACK=false`), key from file and never printed; stop on any credit or payment error; resume in the same run directory is allowed after an infrastructure failure, a second run of a system is not. Each system once; no `--limit`; labels may not change after a run is recorded; v2/v3 numbers are not counted; no tuning on this set.
 
+### 3A.9h Labelling rule: omission is not refutation (2026-11-29; applies from the next labelled set)
+
+Nancy approved this rule. It does not change fresh_set_v4: those labels were frozen at 2026-11-29T05:42:47Z and already follow it.
+
+> Do not refute a claim solely because it omits context or makes a weaker factual assertion than the available evidence supports.
+
+> 不要仅仅因为一个陈述省略了背景信息，或者不如证据中的陈述精确，就将其判定为错误。
+
+Weaker-but-true or omitted extra context stays `supported` (v4 fs32, fs35). A specific asserted fact that conflicts with the evidence stays `refuted`; that is not omission (v4 fs28, fs15, fs01). Unique / first / highest / only / never that the evidence contradicts is a false assertion, hence `refuted` (fs28). If misleading context is later measured, add a separate `context_warning` field; do not mix it into the verdict. Not implemented. Canonical text: `docs/design.md` §4.
+
 ### 3A.10 Provenance / syndication clustering (Slice 8; offline; labels fixed before scoring)
 
 **Pre-registered before the scorer ran (2026-11-27).**

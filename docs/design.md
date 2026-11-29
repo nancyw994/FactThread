@@ -45,6 +45,18 @@ A review action lets a user retain or change a verdict and record a reason. Huma
 
 "Partially supported" is an article-level presentation summary when subclaims receive different outcomes. It is not a shortcut for skipping claim decomposition. Opinion, prediction, and needs-context are claim categories, separate from verdicts.
 
+Labelling rule added 2026-11-29, approved by Nancy, applying to human labels from the next labelled set onward (fresh_set_v4 already follows it and was not changed):
+
+> Do not refute a claim solely because it omits context or makes a weaker factual assertion than the available evidence supports.
+>
+> 不要仅仅因为一个陈述省略了背景信息，或者不如证据中的陈述精确，就将其判定为错误。
+
+- Weaker-but-true, or extra true context left out, stays Supported. Example: "passing *NSYNC's 2.416 million" is true even though Adele's higher 3.378 million record is omitted; "highest turnout since 1993" is true even though 1969 is the earlier comparable election.
+- A specific asserted fact that conflicts with the evidence stays Refuted. That is not omission. Example: "first away win since 2002" when Europe won away in 2012; vote totals swapped between two candidates; previews "$5 million more" when they were $5 million less.
+- An assertion of unique, first, highest, only, or never that the evidence contradicts is a false assertion, so Refuted, not omission.
+- If misleading context is later measured, add a separate `context_warning` field. Do not mix it into the verdict. Not implemented.
+
+
 A failed fetch or exhausted budget is an operational condition, not a factual refutation. Store it separately and show the result as incomplete. Insufficient evidence must describe the search limits; it does not establish that no evidence exists anywhere.
 
 AVeriTeC combines conflicting evidence and cherry-picking in one label. FactThread preserves original dataset labels in evaluation records and documents any mapping. Its product labels must not be presented as an exact reproduction of that benchmark taxonomy.
