@@ -66,6 +66,13 @@ A few rows may be judgement calls. Pick one label and explain the choice in `hum
 The evaluation (`pipeline/eval_hard.py --set fresh_set_v4 --systems iterative,iterative_coverage`) refuses to start while any
 `human_label` is empty or invalid, if a claim was edited, or if labels change after a run started.
 
-## Status
+## Labels (recorded 2026-11-29)
 
-Unlabelled. `status`/`validate --set fresh_set_v4` report NOT ready (0/40). Nothing has been run on this set.
+`human_label` and `human_basis` in `labelling_sheet.csv` were supplied by Nancy via a chat CSV (the later of two chat attachments) and
+merged by id, verbatim: 14 supported / 12 refuted / 14 insufficient_evidence. Her first file had 12 `MIXED` rows; she changed those to
+`refuted` herself (fs01, fs02, fs05, fs10, fs11, fs13, fs15, fs17, fs28, fs34, fs37, fs40) and lowercased the labels. `id`, `claim`,
+`suggested_sources` and `notes` were checked to be identical to the committed blind sheet. fs32 and fs35 were flagged as possible
+judgement calls and left as `supported` by her. All 14 `insufficient_evidence` bases contain the sentence "This is a provisional
+evidence-gap label; targeted independent searching is still required." followed by a source URL, so those labels are described here as
+"supplied by Nancy via chat", not as independently verified human labels, unless she confirms. The source CSV is not committed.
+`status`/`validate --set fresh_set_v4` report READY.
