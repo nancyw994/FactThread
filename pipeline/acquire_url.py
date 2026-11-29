@@ -120,6 +120,11 @@ def evidence_for_claim(
     extras: list[dict[str, Any]] = []
     if PASSAGES_PER_PAGE > 1:
         passage, extras = _ranked_passages(claim, page["source_id"], body, passage, PASSAGES_PER_PAGE)
+    import recovery
+
+    if recovery.coverage_enabled():  # FACTTHREAD_PASSAGE_COVERAGE (default off): up to 3 paragraphs, figures first
+        passage, covering = recovery.coverage_passages(claim, page["source_id"], body, passage)
+        extras = [*extras, *covering]
     if passage is None:
         return _undecided(row, "passage_not_found", "The page was read, but no paragraph contained this claim's anchors.")
     acquire_evidence._require_match(body, passage)

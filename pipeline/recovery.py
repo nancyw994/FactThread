@@ -23,12 +23,25 @@ Found on the held-out fresh set diagnosis (docs/evaluation.md §3A.9c). Both are
    ("Oct." -> "october") and the best unit that passes ``passages.passes_gate`` (>= 3 and >= 40%
    of the claim's distinct tokens) is used. The passage is an exact slice of the body. Nothing
    here decides a verdict; the judge still sees only what is selected.
+
+3. Coverage-greedy passage selection (``FACTTHREAD_PASSAGE_COVERAGE``, version ``passage-coverage-1``; §3A.9f).
+   Found by the failure-mode analysis: on a page that holds the claim's figures, the shipped selector either found no
+   paragraph or supplied one that lacked figures sitting in other paragraphs. When the flag is on, and the shipped
+   passage (if any) does not hold every *specific number* (two or more digits) the page holds from the claim, up to
+   ``COVERAGE_MAX_PER_PAGE`` (3, the shipped passage included) paragraphs of the page are picked greedily by marginal
+   coverage of those numbers (ties: more of the claim's other key terms, then the shorter unit, then document order).
+   The shipped passage stays first; with none, the first greedy pick becomes the primary. Every passage is an exact slice
+   of the body (``quote_matches``), nothing is edited, a unit is added only if it brings a still-missing number, and a
+   page that holds none of the claim's specific numbers, or whose shipped passage already holds all of them, is left
+   exactly as the shipped selector had it. Extras are subject to the existing packet budget
+   (``CONTEXT_LIMIT - EXTRA_MARGIN``) in ``search_evidence``.
 """
 
 from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from typing import Any, Mapping
 
 import acquire_evidence
@@ -37,6 +50,14 @@ SUBSPAN_ENV = "FACTTHREAD_CITATION_SUBSPAN"
 SUBSPAN_VERSION = "subspan-1"
 FALLBACK_ENV = "FACTTHREAD_PASSAGE_FALLBACK"
 FALLBACK_VERSION = "passage-fallback-1"
+COVERAGE_ENV = "FACTTHREAD_PASSAGE_COVERAGE"
+COVERAGE_VERSION = "passage-coverage-1"
+COVERAGE_MAX_PER_PAGE = 3
+_COVERAGE_STOP = {"the", "a", "an", "on", "in", "at", "it", "its", "he", "she", "his", "her", "they", "their", "this",
+                  "that", "these", "those", "after", "before", "during", "while", "but", "and", "or", "of", "for", "by",
+                  "with", "as", "from", "to", "is", "was", "were", "has", "had", "have", "not", "no", "both", "also",
+                  "only", "all", "one", "two", "when", "where", "which", "who", "whose", "than", "then", "there",
+                  "however", "since", "although"}
 MIN_SUBQUOTE = 20  # a re-anchored quote must hold at least this many non-space characters
 
 _ON = {"on", "1", "true", "yes"}
@@ -52,6 +73,10 @@ def subspan_enabled(env: Mapping[str, str] | None = None) -> bool:
 
 def fallback_enabled(env: Mapping[str, str] | None = None) -> bool:
     return _flag(FALLBACK_ENV, env)
+
+
+def coverage_enabled(env: Mapping[str, str] | None = None) -> bool:
+    return _flag(COVERAGE_ENV, env)
 
 
 # ------------------------------------------------------------ 1. sub-span re-anchoring
@@ -131,3 +156,95 @@ def fallback_passage(claim: str, source_id: str, body: str) -> dict[str, Any] | 
             continue
         return {"source_id": source_id, "quote": unit["text"], "start": unit["start"], "end": unit["end"], "selector": FALLBACK_VERSION}
     return None
+
+
+# ------------------------------------------------------------ 3. coverage-greedy passages
+
+def _fold(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"(?<=\d),(?=\d)", "", text.replace("\u2019", "'")).lower()
+
+
+def coverage_terms(claim: str) -> list[str]:
+    """Numbers and capitalised words of the claim (not sentence-initial, not stopwords), folded, in claim order."""
+    text = unicodedata.normalize("NFKD", claim or "").encode("ascii", "ignore").decode("ascii").replace("\u2019", "'")
+    text = re.sub(r"(?<=\d),(?=\d)", "", text)
+    terms: list[str] = []
+    for m in re.finditer(r"\d+(?:\.\d+)?|[A-Z][A-Za-z'\-]+", text):
+        tok = m.group(0)
+        if tok[0].isdigit():
+            term = tok
+        else:
+            if m.start() == 0:
+                continue
+            term = re.sub(r"'s$", "", tok).lower()
+            if term in _COVERAGE_STOP or len(term) < 3:
+                continue
+        term = term.lower()
+        if term not in terms:
+            terms.append(term)
+    return terms
+
+
+def specific(term: str) -> bool:
+    return term[:1].isdigit() and len(re.sub(r"\D", "", term)) >= 2
+
+
+def _holds(term: str, folded: str) -> bool:
+    suffix = r"(?:st|nd|rd|th|s|%)?" if term[:1].isdigit() else ""   # 98 matches "98th", 5 matches "5%"
+    return re.search(rf"(?<![a-z0-9]){re.escape(term)}{suffix}(?![a-z0-9])", folded) is not None
+
+
+def coverage_passages(claim: str, source_id: str, body: str, primary: dict[str, Any] | None
+                      ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """(primary, extras) after coverage-greedy selection; ``(primary, [])`` unchanged when nothing needs adding."""
+    import passages
+
+    terms = coverage_terms(claim)
+    page_numbers = [t for t in terms if specific(t) and _holds(t, _fold(body))]
+    if not page_numbers:
+        return primary, []
+    held = {t for t in page_numbers if primary is not None and _holds(t, _fold(str(primary["quote"])))}
+    missing = [t for t in page_numbers if t not in held]
+    if not missing:
+        return primary, []
+    others = [t for t in terms if not specific(t)]
+    units = passages.units(body)
+    taken: list[dict[str, Any]] = []
+    slots = COVERAGE_MAX_PER_PAGE - (1 if primary is not None else 0)
+    blocked = [primary] if primary is not None else []
+
+    def overlaps(unit: dict[str, Any], other: dict[str, Any]) -> bool:
+        return unit["start"] < other["end"] and other["start"] < unit["end"]
+
+    seen_terms = {t for t in others if primary is not None and _holds(t, _fold(str(primary["quote"])))}
+    while missing and len(taken) < slots:
+        best = None
+        best_key = None
+        for unit in units:
+            if any(overlaps(unit, other) for other in blocked):
+                continue
+            text = _fold(unit["text"])
+            gain = sum(1 for t in missing if _holds(t, text))
+            if gain == 0:
+                continue
+            extra = sum(1 for t in others if t not in seen_terms and _holds(t, text))
+            key = (-gain, -extra, len(unit["text"]), unit["start"])
+            if best_key is None or key < best_key:
+                best, best_key = unit, key
+        if best is None:
+            break
+        if not acquire_evidence.quote_matches(body, best["text"], best["start"], best["end"]):
+            blocked.append(best)      # never offered; try the next best
+            continue
+        folded = _fold(best["text"])
+        taken.append({"source_id": source_id, "quote": best["text"], "start": best["start"], "end": best["end"],
+                      "selector": COVERAGE_VERSION})
+        blocked.append(best)
+        missing = [t for t in missing if not _holds(t, folded)]
+        seen_terms |= {t for t in others if _holds(t, folded)}
+    if not taken:
+        return primary, []
+    if primary is None:
+        return taken[0], taken[1:]
+    return primary, taken
