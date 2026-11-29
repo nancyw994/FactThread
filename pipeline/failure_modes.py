@@ -21,7 +21,8 @@ failed (final published state after the optional second retrieval round):
 
 Heuristics (all deterministic): *key terms* of a claim are its numbers and its capitalised names/words (not at the start
 of the sentence, minus a small stopword list), matched case- and accent-insensitively; a page is *relevant* when it
-holds at least half of them (and at least 3), or sits on a suggested domain and holds at least 35%; selected passages
+holds at least half of them (and at least 3), sits on a suggested domain and holds at least 35%, or yielded a
+selected passage; selected passages
 are *adequate* when they cover at least half of the key terms the relevant pages cover. A first run of these rules
 (``strict=False``) put 16 claims in ``judge`` although the passages visibly lacked the claim's figures, so a second,
 stricter pass (``strict=True``, the default; both are reported) adds two number rules: (a) if a majority of the claim's
@@ -62,8 +63,25 @@ STOP = {"the", "a", "an", "on", "in", "at", "it", "its", "he", "she", "his", "he
         "from", "to", "is", "was", "were", "has", "had", "have", "not", "no", "both", "also", "only", "all", "one",
         "two", "when", "where", "which", "who", "whose", "than", "then", "there", "however", "since", "although"}
 
-# (set, id) -> (bucket, sub-type, evidence). Only for claims the heuristics cannot decide; empty unless needed.
-MANUAL: dict[tuple[str, str], tuple[str, str, str]] = {}
+# (set, id) -> (bucket, sub-type, evidence). Only for claims the key-term heuristics cannot decide because the missing
+# fact is a lower-case phrase or a date form; each call was verified by a regex over the cached page text (counts below).
+MANUAL: dict[tuple[str, str], tuple[str, str, str]] = {
+    ("v2", "fs10"): ("search", "fetched_pages_lack_claim_figure",
+                     "'0.13' (cooler than 2024) appears on none of the 3 fetched Copernicus/EU pages (they give 0.01 C "
+                     "below 2023); the passages hold 1.47 and 1850-1900; the judge's insufficient_evidence follows"),
+    ("v2", "fs36"): ("search", "fetched_page_lacks_claim_fact",
+                     "only one page (oracle.com) was read; 'long-term support' / 'LTS' occurs 0 times on it; the passage "
+                     "gives the 16 September 2025 date only"),
+    ("v3", "fs12"): ("search", "fetched_pages_lack_claim_fact",
+                     "'9 July' / 'July 9' occurs on no fetched page (CNBC, brimco give $5T on 29 Oct and 79 trading "
+                     "days only); the passages hold no 9 July date"),
+    ("v3", "fs08"): ("passage", "passages_miss_content_words",
+                     "'seventh' / 'eighth' / 'youngest' occur on the fetched pages (wikipedia 6, espn 3, ausopen-report "
+                     "7 hits) but in none of the 2 selected passages"),
+    ("v3", "fs21"): ("passage", "passages_miss_content_words",
+                     "'seventh' / 'youngest' occur on the fetched pages (wikipedia 6, ausopen 3 and 1) but in none of the "
+                     "2 selected passages"),
+}
 
 
 def fold(text: str) -> str:
@@ -159,7 +177,9 @@ def classify(record: dict[str, Any], sheet_row: dict[str, str], bodies: dict[str
                           "suggested": reg_domain(f.get("final_url") or f.get("url") or "") in sug})
     ok_pages = [p for p in page_info if p["status"] in READ_OK]
     missing = [p for p in ok_pages if p["body"] is None]
-    rel_pages = [p for p in ok_pages if p["body"] is not None and _is_relevant_page(terms, p["body"], p["suggested"])]
+    passage_urls = {str(q.get("url")) for q in record.get("passages") or []}
+    rel_pages = [p for p in ok_pages if p["body"] is not None
+                 and (_is_relevant_page(terms, p["body"], p["suggested"]) or p["url"] in passage_urls)]
     rel_failed = [p for p in page_info if p["status"] not in READ_OK and p["suggested"]]
     sugg_seen = [u for u in [c.get("url") for c in cands] + selected if reg_domain(str(u)) in sug]
     ev.append(f"{len(fetches)} fetches ({len(ok_pages)} ok, {len(missing)} ok without cached text), "
