@@ -164,25 +164,22 @@ def _passages_per_page(k: int):
 
 
 @contextlib.contextmanager
-def _recovery_flags(*, subspan: bool, fallback: bool):
-    """Turn the Slice 17 recovery flags on or off for one variant run (recovery.py, default off)."""
+def _recovery_flags(*, subspan: bool, fallback: bool, coverage: bool = False):
+    """Turn the recovery flags on or off for one variant run (recovery.py, all default off)."""
     import recovery
 
-    before_s = os.environ.get(recovery.SUBSPAN_ENV)
-    before_f = os.environ.get(recovery.FALLBACK_ENV)
-    os.environ[recovery.SUBSPAN_ENV] = "on" if subspan else "off"
-    os.environ[recovery.FALLBACK_ENV] = "on" if fallback else "off"
+    names = {recovery.SUBSPAN_ENV: subspan, recovery.FALLBACK_ENV: fallback, recovery.COVERAGE_ENV: coverage}
+    before = {k: os.environ.get(k) for k in names}
+    for k, on in names.items():
+        os.environ[k] = "on" if on else "off"
     try:
         yield
     finally:
-        if before_s is None:
-            os.environ.pop(recovery.SUBSPAN_ENV, None)
-        else:
-            os.environ[recovery.SUBSPAN_ENV] = before_s
-        if before_f is None:
-            os.environ.pop(recovery.FALLBACK_ENV, None)
-        else:
-            os.environ[recovery.FALLBACK_ENV] = before_f
+        for k, v in before.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 VARIANTS: dict[str, Callable[[], contextlib.AbstractContextManager]] = {
@@ -193,15 +190,17 @@ VARIANTS: dict[str, Callable[[], contextlib.AbstractContextManager]] = {
     "iterative_subspan": lambda: _recovery_flags(subspan=True, fallback=False),  # section 3A.9d: citation flag only
     "iterative_both": lambda: _recovery_flags(subspan=True, fallback=True),      # section 3A.9d: both recovery flags
     "iterative_fallback": lambda: _recovery_flags(subspan=False, fallback=True),  # section 3A.9e: passage fallback only
+    "iterative_coverage": lambda: _recovery_flags(subspan=False, fallback=False, coverage=True),  # section 3A.9g: coverage only
 }
 SKEPTIC_VARIANTS = frozenset({"skeptic"})
-ITERATIVE_VARIANTS = frozenset({"iterative", "iterative_subspan", "iterative_both", "iterative_fallback"})
+ITERATIVE_VARIANTS = frozenset({"iterative", "iterative_subspan", "iterative_both", "iterative_fallback", "iterative_coverage"})
 KEEP_JUDGEMENT = frozenset({"skeptic", "iterative"})
-RESELECT_PAGES = frozenset({"iterative_subspan", "iterative_both", "iterative_fallback"})  # flag arms: same round-1 search, passages re-selected, re-judged
+RESELECT_PAGES = frozenset({"iterative_subspan", "iterative_both", "iterative_fallback", "iterative_coverage"})  # flag arms: same round-1 search, passages re-selected, re-judged
 DEFAULT_SEED_FILE = {"multi_passage": "pipeline_shipped.json", "skeptic": "pipeline_shipped.json",
                      "iterative": "pipeline_shipped.json", "iterative_subspan": "pipeline_iterative.json",
-                     "iterative_both": "pipeline_iterative.json", "iterative_fallback": "pipeline_iterative.json"}
-REPLAY_ROUND2 = frozenset({"iterative_fallback"})  # section 3A.9e: round 2 replays the iterative run's saved round-2 search
+                     "iterative_both": "pipeline_iterative.json", "iterative_fallback": "pipeline_iterative.json",
+                     "iterative_coverage": "pipeline_iterative.json"}
+REPLAY_ROUND2 = frozenset({"iterative_fallback", "iterative_coverage"})  # section 3A.9e: round 2 replays the iterative run's saved round-2 search
 COMPOUND_OFFLINE = ("shipped", "iterative")  # Slice 7b: the compound policy is deterministic, applied to saved records
 
 

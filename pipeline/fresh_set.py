@@ -40,6 +40,10 @@ SETS: dict[str, dict[str, Any]] = {
         "dir": ROOT / "data/dev/eval/fresh_set_v3",
         "systems": ("iterative", "iterative_fallback"),
     },
+    "fresh_set_v4": {
+        "dir": ROOT / "data/dev/eval/fresh_set_v4",
+        "systems": ("iterative", "iterative_coverage"),
+    },
 }
 SET_NAMES = tuple(SETS)
 # Module defaults stay on v1 so existing tests that patch SET_DIR keep working.
