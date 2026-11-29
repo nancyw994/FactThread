@@ -1,0 +1,1040 @@
+{
+  "version": "fresh-set-v4",
+  "status": "candidates; unlabelled until Nancy fills labelling_sheet.csv",
+  "role": "held-out confirmation set: never tune prompts, retrieval or thresholds on it; run each pre-registered system once",
+  "drafted_on": "2026-11-28",
+  "drafted_by": "Grok Bot, from public web research; no model API was called",
+  "label_values": [
+    "supported",
+    "refuted",
+    "insufficient_evidence"
+  ],
+  "note": "Only human_label (from Nancy) is ever used as the gold label. drafter_suggestion is the drafter's guess and is ignored by every loader; it is not in the CSV. Page text is third-party and is not stored; sources are URLs only. Refuted claims are minimal edits of a supported twin (same `pair`) or of a stand-alone supported claim. insufficient_evidence claims concern private decisions, internal numbers or unrecorded details. Topics do not overlap the 23-claim hard set, fresh_set_v1, fresh_set_v2, fresh_set_v3, or the dev fixtures. Protocol: docs/evaluation.md section 3A.9g.",
+  "cases": [
+    {
+      "id": "fs01",
+      "claim": "Avatar: Fire and Ash opened in the United States on 19 December 2025 with $89.2 million in the United States and Canada and $347.1 million worldwide, topping the $77 million domestic debut of the first Avatar; its Thursday previews made $12 million, $5 million more than those of The Way of Water.",
+      "domain": "culture",
+      "topic": "Avatar: Fire and Ash opening",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "ava",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Avatar:_Fire_and_Ash"
+        }
+      ],
+      "tricky_note": "Edited twin: the direction of one comparison is flipped.",
+      "sheet_note": "Several parts: the release date, domestic and worldwide openings, and two comparisons.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Edited twin: the previews were $5 million less than The Way of Water's, not more."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs02",
+      "claim": "Australia won the fifth Ashes Test in Sydney by five wickets on 8 January 2026, chasing 160, to take the 2025-26 series 4-1; Mitchell Starc was player of the match for innings of 163 and 29, and Travis Head was player of the series with 31 wickets.",
+      "domain": "sports",
+      "topic": "Ashes 2025-26 fifth Test",
+      "types": [
+        "compound",
+        "attribution",
+        "time_qualified"
+      ],
+      "pair": "ash",
+      "suggested_sources": [
+        {
+          "url": "https://www.bbc.com/sport/cricket/articles/c74vmppny9go"
+        },
+        {
+          "url": "https://www.espncricinfo.com/series/the-ashes-2025-26-1455609/australia-vs-england-5th-test-1455615/full-scorecard"
+        }
+      ],
+      "tricky_note": "Edited twin: the two named awards are swapped.",
+      "sheet_note": "Several parts: the result and target, the series score, and the two named awards.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Edited twin: the two awards are swapped (Head was player of the match, Starc of the series; 163 and 29 are Head's scores)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs03",
+      "claim": "On 19 October 2025 thieves disguised as construction workers stole eight pieces of the French Crown Jewels, valued at about 88 million euros, from the Galerie d'Apollon of the Louvre; the robbery took less than eight minutes, of which the thieves spent four inside the museum, using a furniture lift to reach a window.",
+      "domain": "culture",
+      "topic": "2025 Louvre robbery",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "lou",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Louvre_robbery"
+        }
+      ],
+      "tricky_note": "Four numbers (date, count, value, minutes) in one sentence; the minutes figures are a swap target.",
+      "sheet_note": "Several parts: the date, the number of pieces, the value, and the timings.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Wikipedia: 19 Oct 2025, eight pieces, about 88 million euros, under eight minutes, four in the museum, furniture lift."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs04",
+      "claim": "Zohran Mamdani's campaign polling in the final week of the race showed him leading Cuomo by more than 15 points.",
+      "domain": "politics",
+      "topic": "2025 New York City mayoral election",
+      "types": [
+        "unverifiable_internal",
+        "unverifiable_quantity"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_New_York_City_mayoral_election"
+        }
+      ],
+      "tricky_note": "The result is documented; the internal polling is not.",
+      "sheet_note": "The result is documented; check whether this polling was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The final result (50.78% to 41.32%) is public; the campaign's internal polling is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs05",
+      "claim": "Two suspects in the Louvre robbery were arrested on 25 October 2025, one of them at Charles de Gaulle Airport while trying to board a plane bound for Morocco.",
+      "domain": "culture",
+      "topic": "2025 Louvre robbery",
+      "types": [
+        "compound",
+        "time_qualified",
+        "attribution"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Louvre_robbery"
+        }
+      ],
+      "tricky_note": "One-detail edit: the destination country is changed.",
+      "sheet_note": "Several parts: the date, the number arrested and the destination.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Wikipedia: the plane was bound for Algeria, not Morocco."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs06",
+      "claim": "Recording Academy voters were split roughly 55 to 45 between Bad Bunny and Kendrick Lamar in the final Album of the Year tally.",
+      "domain": "culture",
+      "topic": "68th Grammy Awards, February 2026",
+      "types": [
+        "unverifiable_internal",
+        "unverifiable_quantity"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.grammy.com/news/2026-grammys-nominations-full-winners-nominees-list/"
+        }
+      ],
+      "tricky_note": "The winner is documented; the vote tally is not.",
+      "sheet_note": "The winner is documented; check whether a tally was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The winner is public; the vote tally is confidential."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs07",
+      "claim": "In the 2025-26 Ashes, Australia won the first two Tests by eight wickets each and the third Test by 82 runs, while England won the fourth Test in Melbourne by four wickets.",
+      "domain": "sports",
+      "topic": "Ashes 2025-26 fifth Test",
+      "types": [
+        "compound",
+        "numeric_near_miss"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.bbc.com/sport/cricket/articles/c74vmppny9go"
+        }
+      ],
+      "tricky_note": "Four results in one sentence; the margins are easy to mix up.",
+      "sheet_note": "Several parts: the margin in each of four Tests.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "BBC and ESPNcricinfo series results."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs08",
+      "claim": "Europe beat the United States 15-13 in the 2025 Ryder Cup at Bethpage Black, led 11-1/2 to 4-1/2 after Saturday's matches, and retained the cup on Sunday when Shane Lowry birdied the 18th hole to halve his singles match with Russell Henley.",
+      "domain": "sports",
+      "topic": "2025 Ryder Cup",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "attribution"
+      ],
+      "pair": "ryd",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_Ryder_Cup"
+        }
+      ],
+      "tricky_note": "Final score, an intermediate score and a named player in a different paragraph each.",
+      "sheet_note": "Several parts: the final score, the Saturday-night lead, and who clinched the cup.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Wikipedia: 15-13; 11 1/2-4 1/2 lead after Saturday; Europe retained the cup when Lowry birdied 18 to halve with Henley (14-11)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs09",
+      "claim": "Andrew Cuomo's campaign advisers privately urged him to concede before the polls closed on 4 November 2025.",
+      "domain": "politics",
+      "topic": "2025 New York City mayoral election",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_New_York_City_mayoral_election"
+        }
+      ],
+      "tricky_note": "The results are documented; the private advice is not.",
+      "sheet_note": "The result is documented; check whether this advice was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The results are public; private advice to a candidate is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs10",
+      "claim": "Sabastian Sawe won the London Marathon on 26 April 2026 in 1:59:30, the first officially sub-two-hour marathon and 65 seconds inside Kelvin Kiptum's 2023 world record; Jacob Kiplimo was second in 1:59:41 on his marathon debut and Yomif Kejelcha third in 2:00:28.",
+      "domain": "sports",
+      "topic": "London Marathon, April 2026",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "lon",
+      "suggested_sources": [
+        {
+          "url": "https://worldathletics.org/news/report/sawe-two-hour-assefa-world-record-london-marathon"
+        }
+      ],
+      "tricky_note": "Edited twin: second and third place are swapped.",
+      "sheet_note": "Several parts: the winning time, the margin over the old record, and the second and third places.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Edited twin: the second and third places are swapped (Kejelcha 1:59:41, Kiplimo 2:00:28)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs11",
+      "claim": "At the 68th Grammy Awards on 1 February 2026, Bad Bunny became the first artist to win Album of the Year for a Spanish-language album, Kendrick Lamar and SZA won Song of the Year for 'luther', Billie Eilish and Finneas O'Connell won Record of the Year for 'WILDFLOWER', and Olivia Dean won Best New Artist.",
+      "domain": "culture",
+      "topic": "68th Grammy Awards, February 2026",
+      "types": [
+        "compound",
+        "attribution",
+        "time_qualified"
+      ],
+      "pair": "grm",
+      "suggested_sources": [
+        {
+          "url": "https://www.grammy.com/news/2026-grammys-nominations-full-winners-nominees-list/"
+        }
+      ],
+      "tricky_note": "Edited twin: two categories are swapped.",
+      "sheet_note": "Several parts: four categories and their winners.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Edited twin: Record of the Year and Song of the Year are swapped between 'luther' and 'WILDFLOWER'."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs12",
+      "claim": "The four thieves who carried out the Louvre robbery were paid a total of 5 million euros by the person who commissioned it.",
+      "domain": "culture",
+      "topic": "2025 Louvre robbery",
+      "types": [
+        "unverifiable_internal",
+        "unverifiable_quantity"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Louvre_robbery"
+        }
+      ],
+      "tricky_note": "The robbery is documented; the payments are not.",
+      "sheet_note": "The robbery is documented; check whether any payment was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The robbery is documented; payments among the crew are not published."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs13",
+      "claim": "Aaron Rai won the 2026 PGA Championship at Aronimink on 17 May 2026 at 9 under par (271), three strokes ahead of Scottie Scheffler and Alex Smalley, for his first major title and a winner's share of $3.69 million.",
+      "domain": "sports",
+      "topic": "2026 PGA Championship",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "attribution"
+      ],
+      "pair": "pga",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2026_PGA_Championship"
+        }
+      ],
+      "tricky_note": "Edited twin: one runner-up name is replaced by a plausible contender.",
+      "sheet_note": "Several parts: the score, the margin, the runners-up and the prize money.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Edited twin: Rahm is replaced by the defending champion Scheffler, who was not a runner-up."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs14",
+      "claim": "Luke Donald and his vice captains settled the order of Europe's Sunday singles lineup in a Saturday-night meeting that lasted more than two hours.",
+      "domain": "sports",
+      "topic": "2025 Ryder Cup",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_Ryder_Cup"
+        }
+      ],
+      "tricky_note": "The lineup is documented; the private meeting is not.",
+      "sheet_note": "The result is documented; check whether this meeting was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The lineup and results are public; the length of a private captains' meeting is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs15",
+      "claim": "Zohran Mamdani won the 4 November 2025 New York City mayoral election with 1,114,184 votes (50.78%), ahead of Andrew Cuomo with 153,749 votes (41.32%) and Curtis Sliwa with 906,614 votes (7.01%), on the highest turnout for a mayoral race since 1993.",
+      "domain": "politics",
+      "topic": "2025 New York City mayoral election",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "attribution"
+      ],
+      "pair": "nyc",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_New_York_City_mayoral_election"
+        },
+        {
+          "url": "https://www.nytimes.com/interactive/2025/11/04/us/elections/results-new-york-city-mayor.html"
+        }
+      ],
+      "tricky_note": "Edited twin: two vote totals are swapped between candidates.",
+      "sheet_note": "Several parts: three candidates' vote totals and shares, and the turnout comparison.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Edited twin: Cuomo's and Sliwa's vote totals are swapped."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs16",
+      "claim": "Taylor Swift's The Life of a Showgirl, released on 3 October 2025, sold more than 3.4 million copies in its first U.S. week, the biggest album sales week since Luminate began tracking in 1991, passing the 3.378 million of Adele's 25 in 2015.",
+      "domain": "culture",
+      "topic": "The Life of a Showgirl first week",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.billboard.com/music/chart-beat/taylor-swift-life-of-a-showgirl-single-week-sales-record-1236087071/"
+        }
+      ],
+      "tricky_note": "Several figures and dates; the earlier record holder is a swap target.",
+      "sheet_note": "Several parts: release date, first-week sales, and the earlier record.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Billboard (10 Oct 2025): more than 3.4 million pure sales, record previously Adele's 25 at 3.378 million; released 3 Oct."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs17",
+      "claim": "Zootopia 2 opened to $559.5 million worldwide over its first five days, $401.5 million in North America and $158 million internationally, the largest global opening ever for an animated film and 239% ahead of the original's opening.",
+      "domain": "culture",
+      "topic": "Zootopia 2 opening",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "zoo",
+      "suggested_sources": [
+        {
+          "url": "https://thewaltdisneycompany.com/news/zootopia-2-box-office-disney/"
+        }
+      ],
+      "tricky_note": "Edited twin: the regional split is swapped.",
+      "sheet_note": "Several parts: the total, the domestic and international split, and the comparison with the first film.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Edited twin: the domestic and international figures are swapped."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs18",
+      "claim": "Golden Tempo won the 152nd Kentucky Derby on 2 May 2026 at Churchill Downs in 2:02.27, by a neck over Renegade, giving trainer Cherie DeVaux the first Derby win by a woman trainer; the winning jockey Jose Ortiz beat his brother Irad Ortiz Jr., who rode Renegade.",
+      "domain": "sports",
+      "topic": "2026 Kentucky Derby",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "attribution"
+      ],
+      "pair": "der",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2026_Kentucky_Derby"
+        }
+      ],
+      "tricky_note": "Time, margin, firsts and two brothers whose roles are easy to swap.",
+      "sheet_note": "Several parts: the time and margin, the trainer's first, and which brother rode the winner.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Wikipedia: Golden Tempo, 2:02.27, neck over Renegade, first woman trainer to win, Jose Ortiz beat brother Irad on Renegade."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs19",
+      "claim": "Aaron Rai became the first English winner of the PGA Championship since Jim Barnes in 1919, in a field of 156 players where the cut fell at 4 over par.",
+      "domain": "sports",
+      "topic": "2026 PGA Championship",
+      "types": [
+        "compound",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2026_PGA_Championship"
+        }
+      ],
+      "tricky_note": "A historical comparison and two field facts.",
+      "sheet_note": "Several parts: the historical first, the field size, and the cut line.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Wikipedia: first English PGA winner since Jim Barnes (1919); field of 156; cut at +4 (144)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs20",
+      "claim": "At the 68th Grammy Awards on 1 February 2026, Bad Bunny became the first artist to win Album of the Year for a Spanish-language album, Kendrick Lamar and SZA won Record of the Year for 'luther', Billie Eilish and Finneas O'Connell won Song of the Year for 'WILDFLOWER', and Olivia Dean won Best New Artist.",
+      "domain": "culture",
+      "topic": "68th Grammy Awards, February 2026",
+      "types": [
+        "compound",
+        "attribution",
+        "time_qualified"
+      ],
+      "pair": "grm",
+      "suggested_sources": [
+        {
+          "url": "https://www.grammy.com/news/2026-grammys-nominations-full-winners-nominees-list/"
+        }
+      ],
+      "tricky_note": "Four categories whose winners are easy to cross-assign; the full list is a very long page.",
+      "sheet_note": "Several parts: four categories and their winners.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Grammy.com winners list: AOTY DeBI TiRAR MaS FOToS (first Spanish-language AOTY), Record luther, Song WILDFLOWER, Best New Artist Olivia Dean."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs21",
+      "claim": "Avatar: Fire and Ash opened in the United States on 19 December 2025 with $89.2 million in the United States and Canada and $347.1 million worldwide, topping the $77 million domestic debut of the first Avatar; its Thursday previews made $12 million, $5 million less than those of The Way of Water.",
+      "domain": "culture",
+      "topic": "Avatar: Fire and Ash opening",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "ava",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Avatar:_Fire_and_Ash"
+        }
+      ],
+      "tricky_note": "Money figures and a comparison that can be flipped.",
+      "sheet_note": "Several parts: the release date, domestic and worldwide openings, and two comparisons.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Wikipedia: $347.1M worldwide, $89.2M domestic, 2009 film's $77M debut, previews $12M, $5M less than The Way of Water."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs22",
+      "claim": "Taylor Swift personally approved the $4.99 price of the four iTunes Store-exclusive editions of The Life of a Showgirl.",
+      "domain": "culture",
+      "topic": "The Life of a Showgirl first week",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.billboard.com/music/chart-beat/taylor-swift-life-of-a-showgirl-single-week-sales-record-1236087071/"
+        }
+      ],
+      "tricky_note": "The price is documented; the approval is not.",
+      "sheet_note": "The price is documented; check whether this approval was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The editions and their price are public; who approved the price is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs23",
+      "claim": "Sabastian Sawe won the London Marathon on 26 April 2026 in 1:59:30, the first officially sub-two-hour marathon and 65 seconds inside Kelvin Kiptum's 2023 world record; Yomif Kejelcha was second in 1:59:41 on his marathon debut and Jacob Kiplimo third in 2:00:28.",
+      "domain": "sports",
+      "topic": "London Marathon, April 2026",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "lon",
+      "suggested_sources": [
+        {
+          "url": "https://worldathletics.org/news/report/sawe-two-hour-assefa-world-record-london-marathon"
+        }
+      ],
+      "tricky_note": "Three times within a minute of each other; the placings are easy to swap.",
+      "sheet_note": "Several parts: the winning time, the margin over the old record, and the second and third places.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "World Athletics report: 1:59:30, 65 s off Kiptum's Chicago 2023 record, Kejelcha 1:59:41 (fastest debut), Kiplimo 2:00:28."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs24",
+      "claim": "Keegan Bradley privately considered leaving Scottie Scheffler out of the Saturday afternoon fourballs.",
+      "domain": "sports",
+      "topic": "2025 Ryder Cup",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_Ryder_Cup"
+        }
+      ],
+      "tricky_note": "The pairings are documented; the private deliberation is not.",
+      "sheet_note": "The pairings are documented; check whether this deliberation was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The pairings are public; what the captain privately considered is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs25",
+      "claim": "The thieves rehearsed the break-in using a furniture lift at a site outside Paris during the week before 19 October 2025.",
+      "domain": "culture",
+      "topic": "2025 Louvre robbery",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Louvre_robbery"
+        }
+      ],
+      "tricky_note": "The robbery is documented; the rehearsal is not.",
+      "sheet_note": "The robbery is documented; check whether a rehearsal was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The robbery is documented; the crew's preparations are not published."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs26",
+      "claim": "Aaron Rai's caddie advised him to lay up on the par-5 16th hole in the final round of the 2026 PGA Championship.",
+      "domain": "sports",
+      "topic": "2026 PGA Championship",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2026_PGA_Championship"
+        }
+      ],
+      "tricky_note": "The result is documented; the private advice is not.",
+      "sheet_note": "The result is documented; check whether this advice was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The result and scores are public; a caddie's private advice is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs27",
+      "claim": "Disney executives privately forecast an opening of about $400 million worldwide for Zootopia 2 before its release.",
+      "domain": "culture",
+      "topic": "Zootopia 2 opening",
+      "types": [
+        "unverifiable_internal",
+        "unverifiable_quantity"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://thewaltdisneycompany.com/news/zootopia-2-box-office-disney/"
+        }
+      ],
+      "tricky_note": "The gross is documented; the internal forecast is not.",
+      "sheet_note": "The gross is documented; check whether this forecast was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The opening gross is public; an internal forecast is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs28",
+      "claim": "Europe's 15-13 win at Bethpage Black in September 2025 made them the first away team to win the Ryder Cup since 2002.",
+      "domain": "sports",
+      "topic": "2025 Ryder Cup",
+      "types": [
+        "compound",
+        "time_qualified"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_Ryder_Cup"
+        }
+      ],
+      "tricky_note": "One-detail edit: the year of the previous away win is changed.",
+      "sheet_note": "Two parts: the score and the 'first away win since' claim.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Wikipedia: the first away win since 2012, not 2002."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs29",
+      "claim": "Aaron Rai won the 2026 PGA Championship at Aronimink on 17 May 2026 at 9 under par (271), three strokes ahead of Jon Rahm and Alex Smalley, for his first major title and a winner's share of $3.69 million.",
+      "domain": "sports",
+      "topic": "2026 PGA Championship",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "attribution"
+      ],
+      "pair": "pga",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2026_PGA_Championship"
+        }
+      ],
+      "tricky_note": "Score, margin, runners-up and prize in one sentence; the runner-up names are a swap target.",
+      "sheet_note": "Several parts: the score, the margin, the runners-up and the prize money.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Wikipedia: Rai 271 (-9), won by three over runners-up Rahm and Smalley, first major, winner's share $3,690,000."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs30",
+      "claim": "Australia won the fifth Ashes Test in Sydney by five wickets on 8 January 2026, chasing 160, to take the 2025-26 series 4-1; Travis Head was player of the match for innings of 163 and 29, and Mitchell Starc was player of the series with 31 wickets.",
+      "domain": "sports",
+      "topic": "Ashes 2025-26 fifth Test",
+      "types": [
+        "compound",
+        "attribution",
+        "time_qualified"
+      ],
+      "pair": "ash",
+      "suggested_sources": [
+        {
+          "url": "https://www.bbc.com/sport/cricket/articles/c74vmppny9go"
+        },
+        {
+          "url": "https://www.espncricinfo.com/series/the-ashes-2025-26-1455609/australia-vs-england-5th-test-1455615/full-scorecard"
+        }
+      ],
+      "tricky_note": "Two named awards are easy to swap; scores sit in a long scorecard.",
+      "sheet_note": "Several parts: the result and target, the series score, and the two named awards.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "ESPNcricinfo scorecard and BBC: 5 wkts, target 160, 4-1; Head POM (163 & 29); Starc POS (31 wickets)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs31",
+      "claim": "Cherie DeVaux and Jose Ortiz agreed in a private meeting on the morning of the Derby to hold Golden Tempo near the back of the field early on.",
+      "domain": "sports",
+      "topic": "2026 Kentucky Derby",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2026_Kentucky_Derby"
+        }
+      ],
+      "tricky_note": "The race is documented; the private plan is not.",
+      "sheet_note": "The race is documented; check whether this plan was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The race is documented; a private riding plan is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs32",
+      "claim": "Taylor Swift's The Life of a Showgirl, released on 3 October 2025, sold more than 3.4 million copies in its first U.S. week, the biggest album sales week since Luminate began tracking in 1991, passing the 2.416 million of *NSYNC's No Strings Attached in 2000.",
+      "domain": "culture",
+      "topic": "The Life of a Showgirl first week",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "attribution"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.billboard.com/music/chart-beat/taylor-swift-life-of-a-showgirl-single-week-sales-record-1236087071/"
+        }
+      ],
+      "tricky_note": "One-detail edit: the previous record holder and figure are replaced by an older, lower one.",
+      "sheet_note": "Several parts: release date, first-week sales, and the earlier record.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Billboard: the record it passed was Adele's 25 at 3.378 million; 2.416 million is *NSYNC's 2000 week, a lower figure, not the previous record."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs33",
+      "claim": "Sabastian Sawe's coaching team agreed in advance that he would make his decisive move with one mile remaining.",
+      "domain": "sports",
+      "topic": "London Marathon, April 2026",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://worldathletics.org/news/report/sawe-two-hour-assefa-world-record-london-marathon"
+        }
+      ],
+      "tricky_note": "The race is documented; the advance plan is not.",
+      "sheet_note": "The race is documented; check whether this plan was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The race report is public (he moved with a mile to go); the team's advance plan is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs34",
+      "claim": "Europe beat the United States 15-13 in the 2025 Ryder Cup at Bethpage Black, led 10-1/2 to 5-1/2 after Saturday's matches, and retained the cup on Sunday when Shane Lowry birdied the 18th hole to halve his singles match with Russell Henley.",
+      "domain": "sports",
+      "topic": "2025 Ryder Cup",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "attribution"
+      ],
+      "pair": "ryd",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_Ryder_Cup"
+        }
+      ],
+      "tricky_note": "Edited twin: the intermediate score is changed.",
+      "sheet_note": "Several parts: the final score, the Saturday-night lead, and who clinched the cup.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Edited twin: the Saturday-night lead was 11 1/2-4 1/2, not 10 1/2-5 1/2."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs35",
+      "claim": "Zohran Mamdani won the 4 November 2025 New York City mayoral election with 1,114,184 votes (50.78%), ahead of Andrew Cuomo with 906,614 votes (41.32%) and Curtis Sliwa with 153,749 votes (7.01%), on the highest turnout for a mayoral race since 1993.",
+      "domain": "politics",
+      "topic": "2025 New York City mayoral election",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "attribution"
+      ],
+      "pair": "nyc",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2025_New_York_City_mayoral_election"
+        },
+        {
+          "url": "https://www.nytimes.com/interactive/2025/11/04/us/elections/results-new-york-city-mayor.html"
+        }
+      ],
+      "tricky_note": "Three vote totals and percentages plus a turnout claim; certified figures differ slightly from election-night counts.",
+      "sheet_note": "Several parts: three candidates' vote totals and shares, and the turnout comparison.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Wikipedia and the NYT certified results: 1,114,184 / 906,614 / 153,749; turnout highest since 1993."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs36",
+      "claim": "James Cameron personally rejected a 190-minute cut of Avatar: Fire and Ash and insisted on the 197-minute running time.",
+      "domain": "culture",
+      "topic": "Avatar: Fire and Ash opening",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Avatar:_Fire_and_Ash"
+        }
+      ],
+      "tricky_note": "The running time is documented; the private decision is not.",
+      "sheet_note": "The running time is documented; check whether this decision was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The running time (197 minutes) is public; who rejected which cut is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs37",
+      "claim": "Golden Tempo won the 152nd Kentucky Derby on 2 May 2026 at Churchill Downs in 2:02.27, by a neck over Renegade, giving trainer Cherie DeVaux the first Derby win by a woman trainer; the winning jockey Irad Ortiz Jr. beat his brother Jose Ortiz, who rode Renegade.",
+      "domain": "sports",
+      "topic": "2026 Kentucky Derby",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "attribution"
+      ],
+      "pair": "der",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/2026_Kentucky_Derby"
+        }
+      ],
+      "tricky_note": "Edited twin: the two brothers' roles are swapped.",
+      "sheet_note": "Several parts: the time and margin, the trainer's first, and which brother rode the winner.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Edited twin: the brothers' mounts are swapped (Jose rode Golden Tempo, Irad rode Renegade)."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs38",
+      "claim": "Zootopia 2 opened to $559.5 million worldwide over its first five days, $158 million in North America and $401.5 million internationally, the largest global opening ever for an animated film and 239% ahead of the original's opening.",
+      "domain": "culture",
+      "topic": "Zootopia 2 opening",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "zoo",
+      "suggested_sources": [
+        {
+          "url": "https://thewaltdisneycompany.com/news/zootopia-2-box-office-disney/"
+        }
+      ],
+      "tricky_note": "Three money figures that add up; the domestic/international split is easy to swap.",
+      "sheet_note": "Several parts: the total, the domestic and international split, and the comparison with the first film.",
+      "drafter_suggestion": {
+        "label": "supported",
+        "confidence": "high",
+        "basis": "Disney release (30 Nov 2025): $559.5M global, $158M domestic, $401.5M international, 239% ahead of the original, largest animated opening."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs39",
+      "claim": "England's selectors privately discussed dropping Joe Root before the fifth Ashes Test in Sydney.",
+      "domain": "sports",
+      "topic": "Ashes 2025-26 fifth Test",
+      "types": [
+        "unverifiable_internal"
+      ],
+      "pair": null,
+      "suggested_sources": [
+        {
+          "url": "https://www.bbc.com/sport/cricket/articles/c74vmppny9go"
+        }
+      ],
+      "tricky_note": "The scorecard is documented; the private discussion is not.",
+      "sheet_note": "The match is documented; check whether this discussion was published.",
+      "drafter_suggestion": {
+        "label": "insufficient_evidence",
+        "confidence": "high",
+        "basis": "The scorecard is public (Root scored 160); a private selection discussion is not."
+      },
+      "human_label": null,
+      "human_basis": null
+    },
+    {
+      "id": "fs40",
+      "claim": "On 19 October 2025 thieves disguised as construction workers stole eight pieces of the French Crown Jewels, valued at about 88 million euros, from the Galerie d'Apollon of the Louvre; the robbery took less than eight minutes, of which the thieves spent seven inside the museum, using a furniture lift to reach a window.",
+      "domain": "culture",
+      "topic": "2025 Louvre robbery",
+      "types": [
+        "compound",
+        "numeric_near_miss",
+        "time_qualified"
+      ],
+      "pair": "lou",
+      "suggested_sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Louvre_robbery"
+        }
+      ],
+      "tricky_note": "Edited twin: one time figure is changed.",
+      "sheet_note": "Several parts: the date, the number of pieces, the value, and the timings.",
+      "drafter_suggestion": {
+        "label": "refuted",
+        "confidence": "high",
+        "basis": "Edited twin: the thieves spent four minutes inside, not seven."
+      },
+      "human_label": null,
+      "human_basis": null
+    }
+  ]
+}

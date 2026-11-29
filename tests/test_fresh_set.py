@@ -622,5 +622,176 @@ class V3LedgerAndEvalGateTests(unittest.TestCase):
         self.assertEqual(len(doc["cases"]), 3)
         self.assertEqual(json.loads((self.dir / "labels_frozen.json").read_text())["version"], "fresh_set_v3")
 
+REAL_V4 = ROOT / "data/dev/eval/fresh_set_v4"
+# Topics already used by fresh_set_v3 (v4 must not reuse them).
+V3_TOPIC_BANNED = [
+    "Atlantic hurricane", "Australian Open", "Alcaraz", "Djokovic", "Masters Tournament", "Augusta", "Six Nations", "House midterm",
+    "eastern Pacific", "Academy Awards", "Oscar", "Oscars", "Eurovision", "Hungary", "Hungarian", "Tisza", "Orban", "BepiColombo",
+    "Mercury", "Booker", "Nvidia", "Starship", "SpaceX", "NOAA", "Hurricane", "World Rugby", "Democratic leaders",
+]
+
+
+class RealCandidatesV4Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.doc = json.loads((REAL_V4 / "candidates.json").read_text(encoding="utf-8"))
+        cls.cases = cls.doc["cases"]
+
+    def test_shape_and_balance(self) -> None:
+        self.assertEqual(len(self.cases), 40)
+        self.assertEqual(len({c["id"] for c in self.cases}), 40)
+        counts = {k: sum(1 for c in self.cases if c["drafter_suggestion"]["label"] == k) for k in fresh_set.LABELS}
+        self.assertEqual((counts["supported"], counts["refuted"], counts["insufficient_evidence"]), (13, 13, 14))
+        self.assertEqual(self.doc["version"], "fresh-set-v4")
+        self.assertEqual(len({c["pair"] for c in self.cases if c["pair"]}), 10)
+
+    def test_every_claim_has_sources_and_notes_and_no_human_label(self) -> None:
+        for c in self.cases:
+            self.assertTrue(1 <= len(c["suggested_sources"]) <= 3, c["id"])
+            for s in c["suggested_sources"]:
+                self.assertTrue(s["url"].startswith("https://"), c["id"])
+            self.assertTrue(c["tricky_note"].strip() and c["drafter_suggestion"]["basis"].strip() and c["sheet_note"].strip(), c["id"])
+            self.assertIn(c["drafter_suggestion"]["label"], fresh_set.LABELS)
+            self.assertIsNone(c["human_label"])
+        self.assertEqual(fresh_set.read_candidates(REAL_V4 / "candidates.json")["version"], "fresh-set-v4")
+
+    def test_no_overlap_with_earlier_sets_or_fixtures(self) -> None:
+        hard = json.loads((ROOT / "data/dev/eval/hard_set.json").read_text(encoding="utf-8"))
+        earlier = [c["claim"] for c in hard["cases"]]
+        for path in (REAL, REAL_V2, REAL_V3):
+            earlier += [c["claim"] for c in json.loads((path / "candidates.json").read_text(encoding="utf-8"))["cases"]]
+        taken = set(earlier)
+
+        def grams(text: str) -> set[tuple[str, ...]]:
+            w = text.lower().split()
+            return {tuple(w[i:i + 6]) for i in range(len(w) - 5)}
+
+        old_grams = set().union(*(grams(x) for x in earlier))
+        for c in self.cases:
+            self.assertNotIn(c["claim"], taken, c["id"])
+            self.assertFalse(grams(c["claim"]) & old_grams, f"{c['id']} shares a 6-word phrase with an earlier set")
+            for word in V1_TOPIC_BANNED + V2_TOPIC_BANNED + V3_TOPIC_BANNED:  # whole words ("Sinners" the film is not "Sinner" the tennis player)
+                self.assertIsNone(re.search(r"\b" + re.escape(word) + r"\b", c["claim"]), f"{c['id']} contains banned topic {word!r}")
+
+    def test_mix_of_hard_types_and_pairs(self) -> None:
+        types = [t for c in self.cases for t in c["types"]]
+        for needed in ("compound", "numeric_near_miss", "time_qualified", "attribution", "unverifiable_internal"):
+            self.assertGreaterEqual(types.count(needed), 5, needed)
+        pairs: dict[str, list[dict]] = {}
+        for c in self.cases:
+            if c["pair"]:
+                pairs.setdefault(c["pair"], []).append(c)
+        self.assertEqual(len(pairs), 10)
+        for name, two in pairs.items():
+            self.assertEqual(sorted(x["drafter_suggestion"]["label"] for x in two), ["refuted", "supported"], name)
+
+    def test_sheet_is_blind_and_matches_candidates(self) -> None:
+        with (REAL_V4 / "labelling_sheet.csv").open(newline="", encoding="utf-8-sig") as h:
+            rows = list(csv.DictReader(h))
+        self.assertEqual(list(rows[0]), ["id", "claim", "suggested_sources", "notes", "human_label", "human_basis"])
+        self.assertEqual([r["id"] for r in rows], [c["id"] for c in self.cases])
+        raw = (REAL_V4 / "labelling_sheet.csv").read_bytes()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"), "utf-8 with BOM, like v2")
+        text = raw.decode("utf-8-sig").lower()
+        for leak in ("drafter", "suggestion"):
+            self.assertNotIn(leak, text)
+        for r, c in zip(rows, self.cases):
+            self.assertEqual(r["claim"], c["claim"])
+            self.assertIn((r.get("human_label") or "").strip(), ("",) + tuple(fresh_set.LABELS))
+
+    def test_twins_and_same_topic_claims_are_not_adjacent(self) -> None:
+        by_topic: dict[str, list[int]] = {}
+        for i, c in enumerate(self.cases):
+            by_topic.setdefault(c["topic"], []).append(i)
+        for topic, idx in by_topic.items():
+            for a, b in zip(idx, idx[1:]):
+                self.assertGreater(b - a, 1, f"{topic} claims are adjacent")
+        pair_idx = {}
+        for i, c in enumerate(self.cases):
+            if c["pair"]:
+                pair_idx.setdefault(c["pair"], []).append(i)
+        for name, (a, b) in pair_idx.items():
+            self.assertGreaterEqual(abs(a - b), 4, name)
+
+    def test_real_set_is_labelled_or_refused(self) -> None:
+        result = fresh_set.check(fresh_set.read_candidates(REAL_V4 / "candidates.json"), fresh_set.read_sheet(REAL_V4 / "labelling_sheet.csv"))
+        if result["unlabelled"]:
+            self.assertEqual(len(result["unlabelled"]), 40)
+            with self.assertRaises(fresh_set.FreshSetError):
+                fresh_set.validate(set_name="fresh_set_v4")
+            self.assertIn("NOT ready", fresh_set.status(set_name="fresh_set_v4"))
+        else:
+            self.assertEqual(fresh_set.validate(set_name="fresh_set_v4")["n"], 40)
+
+    def test_builder_refuses_to_overwrite_a_labelled_sheet(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("build_v4", REAL_V4 / "build_candidates.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            with mock.patch.object(mod, "OUT_JSON", out / "c.json"), mock.patch.object(mod, "OUT_CSV", out / "s.csv"):
+                self.assertEqual(mod.main(), 0)
+                rows = list(csv.reader((out / "s.csv").open(encoding="utf-8-sig", newline="")))
+                rows[1][4] = "supported"
+                with (out / "s.csv").open("w", newline="", encoding="utf-8-sig") as h:
+                    csv.writer(h).writerows(rows)
+                self.assertEqual(mod.main(), 1)
+
+
+class V4LedgerAndEvalGateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        _write_set(self.dir, ["supported", "refuted", "insufficient_evidence"])
+
+    def test_v4_accepts_only_its_two_systems_once_each(self) -> None:
+        run = self.dir / "run1"
+        fresh_set.reserve_run("iterative", run, self.dir, set_name="fresh_set_v4")
+        fresh_set.reserve_run("iterative", run, self.dir, set_name="fresh_set_v4")  # resume in the same run dir
+        fresh_set.reserve_run("iterative_coverage", run, self.dir, set_name="fresh_set_v4")
+        for name in ("direct", "shipped", "iterative_subspan", "iterative_both", "iterative_fallback"):
+            with self.assertRaises(fresh_set.FreshSetError):
+                fresh_set.reserve_run(name, run, self.dir, set_name="fresh_set_v4")
+        with self.assertRaises(fresh_set.FreshSetError):
+            fresh_set.reserve_run("iterative_coverage", self.dir / "run2", self.dir, set_name="fresh_set_v4")
+        ledger = json.loads((self.dir / "runs_ledger.json").read_text())
+        self.assertEqual([r["system"] for r in ledger["runs"]], ["iterative", "iterative_coverage"])
+
+    def test_earlier_sets_refuse_the_new_system(self) -> None:
+        for set_name in ("fresh_set_v1", "fresh_set_v2", "fresh_set_v3"):
+            with self.assertRaises(fresh_set.FreshSetError):
+                fresh_set.reserve_run("iterative_coverage", self.dir / "r", self.dir, set_name=set_name)
+
+    def test_eval_hard_v4_refuses_unlabelled_foreign_systems_and_limit(self) -> None:
+        _write_set(self.dir, [None, None])
+        with mock.patch.dict(fresh_set.SETS["fresh_set_v4"], {"dir": self.dir}):
+            with self.assertRaises(SystemExit) as ctx:
+                eval_hard.load_cases("fresh_set_v4")
+            self.assertIn("refusing to run", str(ctx.exception))
+            with mock.patch.object(eval_hard, "run_pipeline") as pipe, mock.patch.object(eval_hard, "run_direct"):
+                with self.assertRaises(SystemExit):
+                    eval_hard.main(["--set", "fresh_set_v4", "--systems", "iterative"])
+            pipe.assert_not_called()
+            self.assertFalse((self.dir / "runs_ledger.json").exists())
+            _write_set(self.dir, ["supported", "refuted"])
+            with mock.patch.object(eval_hard, "run_pipeline") as pipe, mock.patch.object(eval_hard, "run_direct"):
+                with self.assertRaises(SystemExit):
+                    eval_hard.main(["--set", "fresh_set_v4", "--systems", "iterative_fallback", "--run-dir", str(self.dir / "r")])
+            pipe.assert_not_called()
+            with self.assertRaises(SystemExit):
+                eval_hard.main(["--set", "fresh_set_v4", "--systems", "iterative", "--limit", "1"])
+
+    def test_labelled_v4_loads_and_freezes(self) -> None:
+        _write_set(self.dir, ["supported", "refuted", "insufficient_evidence"])
+        with mock.patch.dict(fresh_set.SETS["fresh_set_v4"], {"dir": self.dir}):
+            doc = eval_hard.load_cases("fresh_set_v4")
+        self.assertEqual(doc["version"], "fresh_set_v4")
+        self.assertEqual(len(doc["cases"]), 3)
+        self.assertEqual(json.loads((self.dir / "labels_frozen.json").read_text())["version"], "fresh_set_v4")
+
+
 if __name__ == "__main__":
     unittest.main()
