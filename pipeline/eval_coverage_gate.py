@@ -6,13 +6,14 @@
 
 Replays passage selection for every claim of the saved flags-off ``iterative`` runs on fresh_set_v2 and fresh_set_v3 from
 the local page cache (pages whose content hash no longer matches the saved fetch log are ignored), with the flag off and
-on. The three pre-registered checks (thresholds fixed in §3A.9f before any code existed, not tuned):
+on, with the claim-level rule of the §3A.9f amendment (``passage-coverage-2``). The three pre-registered checks (thresholds
+fixed in §3A.9f before any code existed, not tuned):
 
 1. flag off: selections are byte-identical to those produced by the code before the flag existed (``snapshot-off`` was run
    on that code; only hashes of passage text are stored);
 2. flag on: at least 24 of the 29 decisive-label passage failures of ``failure_modes`` are *fully covered* (the selected
    passages hold every specific number, two or more digits, that the claim's relevant pages hold);
-3. flag on: claims whose flag-off passages already hold all of those numbers have byte-identical selections (0 changes).
+3. flag on: claims whose flag-off passages already hold all of those numbers have byte-identical selections (exactly 0 change).
 
 Also reported: passages and characters per claim, flag off vs on, because judge tokens matter for the later rule. The
 packet budget of the real flow (primaries first, extras dropped when they would not fit ``CONTEXT_LIMIT - EXTRA_MARGIN``)
@@ -85,10 +86,12 @@ def select_for_claim(record: dict[str, Any], cache: Path = CACHE) -> dict[str, A
     primaries: list[dict[str, Any]] = []
     extras: list[dict[str, Any]] = []
     pages: list[dict[str, Any]] = []
+    loaded: list[dict[str, Any]] = []
     for fetch in record.get("fetches") or []:
         page = load_page(fetch, cache)
         if page is None:
             continue
+        loaded.append(page)
         row = acquire_url.evidence_for_claim(record["claim"], page, claim_id=record["id"])
         got = row.get("passages") or [] if row.get("status") == "ready" else []
         url = page.get("final_url") or fetch.get("url")
@@ -97,6 +100,16 @@ def select_for_claim(record: dict[str, Any], cache: Path = CACHE) -> dict[str, A
             item = {"url": url, "start": p["start"], "end": p["end"], "quote": p["quote"],
                     "selector": p.get("selector")}
             (primaries if i == 0 else extras).append(item)
+    import recovery
+
+    if recovery.coverage_enabled():   # claim level (recovery.claim_coverage), exactly as search_evidence applies it
+        cov = [{"url": pg["final_url"] if pg.get("final_url") else pg.get("url"), "source_id": pg.get("source_id"),
+                "body": pg["body"]} for pg in loaded]
+        room0 = acquire_url.CONTEXT_LIMIT - search_evidence.EXTRA_MARGIN - sum(len(p["quote"]) for p in primaries)
+        for item in recovery.claim_coverage(record["claim"], cov, primaries, room0):
+            item = {"url": item["url"], "start": item["start"], "end": item["end"], "quote": item["quote"],
+                    "selector": item["selector"]}
+            (extras if primaries else primaries).append(item)
     room = acquire_url.CONTEXT_LIMIT - search_evidence.EXTRA_MARGIN - sum(len(p["quote"]) for p in primaries)
     kept = list(primaries)
     for extra in extras:

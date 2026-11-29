@@ -24,17 +24,17 @@ Found on the held-out fresh set diagnosis (docs/evaluation.md §3A.9c). Both are
    of the claim's distinct tokens) is used. The passage is an exact slice of the body. Nothing
    here decides a verdict; the judge still sees only what is selected.
 
-3. Coverage-greedy passage selection (``FACTTHREAD_PASSAGE_COVERAGE``, version ``passage-coverage-1``; §3A.9f).
-   Found by the failure-mode analysis: on a page that holds the claim's figures, the shipped selector either found no
-   paragraph or supplied one that lacked figures sitting in other paragraphs. When the flag is on, and the shipped
-   passage (if any) does not hold every *specific number* (two or more digits) the page holds from the claim, up to
-   ``COVERAGE_MAX_PER_PAGE`` (3, the shipped passage included) paragraphs of the page are picked greedily by marginal
-   coverage of those numbers (ties: more of the claim's other key terms, then the shorter unit, then document order).
-   The shipped passage stays first; with none, the first greedy pick becomes the primary. Every passage is an exact slice
-   of the body (``quote_matches``), nothing is edited, a unit is added only if it brings a still-missing number, and a
-   page that holds none of the claim's specific numbers, or whose shipped passage already holds all of them, is left
-   exactly as the shipped selector had it. Extras are subject to the existing packet budget
-   (``CONTEXT_LIMIT - EXTRA_MARGIN``) in ``search_evidence``.
+3. Claim-level passage coverage (``FACTTHREAD_PASSAGE_COVERAGE``, version ``passage-coverage-2``; §3A.9f amendment).
+   Found by the failure-mode analysis: on pages that hold the claim's figures, the shipped selector either found no
+   paragraph or supplied paragraphs lacking figures that sit elsewhere. When the flag is on, and only when the union of
+   the shipped passages across ALL of the claim's pages lacks a *specific number* (two or more digits) that some
+   *relevant* page holds (a page holding at least half of the claim's key terms and at least 3, or one that yielded a
+   shipped passage), up to ``COVERAGE_MAX_ADDED`` (3, per claim) paragraphs of relevant pages are added greedily by how
+   many still-missing numbers they hold (ties: more not-yet-supplied names, shorter unit, page order, document order).
+   Each is an exact slice (``quote_matches``), brings at least one missing number, and overlaps nothing shipped. Shipped
+   passages stay first and unchanged; with none, the first added paragraph becomes the primary. A claim whose shipped
+   passages already hold every such number is left exactly as shipped. Extras obey the packet budget
+   (``CONTEXT_LIMIT - EXTRA_MARGIN``).
 """
 
 from __future__ import annotations
@@ -51,8 +51,9 @@ SUBSPAN_VERSION = "subspan-1"
 FALLBACK_ENV = "FACTTHREAD_PASSAGE_FALLBACK"
 FALLBACK_VERSION = "passage-fallback-1"
 COVERAGE_ENV = "FACTTHREAD_PASSAGE_COVERAGE"
-COVERAGE_VERSION = "passage-coverage-1"
-COVERAGE_MAX_PER_PAGE = 3
+COVERAGE_VERSION = "passage-coverage-2"
+COVERAGE_MAX_ADDED = 3
+RELEVANT_SHARE, RELEVANT_MIN_HITS = 0.5, 3
 _COVERAGE_STOP = {"the", "a", "an", "on", "in", "at", "it", "its", "he", "she", "his", "her", "they", "their", "this",
                   "that", "these", "those", "after", "before", "during", "while", "but", "and", "or", "of", "for", "by",
                   "with", "as", "from", "to", "is", "was", "were", "has", "had", "have", "not", "no", "both", "also",
@@ -195,56 +196,67 @@ def _holds(term: str, folded: str) -> bool:
     return re.search(rf"(?<![a-z0-9]){re.escape(term)}{suffix}(?![a-z0-9])", folded) is not None
 
 
-def coverage_passages(claim: str, source_id: str, body: str, primary: dict[str, Any] | None
-                      ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    """(primary, extras) after coverage-greedy selection; ``(primary, [])`` unchanged when nothing needs adding."""
+def _relevant(terms: list[str], folded: str) -> bool:
+    n = sum(1 for t in terms if _holds(t, folded))
+    return bool(terms) and n >= RELEVANT_MIN_HITS and n / len(terms) >= RELEVANT_SHARE
+
+
+def claim_coverage(claim: str, pages: list[dict[str, Any]], shipped: list[dict[str, Any]],
+                   room: int | None = None) -> list[dict[str, Any]]:
+    """Paragraphs to add for ``claim`` (claim-level trigger, see the module docstring); [] when nothing is missing.
+
+    ``pages``: every readable fetched page, ``{url, source_id, body}``; ``shipped``: the shipped passages, ``{url, quote,
+    start, end}``. ``room``: characters left in the packet for added paragraphs (None = unlimited); with no shipped
+    passage the first added paragraph is always kept. Returned items: ``{url, source_id, quote, start, end, selector}``.
+    """
     import passages
 
     terms = coverage_terms(claim)
-    page_numbers = [t for t in terms if specific(t) and _holds(t, _fold(body))]
-    if not page_numbers:
-        return primary, []
-    held = {t for t in page_numbers if primary is not None and _holds(t, _fold(str(primary["quote"])))}
-    missing = [t for t in page_numbers if t not in held]
+    numbers = [t for t in terms if specific(t)]
+    if not numbers or not pages:
+        return []
+    shipped_urls = {str(p.get("url")) for p in shipped}
+    folded_pages = [_fold(str(p["body"])) for p in pages]
+    relevant = [i for i, p in enumerate(pages) if _relevant(terms, folded_pages[i]) or str(p["url"]) in shipped_urls]
+    held = {t for t in numbers if any(_holds(t, folded_pages[i]) for i in relevant)}
+    shipped_text = _fold(" ".join(str(p.get("quote") or "") for p in shipped))
+    missing = [t for t in numbers if t in held and not _holds(t, shipped_text)]
     if not missing:
-        return primary, []
-    others = [t for t in terms if not specific(t)]
-    units = passages.units(body)
-    taken: list[dict[str, Any]] = []
-    slots = COVERAGE_MAX_PER_PAGE - (1 if primary is not None else 0)
-    blocked = [primary] if primary is not None else []
-
-    def overlaps(unit: dict[str, Any], other: dict[str, Any]) -> bool:
-        return unit["start"] < other["end"] and other["start"] < unit["end"]
-
-    seen_terms = {t for t in others if primary is not None and _holds(t, _fold(str(primary["quote"])))}
-    while missing and len(taken) < slots:
-        best = None
-        best_key = None
-        for unit in units:
-            if any(overlaps(unit, other) for other in blocked):
-                continue
-            text = _fold(unit["text"])
-            gain = sum(1 for t in missing if _holds(t, text))
-            if gain == 0:
-                continue
-            extra = sum(1 for t in others if t not in seen_terms and _holds(t, text))
-            key = (-gain, -extra, len(unit["text"]), unit["start"])
-            if best_key is None or key < best_key:
-                best, best_key = unit, key
+        return []
+    names = [t for t in terms if not specific(t)]
+    supplied_names = {t for t in names if _holds(t, shipped_text)}
+    units = {i: passages.units(str(pages[i]["body"])) for i in relevant}
+    blocked: list[tuple[int, int, int]] = [(i, p["start"], p["end"]) for p in shipped
+                                           for i in relevant if str(pages[i]["url"]) == str(p.get("url"))]
+    added: list[dict[str, Any]] = []
+    budget = room
+    while missing and len(added) < COVERAGE_MAX_ADDED:
+        best, best_key = None, None
+        for i in relevant:
+            for unit in units[i]:
+                if any(i == j and unit["start"] < e and s < unit["end"] for j, s, e in blocked):
+                    continue
+                text = _fold(unit["text"])
+                gain = sum(1 for t in missing if _holds(t, text))
+                if gain == 0:
+                    continue
+                extra = sum(1 for t in names if t not in supplied_names and _holds(t, text))
+                key = (-gain, -extra, len(unit["text"]), i, unit["start"])
+                if best_key is None or key < best_key:
+                    best, best_key = (i, unit), key
         if best is None:
             break
-        if not acquire_evidence.quote_matches(body, best["text"], best["start"], best["end"]):
-            blocked.append(best)      # never offered; try the next best
+        i, unit = best
+        blocked.append((i, unit["start"], unit["end"]))
+        if not acquire_evidence.quote_matches(str(pages[i]["body"]), unit["text"], unit["start"], unit["end"]):
             continue
-        folded = _fold(best["text"])
-        taken.append({"source_id": source_id, "quote": best["text"], "start": best["start"], "end": best["end"],
-                      "selector": COVERAGE_VERSION})
-        blocked.append(best)
+        if budget is not None and (shipped or added) and len(unit["text"]) > budget:
+            break          # extras are dropped, never primaries; a shipped passage is never displaced
+        folded = _fold(unit["text"])
+        added.append({"url": pages[i]["url"], "source_id": pages[i].get("source_id"), "quote": unit["text"],
+                      "start": unit["start"], "end": unit["end"], "selector": COVERAGE_VERSION})
+        if budget is not None:
+            budget -= len(unit["text"])
         missing = [t for t in missing if not _holds(t, folded)]
-        seen_terms |= {t for t in others if _holds(t, folded)}
-    if not taken:
-        return primary, []
-    if primary is None:
-        return taken[0], taken[1:]
-    return primary, taken
+        supplied_names |= {t for t in names if _holds(t, folded)}
+    return added

@@ -436,6 +436,16 @@ Passage bucket by sub-type: 13 `no_passage_selected` (the page holds the claim's
 - **Offline gate (the same 80 saved v2/v3 claims, same replay, no model/search/API call; thresholds fixed now):** (1) flag off byte-identical to the pre-flag code, 80/80 (the committed snapshot `26283f4`); (2) at least 24 of the 29 decisive-label passage failures (the `failure_modes` list: `no_passage_selected`, `passages_miss_numbers`, `passages_miss_key_terms`, `passages_miss_content_words`) fully covered, i.e. the selected passages hold every specific number the claim's relevant pages hold; (3) **exactly 0** of the already-complete claims (27 in the previous gate) change at all. Also reported: passages and characters per claim, flag off vs on (all claims, changed claims, the 29 targets). Pass requires all three; no threshold, definition or design changes after this commit; no second variant.
 - **If it passes:** `fresh_set_v4` (40 new claims, same builder and shape as v3, no overlap with v1/v2/v3/hard/dev, drafter suggestion hidden) with the §3A.9e protocol for `iterative` vs `iterative_coverage` (seeded as in §3A.9e) and its five checks plus (f) mean judge tokens per judged claim rise by at most 50%; no live run before Nancy labels. **If it fails:** "direction dropped", flag left off.
 
+**Result of the amended gate (2026-11-28; offline, run once, nothing changed after the pre-registration commit `913fe90`): PASS.** `recovery.claim_coverage` (hooked at claim level in `search_evidence`, after every page's shipped selection; tests in `tests/test_passage_coverage.py`) on the same 80 saved v2/v3 claims:
+
+| pre-registered check | result |
+|---|---|
+| 1. flag off byte-identical to the pre-flag code | 80/80 — **pass** |
+| 2. at least 24 of the 29 decisive passage failures fully covered | **27/29** (flag off 4/29; not covered: v2 `fs27`, `fs29`) — **pass** |
+| 3. exactly 0 already-complete claims change | 27 already complete, **0 changed** — **pass** |
+
+Claims whose selection the flag changes: 52 of 80 (the 29 targets and other incomplete claims). Passages per claim and characters per claim, flag off → on: all 80 claims 1.12 → 2.09 passages and 535 → 936 characters (median 448 → 854, max 1 966 → 2 457); the 52 changed claims 0.79 → 2.27 and 398 → 1 014; the 29 decisive targets 0.86 → 2.38 and 419 → 1 060. About +400 characters per claim on average (+1 000 on a changed claim), well below the per-page version's +1 060 on average. The earlier per-page version of this section (failed check 3, 21 of 27 changed) is superseded by this amendment. Passing the offline gate is **development evidence on consumed sets only**, not a verdict-quality result: the flag stays off, and the live comparison is the pre-registered `fresh_set_v4` protocol in §3A.9g.
+
 ### 3A.10 Provenance / syndication clustering (Slice 8; offline; labels fixed before scoring)
 
 **Pre-registered before the scorer ran (2026-11-27).**

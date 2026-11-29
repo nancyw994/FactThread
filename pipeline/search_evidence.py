@@ -1067,6 +1067,19 @@ def _judge_record(
             "end": passage.get("end"),
             "quote": passage.get("quote"),
         }
+    import recovery
+
+    if recovery.coverage_enabled():  # FACTTHREAD_PASSAGE_COVERAGE (default off): claim-level coverage, recovery.py item 3
+        for added in _coverage_additions(record, pages, passages, cache_dir):
+            if added.pop("url_page", None) is not None:
+                page_of = added.pop("page")
+                pages.append(page_of)
+                sources.append({"source_id": added.get("source_id"), "url": added["url"], "independent": True,
+                                "title": page_of.get("title") or ""})
+            if passages:
+                extras.append(added)
+            else:
+                passages.append(added)
     # Slice 4b: ranked extras follow every page's primary passage and are dropped (lowest rank first)
     # when the packet would not fit the judge's context. Primaries are never dropped here.
     if extras and passages:
@@ -1436,3 +1449,38 @@ def main(argv: list[str] | None = None) -> None:
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     main()
+
+
+def _no_network(_url: str) -> dict[str, Any]:
+    raise RuntimeError("coverage reads only pages already in the page cache")
+
+
+def _coverage_additions(record: dict[str, Any], pages: list[dict[str, Any]], passages: list[dict[str, Any]],
+                        cache_dir: Path) -> list[dict[str, Any]]:
+    """Claim-level coverage paragraphs (recovery.claim_coverage) from the claim's readable fetched pages. A paragraph
+    from a page that had no shipped passage carries ``url_page``/``page`` so the caller can add that page and source."""
+    import recovery
+
+    cov: list[dict[str, Any]] = []
+    by_url: dict[str, dict[str, Any]] = {}
+    for page in pages:
+        url = str(page.get("final_url") or page.get("url"))
+        by_url[url] = page
+        cov.append({"url": url, "source_id": page.get("source_id"), "body": str(page.get("body") or "")})
+    for fetched in record.get("fetches") or []:
+        if fetched.get("fetch_status") != "ok":
+            continue
+        page, _state = acquire_url._cached_page(fetched["url"], getter=_no_network, refresh=False, cache_dir=cache_dir)
+        url = str(page.get("final_url") or fetched["url"])
+        if page.get("fetch_status") != "ok" or url in by_url:
+            continue
+        by_url[url] = page
+        cov.append({"url": url, "source_id": page.get("source_id"), "body": str(page.get("body") or "")})
+    room = acquire_url.CONTEXT_LIMIT - EXTRA_MARGIN - sum(len(str(p.get("quote") or "")) for p in passages)
+    out = recovery.claim_coverage(record["claim"], cov, passages, room)
+    have = {str(p.get("final_url") or p.get("url")) for p in pages}
+    for item in out:
+        if item["url"] not in have:
+            item["url_page"], item["page"] = item["url"], by_url[item["url"]]
+            have.add(item["url"])
+    return out

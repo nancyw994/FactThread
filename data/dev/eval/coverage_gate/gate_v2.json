@@ -1,0 +1,127 @@
+{
+ "check1_off_byte_identical": {
+  "claims": 80,
+  "identical": 80,
+  "missing_before": [],
+  "pass": true
+ },
+ "check2_decisive_fully_covered": {
+  "targets": 29,
+  "covered_on": 27,
+  "covered_off": 4,
+  "threshold": 24,
+  "not_covered_on": [
+   "v2:fs27",
+   "v2:fs29"
+  ],
+  "pass": true
+ },
+ "check3_complete_unchanged": {
+  "already_complete": 27,
+  "changed": [],
+  "pass": true
+ },
+ "claims_changed_by_flag": [
+  "v2:fs03",
+  "v2:fs04",
+  "v2:fs05",
+  "v2:fs06",
+  "v2:fs07",
+  "v2:fs08",
+  "v2:fs09",
+  "v2:fs13",
+  "v2:fs14",
+  "v2:fs15",
+  "v2:fs16",
+  "v2:fs17",
+  "v2:fs18",
+  "v2:fs20",
+  "v2:fs21",
+  "v2:fs22",
+  "v2:fs23",
+  "v2:fs25",
+  "v2:fs26",
+  "v2:fs27",
+  "v2:fs28",
+  "v2:fs29",
+  "v2:fs32",
+  "v2:fs33",
+  "v2:fs38",
+  "v2:fs40",
+  "v3:fs01",
+  "v3:fs02",
+  "v3:fs03",
+  "v3:fs04",
+  "v3:fs05",
+  "v3:fs07",
+  "v3:fs09",
+  "v3:fs10",
+  "v3:fs11",
+  "v3:fs13",
+  "v3:fs18",
+  "v3:fs20",
+  "v3:fs22",
+  "v3:fs23",
+  "v3:fs24",
+  "v3:fs25",
+  "v3:fs26",
+  "v3:fs29",
+  "v3:fs31",
+  "v3:fs32",
+  "v3:fs33",
+  "v3:fs35",
+  "v3:fs36",
+  "v3:fs38",
+  "v3:fs39",
+  "v3:fs40"
+ ],
+ "growth_all_claims": {
+  "off": {
+   "claims": 80,
+   "passages_mean": 1.12,
+   "chars_mean": 535,
+   "chars_median": 448,
+   "chars_max": 1966
+  },
+  "on": {
+   "claims": 80,
+   "passages_mean": 2.09,
+   "chars_mean": 936,
+   "chars_median": 854,
+   "chars_max": 2457
+  }
+ },
+ "growth_changed_claims": {
+  "off": {
+   "claims": 52,
+   "passages_mean": 0.79,
+   "chars_mean": 398,
+   "chars_median": 270,
+   "chars_max": 1911
+  },
+  "on": {
+   "claims": 52,
+   "passages_mean": 2.27,
+   "chars_mean": 1014,
+   "chars_median": 918,
+   "chars_max": 2457
+  }
+ },
+ "growth_decisive_targets": {
+  "off": {
+   "claims": 29,
+   "passages_mean": 0.86,
+   "chars_mean": 419,
+   "chars_median": 234,
+   "chars_max": 1966
+  },
+  "on": {
+   "claims": 29,
+   "passages_mean": 2.38,
+   "chars_mean": 1060,
+   "chars_median": 1031,
+   "chars_max": 2254
+  }
+ },
+ "pass": true
+}
