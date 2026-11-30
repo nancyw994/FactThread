@@ -168,7 +168,7 @@
         "workflow_state": {"enum": ["not_started", "running", "pending", "completed", "failed", "skipped"]},
         "workflow_zh": {"type": "string"},
         "audit_status": {"enum": ["passed", "failed", "not_run"]},
-        "rule": {"enum": ["R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10"]},
+        "rule": {"enum": ["R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11"]},
         "reason_code": {"type": ["string", "null"]},
         "evidence_ids": {"type": "array", "items": {"type": "string"}},
         "as_of": {"type": ["string", "null"]},

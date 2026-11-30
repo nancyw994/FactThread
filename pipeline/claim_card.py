@@ -65,6 +65,20 @@ _REASON_ZH = {
     "compound_part_uncovered": "这是一个包含多个部分的声明；被引段落没有覆盖其中每一部分，因此不发布“支持”。",
 }
 
+# R11 (verdicts.py, FACTTHREAD_NO_RELEVANT_PASSAGE, default off). PROPOSED copy, not yet approved by Nancy
+# (E1 acceptance B5). Used only when the assessment's reason_code is ``no_relevant_passage``.
+_NO_PASSAGE_ZH = {
+    "summary": "读取了 {n} 个页面，没有一个含有符合条件的相关段落，所以没有交给模型判断，结论为证据不足。这不表示声明是错的。",
+    "round2_more": "第二轮另检查了 {k} 个新页面，也没有符合条件的段落。",
+    "round2_unreadable": "第二轮选中的 {k} 个新页面都未能读取。",
+    "read_no_passage": "已读取，没有符合条件的相关段落",
+    "used": "已读取，段落已交给模型判断",
+    "unreadable": "未能读取",
+    "round2_not_recorded": "第二轮新页面：没有符合条件的段落（未逐页记录读取状态）",
+    "round2_unreadable_page": "第二轮新页面：未能读取（未逐页记录 HTTP 状态）",
+    "rationale": "没有段落交给模型判断，因此没有模型理由；“证据不足”来自规则（R11），不表示声明是错的。",
+}
+
 _ROUND_ZH = {
     "adopted": "第二轮检索找到了新证据，结论基于第一轮和第二轮的段落一起判断。",
     "kept_round1": "第二轮检索没有产生可用的新判断，保留第一轮结论。",
@@ -252,6 +266,8 @@ def build_card(
         {"url": r.get("url") or "", "status": r.get("fetch_status") or "not_run", "role": r.get("role") or "auxiliary", "detail": r.get("detail") or ""}
         for r in reads
     ]
+    if assessment.get("reason_code") == "no_relevant_passage":
+        pages = _no_passage_pages(record, pages)
     return {
         "schema": CARD_SCHEMA,
         "claim_id": record.get("id"),
@@ -271,6 +287,58 @@ def build_card(
         **_injection_card(record),
     }
 
+
+def _no_passage_pages(record: dict[str, Any], pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """R11 card: every page with its outcome (read but no qualifying passage / unreadable + HTTP status / used),
+    plus round-2 URLs that the saved record lists only in ``retrieval_rounds`` (no per-page status there)."""
+    fetches = list(record.get("fetches") or [])
+    by_url: dict[str, dict[str, Any]] = {}
+    for fetched in fetches:
+        for key in (fetched.get("final_url"), fetched.get("url")):
+            if key:
+                by_url.setdefault(str(key), fetched)
+    out: list[dict[str, Any]] = []
+    for page in pages:
+        fetched = by_url.get(page["url"]) or {}
+        row = dict(page)
+        http = fetched.get("http_status")
+        if page["status"] in {"ok", "truncated"}:
+            used = bool(fetched.get("passage"))
+            row["outcome"] = "used" if used else "read_no_qualifying_passage"
+            row["detail"] = _NO_PASSAGE_ZH["used" if used else "read_no_passage"]
+        else:
+            row["outcome"] = "unreadable"
+            row["detail"] = _NO_PASSAGE_ZH["unreadable"] + (f"（HTTP {http}）" if http else (f"（{fetched.get('error')}）" if fetched.get("error") else ""))
+        if http is not None:
+            row["http_status"] = http
+        if fetched.get("round"):
+            row["round"] = fetched.get("round")
+        out.append(row)
+    rounds = record.get("retrieval_rounds") or {}
+    second = rounds.get("round2") or {}
+    seen = {row["url"] for row in out} | set(by_url)
+    for url in second.get("new_urls") or []:
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        unreadable = rounds.get("status") == "pages_unreadable"
+        out.append({
+            "url": str(url), "status": "fetch_failed" if unreadable else "not_recorded", "role": "auxiliary", "round": 2,
+            "outcome": "unreadable" if unreadable else "round2_no_qualifying_passage",
+            "detail": _NO_PASSAGE_ZH["round2_unreadable_page" if unreadable else "round2_not_recorded"],
+        })
+    return out
+
+
+def _no_passage_text(pages: list[dict[str, Any]]) -> str:
+    read = sum(1 for p in pages if p["status"] in {"ok", "truncated"})
+    text = _NO_PASSAGE_ZH["summary"].format(n=read)
+    extra = [p for p in pages if p.get("round") == 2 and p["status"] not in {"ok", "truncated"}]
+    if extra and all(p["outcome"] == "unreadable" for p in extra):
+        text += _NO_PASSAGE_ZH["round2_unreadable"].format(k=len(extra))
+    elif extra:
+        text += _NO_PASSAGE_ZH["round2_more"].format(k=len(extra))
+    return text
 
 
 _ORIGIN_ZH = {
@@ -466,7 +534,7 @@ def _q5(
     for note in (candidate or {}).get("normalization_notes") or []:
         out.append({"kind": "extraction", "text": str(note)})
     for page in pages:
-        if page["status"] not in {"ok", "truncated", "not_run"}:
+        if page["status"] not in {"ok", "truncated", "not_run", "not_recorded"}:
             out.append({"kind": "retrieval", "text": f"页面未能读取：{page['detail'] or page['status']}（{_host(page['url']) or page['url']}）"})
     if record.get("search_status") in {"search_unavailable", "search_rate_limited"}:
         out.append({"kind": "retrieval", "text": "搜索服务不可用或被限流。"})
@@ -478,13 +546,17 @@ def _q5(
     if l1.get("status") == "failed":
         codes = sorted({str(f.get("code")) for f in l1.get("failures") or []})
         out.append({"kind": "source", "text": "引用复核未通过：" + "、".join(_L1_ZH.get(c, c) for c in codes) + "。引文没有被改写或补全，模型结论不发布。"})
-    if assessment.get("reason_code") in _REASON_ZH:
+    if assessment.get("reason_code") == "no_relevant_passage":
+        out.append({"kind": "retrieval", "text": _no_passage_text(pages)})
+    elif assessment.get("reason_code") in _REASON_ZH:
         out.append({"kind": "retrieval" if assessment["reason_code"] != "evidence_not_decisive" else "inference",
                     "text": _REASON_ZH[assessment["reason_code"]]})
     if record.get("uncertainty"):
         out.append({"kind": "inference", "text": str(record["uncertainty"])})
     rounds = record.get("retrieval_rounds") or {}
-    if rounds.get("status") in _ROUND_ZH:
+    # R11 already states that round 2 added no qualifying passage and published IE; the
+    # kept-round-1 wording is false here (round 1 had no conclusion). Other cards unchanged.
+    if assessment.get("reason_code") != "no_relevant_passage" and rounds.get("status") in _ROUND_ZH:
         out.append({"kind": "retrieval", "text": _ROUND_ZH[rounds["status"]]})
     prov = record.get("provenance") or {}
     cited = prov.get("cited") or {}
@@ -540,6 +612,8 @@ def _l2_note(assessment: dict[str, Any]) -> str:
 
 
 def _q6(assessment: dict[str, Any], explanation: str | None, record: dict[str, Any], published: bool) -> dict[str, Any]:
+    if assessment.get("reason_code") == "no_relevant_passage":
+        return {"text": None, "grounded_in": [], "note": _NO_PASSAGE_ZH["rationale"]}
     if assessment.get("reason_code") == "citation_audit_failed":
         return {"text": None, "grounded_in": [], "note": "模型结论的引用没有通过校验，因此没有发布它的理由。"}
     if assessment.get("reason_code") == "citation_entailment_flagged":

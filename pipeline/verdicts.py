@@ -59,17 +59,35 @@ R10 Citation audit layer 2 (``citation_audit``, lexical anchors, no model) flagg
     In mode ``flag`` the result is attached as ``audit_l2`` and the label is
     unchanged; in mode ``off`` (default) it is not computed (``audit_l2.status``
     ``not_run``). Applied after R2/R3, before R4-R6.
+R11 (default off; ``FACTTHREAD_NO_RELEVANT_PASSAGE``, version ``no-relevant-passage-1``; E1 arm B, ADR M1)
+    The judge never ran because pages *were read* but no passage on any of them qualified, and the
+    bounded second round is final and added nothing -> ``insufficient_evidence`` /
+    ``no_relevant_passage``, workflow ``completed``. All of these must hold: not ``active``; no passage
+    on the record or on any fetch; judge status ``not_run``; search ``ok``; fetch status
+    ``passage_not_found``; at least one page in ``fetches`` read (``ok``/``truncated``); and
+    ``retrieval_rounds.status`` is one of ``no_relevant_new_passage`` / ``pages_unreadable`` /
+    ``no_new_pages`` with no round-2 passage and no round-2 judge call. A record without a final
+    second-round state (round 2 pending or not yet run, or iterative retrieval off) stays R0. Checked
+    after R8 and R9, so a search that found nothing stays R8 and a retrieval failure stays R9; a
+    citation failure (``validation_failed``) stays R0/failed. With the flag off (default) the rule is
+    never applied and ``assess`` is unchanged.
 
 ``insufficient_evidence`` carries a ``reason_code`` so a failed search is not
 confused with an empty one: retrieval_failed / no_source_found /
 evidence_not_decisive / citation_audit_failed / citation_entailment_flagged / unresolved_conflict (two independent
 retrieval arms found credible, conflicting evidence that targeted rounds did not resolve; the
-conflict stays on the card).
+conflict stays on the card) / no_relevant_passage (R11 only, flag on: pages were read, none had a
+qualifying passage).
+
+Known documentation mismatch (not changed here): ``validation_failed`` is in the failed set, so such
+a record returns R0 / ``failed`` before R2 is reached; R2 applies only to a *completed* record whose
+citations fail.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import os
+from typing import Any, Mapping
 
 import citation_audit
 
@@ -127,6 +145,38 @@ LEGACY_LABELS = {
 }
 
 
+NO_PASSAGE_ENV = "FACTTHREAD_NO_RELEVANT_PASSAGE"
+NO_PASSAGE_VERSION = "no-relevant-passage-1"
+_ON = {"on", "1", "true", "yes"}
+# retrieval_rounds.status values (iterative.FINAL) after which round 2 ran and added no passage and no judgement.
+NO_PASSAGE_FINAL_ROUNDS = frozenset({"no_relevant_new_passage", "pages_unreadable", "no_new_pages"})
+_READ_OK = {"ok", "truncated"}
+
+
+def no_passage_enabled(env: Mapping[str, str] | None = None) -> bool:
+    """Same convention as ``recovery._flag``: on/1/true/yes; anything else (and unset) is off."""
+    return str((os.environ if env is None else env).get(NO_PASSAGE_ENV) or "off").strip().lower() in _ON
+
+
+def no_relevant_passage_final(record: dict[str, Any]) -> bool:
+    """R11 precondition (pure): pages were read, no passage qualified in either round, the judge never ran,
+    and the second-round state is final. Does not look at the flag or at ``active``."""
+    if (record.get("judge_status") or "not_run") != "not_run":
+        return False
+    if record.get("search_status") != "ok" or record.get("fetch_status") != "passage_not_found":
+        return False
+    fetches = list(record.get("fetches") or [])
+    if record.get("passages") or any(item.get("passage") or item.get("extra_passages") for item in fetches):
+        return False
+    if not any(item.get("fetch_status") in _READ_OK for item in fetches):
+        return False
+    rounds = record.get("retrieval_rounds")
+    if not isinstance(rounds, dict) or rounds.get("status") not in NO_PASSAGE_FINAL_ROUNDS:
+        return False
+    second = rounds.get("round2") or {}
+    return not second.get("new_passages") and not second.get("judge_calls")
+
+
 def from_legacy(badge: str | None) -> str | None:
     """Map a first-generation verdict badge (pipeline/steps.py) onto the taxonomy."""
     return LEGACY_LABELS.get(str(badge or "").strip().lower())
@@ -179,7 +229,9 @@ def assess(
     active: str | None = None,
     citation_l2: str = citation_audit.DEFAULT_MODE,
     bodies: dict[str, str] | None = None,
+    no_relevant_passage: bool | None = None,
 ) -> dict[str, Any]:
+    """``no_relevant_passage`` turns R11 on/off explicitly; None (default) reads ``FACTTHREAD_NO_RELEVANT_PASSAGE``."""
     state = workflow_state(record, active=active)
     audit_l1 = citation_audit.layer1(record, bodies)
     l1_failed = audit_l1["status"] == "failed"
@@ -232,6 +284,9 @@ def assess(
                 fetches and not any(item.get("fetch_status") in {"ok", "truncated"} for item in fetches)
             ):
                 return done(None, "R9", "failed", "retrieval_failed")
+            enabled = no_passage_enabled() if no_relevant_passage is None else bool(no_relevant_passage)
+            if enabled and no_relevant_passage_final(record):
+                return done("insufficient_evidence", "R11", "completed", "no_relevant_passage")
         return done(None, "R0")
 
     judged = str(record.get("verdict") or "")
