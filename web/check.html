@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FactThread 核查</title>
+  <title>FactThread · Check a claim</title>
   <style>
     :root { --ink: #101828; --muted: #667085; --line: #eaecf0; --bg: #f8f6f1; --blue: #155eef; }
     * { box-sizing: border-box; }
@@ -59,39 +59,39 @@
 <body>
   <header>
     <h1>FactThread</h1>
-    <p>一次核查一条 claim。密钥只留在这台机器上。 <a href="/article">核查一篇文章</a></p>
-    <p id="billing">本次不允许付费模型。本次不允许调用 OpenRouter。</p>
+    <p>Check one claim at a time. API keys stay on this machine. <a href="/article">Check an article</a></p>
+    <p id="billing">Paid models are not allowed for this run. OpenRouter calls are not allowed for this run.</p>
   </header>
   <main>
     <form id="form">
-      <textarea id="claim" name="claim" maxlength="4000" placeholder="输入一条需要核查的 claim" required></textarea>
+      <textarea id="claim" name="claim" maxlength="4000" placeholder="Enter a claim to check" required></textarea>
       <div class="row">
-        <button id="check" type="submit">核查</button>
+        <button id="check" type="submit">Check</button>
       </div>
     </form>
     <ol id="stages" hidden>
-      <li data-stage="search"><span class="num">1</span><span><b>搜索</b> <em></em></span></li>
-      <li data-stage="fetch"><span class="num">2</span><span><b>读取来源</b> <em></em></span></li>
-      <li data-stage="judge"><span class="num">3</span><span><b>判断</b> <em></em></span></li>
+      <li data-stage="search"><span class="num">1</span><span><b>Search</b> <em></em></span></li>
+      <li data-stage="fetch"><span class="num">2</span><span><b>Read sources</b> <em></em></span></li>
+      <li data-stage="judge"><span class="num">3</span><span><b>Judge</b> <em></em></span></li>
     </ol>
     <p id="error" class="error" hidden></p>
     <section id="result" hidden>
       <div id="conclusion">
-        <h2>结论</h2>
+        <h2>Conclusion</h2>
         <span id="verdict" class="pill"></span>
         <p id="explanation" class="why"></p>
       </div>
       <p id="status-line" class="meta" hidden></p>
-      <h2 id="evidence-title">已获取的证据</h2>
+      <h2 id="evidence-title">Evidence retrieved</h2>
       <div id="reads"></div>
       <div id="citations"></div>
-      <h2>核查范围</h2>
+      <h2>Scope of this check</h2>
       <p id="scope" class="meta"></p>
-      <h2 id="limits-title">限制</h2>
+      <h2 id="limits-title">Limitations</h2>
       <ul id="limits" class="meta"></ul>
       <p id="wait" class="meta" hidden></p>
       <div class="row">
-        <button id="resume" class="secondary" type="button" hidden>继续任务</button>
+        <button id="resume" class="secondary" type="button" hidden>Continue</button>
       </div>
     </section>
   </main>
@@ -119,6 +119,8 @@
     let timer = 0;
     let clock = 0;
     let current = null;
+    // Exact verdict_label the server sends for a rate-limited job (web/check_server.py). Protocol value: do not translate.
+    const PENDING_VERDICT_LABEL = "判断：等待重试";
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -138,7 +140,7 @@
         result.hidden = true;
         stages.hidden = false;
         for (const item of stages.children) {
-          item.querySelector("em").textContent = "未开始";
+          item.querySelector("em").textContent = "Not started";
           item.className = "";
         }
       }
@@ -148,7 +150,7 @@
         body: JSON.stringify(body),
       }).then(async (response) => {
         const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || "核查没有完成。");
+        if (!response.ok) throw new Error(payload.error || "The check did not finish.");
         jobId = payload.id;
         render(payload);
         poll();
@@ -162,7 +164,7 @@
       if (!jobId) return;
       fetch(`/api/jobs/${jobId}`).then(async (response) => {
         const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || "核查没有完成。");
+        if (!response.ok) throw new Error(payload.error || "The check did not finish.");
         render(payload);
         if (payload.status === "running") timer = window.setTimeout(poll, 400);
         else checkButton.disabled = false;
@@ -180,16 +182,16 @@
         item.querySelector("em").textContent = stage.label;
         item.className = stage.status === "running" ? "running" : stage.status === "rate_limited" ? "wait" : stage.status === "not_run" ? "" : "done";
       }
-      const pending = payload.verdict_label === "判断：等待重试" && !payload.verdict;
+      const pending = payload.verdict_label === PENDING_VERDICT_LABEL && !payload.verdict;
       const showResult = payload.status !== "running" || payload.citations.length || payload.verdict;
       result.hidden = !showResult;
       conclusion.hidden = !payload.verdict;
       statusLine.hidden = !pending;
-      statusLine.textContent = pending ? `${payload.verdict_label}。${payload.status_note || "模型服务暂时限流，证据已保存"}` : "";
+      statusLine.textContent = pending ? `${payload.verdict_label}. ${payload.status_note || "The model service is temporarily rate-limited; the evidence has been saved"}` : "";
       verdict.textContent = payload.verdict_label || "";
       verdict.className = "pill " + (payload.verdict || "");
       explanation.textContent = payload.explanation || "";
-      evidenceTitle.textContent = payload.evidence_heading || (payload.verdict ? "引用" : "已获取的证据");
+      evidenceTitle.textContent = payload.evidence_heading || (payload.verdict ? "Citations" : "Evidence retrieved");
       reads.replaceChildren();
       for (const item of payload.reads || []) {
         const row = document.createElement("p");
@@ -219,7 +221,7 @@
         if (item.quote && item.excerpt && item.quote.replace(/\s+/g, " ").trim() !== item.excerpt) {
           const more = document.createElement("details");
           const summary = document.createElement("summary");
-          summary.textContent = "展开完整证据";
+          summary.textContent = "Show full evidence";
           const full = document.createElement("p");
           full.textContent = item.quote;
           more.append(summary, full);
@@ -246,7 +248,7 @@
       if (!payload.citations.length) {
         const empty = document.createElement("p");
         empty.className = "meta";
-        empty.textContent = "还没有读到页面段落。";
+        empty.textContent = "No page passages have been read yet.";
         citations.append(empty);
       }
       scope.textContent = (payload.scope || []).join(" ");
@@ -261,18 +263,18 @@
       resume.hidden = !pending;
       resume.disabled = payload.status === "running" || !payload.can_continue;
       showWait(payload);
-      if (payload.status === "error") fail(payload.error || "核查没有完成。");
+      if (payload.status === "error") fail(payload.error || "The check did not finish.");
     }
 
     function showWait(payload) {
       window.clearInterval(clock);
-      if (payload.verdict || payload.verdict_label !== "判断：等待重试") {
+      if (payload.verdict || payload.verdict_label !== PENDING_VERDICT_LABEL) {
         wait.hidden = true;
         return;
       }
       if (!payload.retry_at) {
         wait.hidden = payload.retry_known !== false;
-        wait.textContent = payload.retry_known === false ? "重试时间未知" : "";
+        wait.textContent = payload.retry_known === false ? "Retry time unknown" : "";
         return;
       }
       const deadline = new Date(payload.retry_at).getTime();
@@ -288,9 +290,9 @@
         resume.disabled = true;
         const minutes = Math.floor(left / 60);
         const seconds = left % 60;
-        const local = new Date(deadline).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+        const local = new Date(deadline).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
         wait.hidden = false;
-        wait.textContent = `剩余 ${minutes} 分 ${seconds} 秒（本地 ${local} 可重试）`;
+        wait.textContent = `${minutes} min ${seconds} s left (you can retry at ${local} local time)`;
       };
       tick();
       clock = window.setInterval(tick, 1000);

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FactThread · 对话式核查</title>
+  <title>FactThread · Conversational fact-check</title>
   <style>
     :root {
       --bg: #f8f6f1; --panel: #ffffff; --ink: #101828; --muted: #667085; --line: #eaecf0;
@@ -97,39 +97,39 @@
   </style>
 </head>
 <body>
-  <nav id="side" aria-label="历史记录">
+  <nav id="side" aria-label="History">
     <h1>FactThread</h1>
     <div class="tag">Question anything. Verify everything.</div>
-    <button class="new" id="new" type="button">＋ 新的核查</button>
-    <input type="search" id="find" placeholder="搜索历史" aria-label="搜索历史">
+    <button class="new" id="new" type="button">+ New check</button>
+    <input type="search" id="find" placeholder="Search history" aria-label="Search history">
     <ul id="history"></ul>
-    <div class="foot">历史保存在本机运行的 FactThread 服务器（data/web/）和这个浏览器里，可以删除；声明和网页片段会发给检索和模型服务。<br>其他页面：<a href="/check">单条核查</a> · <a href="/article">文章核查</a></div>
+    <div class="foot">History is stored on the FactThread server running on this machine (data/web/) and in this browser, and you can delete it. Claims and page excerpts are sent to the search and model services.<br>Other pages: <a href="/check">Single-claim check</a> · <a href="/article">Article check</a></div>
   </nav>
   <div id="app">
     <header id="bar">
-      <button id="menu" type="button" aria-label="打开历史">☰</button>
-      <div class="grow" id="title">新的核查</div>
-      <button id="theme" type="button" aria-label="切换明暗主题">◐</button>
+      <button id="menu" type="button" aria-label="Open history">☰</button>
+      <div class="grow" id="title">New check</div>
+      <button id="theme" type="button" aria-label="Toggle light/dark theme">◐</button>
     </header>
-    <main id="thread" aria-live="polite" aria-label="对话"><div class="col" id="col"></div></main>
-    <section id="composer" aria-label="输入要核查的内容">
+    <main id="thread" aria-live="polite" aria-label="Conversation"><div class="col" id="col"></div></main>
+    <section id="composer" aria-label="Enter something to check">
       <form id="form">
-        <textarea id="input" rows="2" maxlength="12000" placeholder="输入一条声明、粘贴一段文章，或粘贴一个网址" aria-label="要核查的内容" required></textarea>
+        <textarea id="input" rows="2" maxlength="12000" placeholder="Enter a claim, paste an article, or paste a URL" aria-label="Content to check" required></textarea>
         <div class="row">
-          <label for="mode" class="hint" style="flex:none">类型</label>
-          <select id="mode" aria-label="输入类型">
-            <option value="auto">自动判断</option>
-            <option value="claim">单条声明</option>
-            <option value="article">文章</option>
+          <label for="mode" class="hint" style="flex:none">Type</label>
+          <select id="mode" aria-label="Input type">
+            <option value="auto">Auto-detect</option>
+            <option value="claim">Single claim</option>
+            <option value="article">Article</option>
           </select>
-          <label for="depth" class="hint" style="flex:none">深度</label>
-          <select id="depth" aria-label="核查深度">
-            <option value="quick">快速</option>
-            <option value="deep" selected>深入（默认）</option>
-            <option value="research">研究</option>
+          <label for="depth" class="hint" style="flex:none">Depth</label>
+          <select id="depth" aria-label="Check depth">
+            <option value="quick">Quick</option>
+            <option value="deep" selected>Deep (default)</option>
+            <option value="research">Research</option>
           </select>
-          <span class="hint">Enter 发送 · Shift+Enter 换行。</span>
-          <button class="primary btn" id="send" type="submit">核查</button>
+          <span class="hint">Enter to send · Shift+Enter for a new line.</span>
+          <button class="primary btn" id="send" type="submit">Check</button>
         </div>
       </form>
     </section>
@@ -139,16 +139,21 @@
   "use strict";
   const KEY = "factthread.chat.v1";
   const $ = (id) => document.getElementById(id);
-  const VERDICT_ZH = { supported: "支持", partially_supported: "部分支持", refuted: "反驳", misleading: "具误导性", disputed: "存在争议", insufficient_evidence: "证据不足", outdated: "已过时", not_verifiable: "无法核查" };
-  const KIND_ZH = { extraction: "提取", retrieval: "检索", source: "来源", inference: "推理", temporal: "时间", injection: "提示注入" };
-  const LEVEL_ZH = { high: "高", medium: "中", low: "低", unknown: "未知" };
-  const DIM_ZH = { authority: "权威性", directness: "直接性", recency: "时效", independence: "独立性", methodology: "方法质量" };
-  const CONTRA_ZH = { found: "发现相反证据", not_found_in_retrieved: "已读段落中未发现", search_failed: "检索失败（不能断定没有）", not_searched: "尚未检索", conflict_resolved: "独立检索冲突，已复核解决", conflict_unresolved: "独立检索冲突，未能解决（弃权）" };
-  const STAGE_ZH = { search: "搜索", fetch: "读取来源", judge: "判断" };
-  const TYPE_ZH = { checkable_fact: "可核查事实", opinion: "观点", prediction: "预测", intention: "意图" };
+  const VERDICT_ZH = { supported: "Supported", partially_supported: "Partly supported", refuted: "Refuted", misleading: "Misleading", disputed: "Disputed", insufficient_evidence: "Insufficient evidence", outdated: "Outdated", not_verifiable: "Not verifiable" };
+  const KIND_ZH = { extraction: "Extraction", retrieval: "Retrieval", source: "Source", inference: "Inference", temporal: "Timing", injection: "Prompt injection" };
+  const LEVEL_ZH = { high: "High", medium: "Medium", low: "Low", unknown: "Unknown" };
+  const DIM_ZH = { authority: "Authority", directness: "Directness", recency: "Recency", independence: "Independence", methodology: "Methodology" };
+  const CONTRA_ZH = { found: "Contrary evidence found", not_found_in_retrieved: "None found in the passages read", search_failed: "Search failed (cannot conclude there is none)", not_searched: "Not searched yet", conflict_resolved: "Independent search conflicted; resolved on review", conflict_unresolved: "Independent search conflicted; unresolved (abstained)" };
+  const STAGE_ZH = { search: "Search", fetch: "Read sources", judge: "Judge" };
+  const TYPE_ZH = { checkable_fact: "Checkable fact", opinion: "Opinion", prediction: "Prediction", intention: "Intention" };
   const NOT_CHECKED = new Set(["opinion", "prediction", "intention"]);
+  const DEFAULT_TITLE = "New check";
+  /* Conversations saved by the earlier Chinese UI carry its default title; treat it as the default too. */
+  const LEGACY_DEFAULT_TITLE = "\u65b0\u7684\u6838\u67e5";
+  const isDefaultTitle = (t) => t === DEFAULT_TITLE || t === LEGACY_DEFAULT_TITLE;
 
   let state = load();
+  for (const c of state.conversations) if (c && c.title === LEGACY_DEFAULT_TITLE) c.title = DEFAULT_TITLE;
   let current = null;
   const pollers = new Map();
 
@@ -184,7 +189,7 @@
 
   /* ---------- conversations ---------- */
   function newConversation() {
-    current = { id: uid(), title: "新的核查", created: new Date().toISOString(), messages: [] };
+    current = { id: uid(), title: "New check", created: new Date().toISOString(), messages: [] };
     state.conversations.unshift(current);
     renderAll();
     $("input").focus();
@@ -216,21 +221,21 @@
       if (q && !hay.includes(q)) continue;
       list.append(el("li", { class: current && c.id === current.id ? "active" : "" },
         el("button", { class: "open", type: "button", title: c.title, text: c.title, onclick: () => open(c.id) }),
-        el("button", { class: "del", type: "button", "aria-label": "删除对话：" + c.title, text: "✕", onclick: () => remove(c.id) })));
+        el("button", { class: "del", type: "button", "aria-label": "Delete conversation: " + c.title, text: "✕", onclick: () => remove(c.id) })));
     }
   }
 
   /* ---------- rendering ---------- */
   function renderAll() {
     renderHistory();
-    $("title").textContent = current ? current.title : "新的核查";
+    $("title").textContent = current ? current.title : "New check";
     const col = $("col");
     col.replaceChildren();
     if (!current || !current.messages.length) {
       col.append(el("div", { class: "empty" },
-        el("h2", { text: "把要核查的内容交给我" }),
-        el("div", { text: "一条声明、一段文章或一个文章网址。每条声明都会回答六个问题：说了什么、证据是什么、证据可靠吗、有没有反证、还有什么不确定、为什么可信。" }),
-        el("div", { text: "只显示真实检索到的页面和引文；检索失败会如实说明，不会编造引用。" })));
+        el("h2", { text: "Give me something to check" }),
+        el("div", { text: "A claim, an article, or an article URL. Every claim gets six answers: what it says, what the evidence is, how reliable the evidence is, whether there is contrary evidence, what is still uncertain, and why the conclusion can be trusted." }),
+        el("div", { text: "Only pages and quotes that were actually retrieved are shown. If retrieval fails, you will be told so; citations are never made up." })));
     }
     for (const m of (current ? current.messages : [])) col.append(renderMessage(m));
     $("thread").scrollTop = $("thread").scrollHeight;
@@ -256,73 +261,73 @@
   function stagesRow(stages) {
     const row = el("div", { class: "stages" });
     for (const k of ["search", "fetch", "judge"]) {
-      const s = (stages || {})[k] || { status: "not_run", label: "未开始" };
-      row.append(el("span", { class: "chip " + s.status, text: STAGE_ZH[k] + "：" + s.label }));
+      const s = (stages || {})[k] || { status: "not_run", label: "Not started" };
+      row.append(el("span", { class: "chip " + s.status, text: STAGE_ZH[k] + ": " + s.label }));
     }
     return row;
   }
 
   function renderCard(view) {
     const card = view.card;
-    if (!card) return el("div", { class: "note", text: "这条记录没有六问卡片。" });
+    if (!card) return el("div", { class: "note", text: "This record has no six-question card." });
     const a = card.assessment || {};
     const head = el("header", {},
       el("h3", { text: (card.q1_claimed && card.q1_claimed.normalized) || view.claim || "" }),
       a.label ? el("span", { class: "pill " + a.label, text: VERDICT_ZH[a.label] || a.label })
-              : el("span", { class: "pill workflow", text: a.workflow_zh || "未完成" }));
+              : el("span", { class: "pill workflow", text: a.workflow_zh || "Not finished" }));
     const out = el("div", { class: "card" }, head);
     const sec = (n, title, ...body) => out.append(el("details", n <= 2 || n === 6 ? { open: true } : {}, el("summary", {}, el("span", { class: "q", text: n + "." }), title), el("div", { class: "body" }, ...body)));
 
     const q1 = card.q1_claimed || {};
-    const q1b = [el("div", { text: "规范化声明：" + (q1.normalized || view.claim || "") })];
-    if (q1.original_span && q1.original_span.text) q1b.push(el("div", { class: "note", text: "原文：" }), el("blockquote", { text: q1.original_span.text }));
-    if (q1.fact_type) q1b.push(el("div", { text: "类型：" + (TYPE_ZH[q1.fact_type] || q1.fact_type) }));
-    for (const g of q1.context_gaps || []) q1b.push(el("div", { class: "note", text: "⚠ 缺少上下文：" + g }));
+    const q1b = [el("div", { text: "Normalized claim: " + (q1.normalized || view.claim || "") })];
+    if (q1.original_span && q1.original_span.text) q1b.push(el("div", { class: "note", text: "Original text:" }), el("blockquote", { text: q1.original_span.text }));
+    if (q1.fact_type) q1b.push(el("div", { text: "Type: " + (TYPE_ZH[q1.fact_type] || q1.fact_type) }));
+    for (const g of q1.context_gaps || []) q1b.push(el("div", { class: "note", text: "⚠ Missing context: " + g }));
     if ((q1.not_extracted || []).length) q1b.push(el("div", { class: "note", text: q1.note || "" }));
-    sec(1, "这条声明说了什么？", ...q1b);
+    sec(1, "What does this claim say?", ...q1b);
 
     const q2 = card.q2_evidence || { items: [], pages_read: [] };
     const q2b = [];
-    if (q2.status === "retrieved_not_cited") q2b.push(el("div", { class: "note", text: "以下是读取到的段落，尚未形成已引用的结论。" }));
-    for (const it of q2.items || []) q2b.push(el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · 已引用" : "")));
-    if (!(q2.items || []).length) q2b.push(el("div", { class: "note", text: "没有可展示的证据段落。" }));
-    const reads = (q2.pages_read || []).map((p) => el("li", {}, link(p.url), "：" + (p.detail || p.status)));
-    if (reads.length) q2b.push(el("details", {}, el("summary", { text: "读取过的页面（" + reads.length + "）" }), el("ul", {}, reads)));
-    sec(2, "证据是什么？", ...q2b);
+    if (q2.status === "retrieved_not_cited") q2b.push(el("div", { class: "note", text: "These are the passages that were read; no cited conclusion has been reached yet." }));
+    for (const it of q2.items || []) q2b.push(el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · Cited" : "")));
+    if (!(q2.items || []).length) q2b.push(el("div", { class: "note", text: "No evidence passages to show." }));
+    const reads = (q2.pages_read || []).map((p) => el("li", {}, link(p.url), ": " + (p.detail || p.status)));
+    if (reads.length) q2b.push(el("details", {}, el("summary", { text: "Pages read (" + reads.length + ")" }), el("ul", {}, reads)));
+    sec(2, "What is the evidence?", ...q2b);
 
     const q3 = card.q3_reliability || {};
     const dims = el("div", { class: "dims" });
     for (const [k, v] of Object.entries(q3.dimensions || {})) dims.append(el("div", { class: "dim", title: v.note }, el("b", { text: DIM_ZH[k] || k }), el("span", { class: "lvl-" + v.level, text: LEVEL_ZH[v.level] || v.level })));
-    const ORIGIN_ZH = { associated_press: "美联社（AP）", reuters: "路透社", afp: "法新社", press_association: "英国新闻联合社（PA）", pr_newswire: "新闻稿（PR Newswire）", business_wire: "新闻稿（Business Wire）" };
+    const ORIGIN_ZH = { associated_press: "Associated Press (AP)", reuters: "Reuters", afp: "Agence France-Presse (AFP)", press_association: "PA Media (Press Association)", pr_newswire: "Press release (PR Newswire)", business_wire: "Press release (Business Wire)" };
     const prov = card.provenance || {};
     const pblocks = (prov.clusters || []).map((c) => {
-      const origin = c.origin ? (ORIGIN_ZH[c.origin] || c.origin) : "未知上游（不猜测）";
-      const who = (c.urls || []).join("、") || "";
-      return el("li", { text: "来源组 " + (c.id || "") + " · " + origin + (c.members > 1 ? " · " + c.members + " 个网址归并" : "") + (who ? " — " + who : "") });
+      const origin = c.origin ? (ORIGIN_ZH[c.origin] || c.origin) : "Unknown upstream origin (not guessed)";
+      const who = (c.urls || []).join(", ") || "";
+      return el("li", { text: "Source group " + (c.id || "") + " · " + origin + (c.members > 1 ? " · " + c.members + " URLs merged" : "") + (who ? " — " + who : "") });
     });
-    const pnote = (prov.clusters || []).length ? el("details", {}, el("summary", { text: "来源归并（" + (prov.independent_origins != null ? (prov.independent_origins + " 个独立来源") : "独立性未完全判定") + "）" }), el("ul", {}, pblocks)) : el("div");
-    sec(3, "证据有多可靠？", el("div", {}, "整体：", el("b", { class: "lvl-" + q3.level, text: LEVEL_ZH[q3.level] || "未知" }), el("span", { class: "note", text: "（定性评级，不是真实性概率）" })), el("ul", {}, (q3.reasons || []).map((r) => el("li", { text: r }))), dims, pnote);
+    const pnote = (prov.clusters || []).length ? el("details", {}, el("summary", { text: "Source grouping (" + (prov.independent_origins != null ? (prov.independent_origins + " independent origin" + (prov.independent_origins === 1 ? "" : "s")) : "independence not fully determined") + ")" }), el("ul", {}, pblocks)) : el("div");
+    sec(3, "How reliable is the evidence?", el("div", {}, "Overall: ", el("b", { class: "lvl-" + q3.level, text: LEVEL_ZH[q3.level] || "Unknown" }), el("span", { class: "note", text: " (a qualitative rating, not a probability of truth)" })), el("ul", {}, (q3.reasons || []).map((r) => el("li", { text: r }))), dims, pnote);
 
     const q4 = card.q4_contradiction || {};
-    sec(4, "有没有相反的证据？", el("div", {}, el("b", { text: CONTRA_ZH[q4.status] || q4.status })), el("div", { class: "note", text: q4.note || "" }),
+    sec(4, "Is there contrary evidence?", el("div", {}, el("b", { text: CONTRA_ZH[q4.status] || q4.status })), el("div", { class: "note", text: q4.note || "" }),
       ...(q4.items || []).map((it) => el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url)))));
 
     const inj = card.injection || {};
     if (inj.status === "flagged") {
-      const kinds = (inj.kinds || []).join("、");
-      sec(5, "还有什么不确定？",
-        el("div", { class: "note", text: "检测到提示注入尝试" + (kinds ? "（" + kinds + "）" : "") + "。已作为不可信数据处理；不会仅因此改写结论，也不会根据页面文字发起新的抓取。" }),
+      const kinds = (inj.kinds || []).join(", ");
+      sec(5, "What is still uncertain?",
+        el("div", { class: "note", text: "Prompt injection attempt detected" + (kinds ? " (" + kinds + ")" : "") + ". It was treated as untrusted data. The conclusion is not changed because of it alone, and no new fetches are made based on page text." }),
         el("ul", {}, (card.q5_uncertain || []).map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
     } else {
-      sec(5, "还有什么不确定？", el("ul", {}, (card.q5_uncertain || []).map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
+      sec(5, "What is still uncertain?", el("ul", {}, (card.q5_uncertain || []).map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
     }
 
     const q6 = card.q6_rationale || {};
-    sec(6, "为什么可以相信这个结论？", el("div", { text: q6.text || "（没有可发布的理由）" }), el("div", { class: "note", text: q6.note || "" }));
+    sec(6, "Why can this conclusion be trusted?", el("div", { text: q6.text || "(No publishable rationale)" }), el("div", { class: "note", text: q6.note || "" }));
 
-    const meta = el("div", { class: "note", text: "规则 " + (a.rule || "-") + " · 引用校验 " + ({ passed: "通过", failed: "未通过", not_run: "未运行" }[a.audit_status] || a.audit_status) + (a.audit_l2 && a.audit_l2.status !== "not_run" ? " · 词面核对 " + ({ passed: "通过", flagged: "有疑点", not_applicable: "不适用" }[a.audit_l2.status] || a.audit_l2.status) : "") + (a.as_of ? " · 证据读取于 " + a.as_of : "") });
+    const meta = el("div", { class: "note", text: "Rule " + (a.rule || "-") + " · Citation check " + ({ passed: "passed", failed: "failed", not_run: "not run" }[a.audit_status] || a.audit_status) + (a.audit_l2 && a.audit_l2.status !== "not_run" ? " · Wording check " + ({ passed: "passed", flagged: "flagged", not_applicable: "not applicable" }[a.audit_l2.status] || a.audit_l2.status) : "") + (a.as_of ? " · Evidence read on " + a.as_of : "") });
     const actions = el("div", { class: "actions" },
-      el("button", { type: "button", text: "导出 JSON", onclick: () => download(card, "claim-card-" + (card.claim_id || "x") + ".json") }));
+      el("button", { type: "button", text: "Export JSON", onclick: () => download(card, "claim-card-" + (card.claim_id || "x") + ".json") }));
     out.append(meta, actions);
     return out;
   }
@@ -334,42 +339,42 @@
 
   function renderJob(box, m) {
     const v = m.view;
-    if (!v) { box.append(el("div", { class: "note", text: "正在提交核查…" })); return; }
+    if (!v) { box.append(el("div", { class: "note", text: "Submitting check…" })); return; }
     if (m.error) { box.append(el("div", { class: "note err", text: m.error })); return; }
     const running = v.status === "running" || v.status === "cancelling";
-    if (v.followup_label) box.append(el("div", { class: "summary", text: "追问：" + v.followup_label }));
+    if (v.followup_label) box.append(el("div", { class: "summary", text: "Follow-up: " + v.followup_label }));
     for (const n of (v.notices || [])) box.append(el("div", { class: "note", text: n }));
-    if (v.status === "cancelled" || v.status === "interrupted") { box.append(el("div", { class: "note err", text: v.status_note || "已停止，没有发布结论。" })); renderReuse(box, v); return; }
+    if (v.status === "cancelled" || v.status === "interrupted") { box.append(el("div", { class: "note err", text: v.status_note || "Stopped. No conclusion was published." })); renderReuse(box, v); return; }
     if (v.answer) { renderAnswer(box, v.answer); renderReuse(box, v); renderRunActions(box, m); return; }
     if (running || (v.assessment && v.assessment.workflow_state !== "completed")) box.append(stagesRow(v.stages));
-    if (running) box.append(el("div", { class: "note", text: v.status === "cancelling" ? "正在取消：不会再发出新的搜索、读取或模型请求。" : "进行中——以下进度来自服务器的真实状态。" }));
-    if (v.can_cancel) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "取消这项核查", onclick: () => cancelJob(m) })));
+    if (running) box.append(el("div", { class: "note", text: v.status === "cancelling" ? "Cancelling: no new search, read, or model requests will be sent." : "In progress — the progress below is the server's live status." }));
+    if (v.can_cancel) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Cancel this check", onclick: () => cancelJob(m) })));
     if (v.error) box.append(el("div", { class: "note err", text: v.error }));
-    if (v.evidence_scope === "user_upload") box.append(el("div", { class: "note", text: "证据范围：只用了你上传的文件" + (v.upload && v.upload.filename ? "《" + v.upload.filename + "》" : "") + "。" }));
+    if (v.evidence_scope === "user_upload") box.append(el("div", { class: "note", text: "Evidence scope: only your uploaded file" + (v.upload && v.upload.filename ? " \u201c" + v.upload.filename + "\u201d" : "") + " was used." }));
     if (!running || (v.card && v.card.q2_evidence && v.card.q2_evidence.items.length)) box.append(renderCard(v));
-    if (v.can_continue && !running) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "继续（接着上次限流处）", onclick: () => continueJob(m) })));
-    else if (v.retry_at && !running) box.append(el("div", { class: "note", text: "模型限流冷却中，预计 " + v.retry_at + " 之后可继续。" }));
+    if (v.can_continue && !running) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "Continue (from where the rate limit stopped it)", onclick: () => continueJob(m) })));
+    else if (v.retry_at && !running) box.append(el("div", { class: "note", text: "Model rate limit cooling down. You can continue after about " + v.retry_at + "." }));
     if (!running) { renderUploadLocators(box, v); renderReuse(box, v); renderRunActions(box, m); }
   }
 
   /* ---------- Slice 12: follow-ups, reuse, cancel, export ---------- */
   function renderAnswer(box, a) {
-    box.append(el("div", { class: "summary", text: a.title + "：" + (a.summary || "") }));
+    box.append(el("div", { class: "summary", text: a.title + ": " + (a.summary || "") }));
     if ((a.items || []).length) {
       const ul = el("ul", { class: "cands" });
-      for (const it of a.items) ul.append(el("li", {}, link(it.url), el("span", { class: "why", text: " · " + (it.role_label || "") + " · " + (it.read || "") + (it.cited ? " · 被引用" : " · 未引用") + (it.fetched_at ? " · 读取于 " + it.fetched_at : "") }), ...(it.quotes || []).map((q) => el("div", { class: "note", text: "“" + q + "”" }))));
+      for (const it of a.items) ul.append(el("li", {}, link(it.url), el("span", { class: "why", text: " · " + (it.role_label || "") + " · " + (it.read || "") + (it.cited ? " · cited" : " · not cited") + (it.fetched_at ? " · read on " + it.fetched_at : "") }), ...(it.quotes || []).map((q) => el("div", { class: "note", text: "\u201c" + q + "\u201d" }))));
       box.append(ul);
     }
-    for (const o of (a.originals || [])) box.append(el("div", { class: "note" }, "原始文档：", link(o.url), " · " + (o.detail || "")));
+    for (const o of (a.originals || [])) box.append(el("div", { class: "note" }, "Original document: ", link(o.url), " · " + (o.detail || "")));
   }
   function renderReuse(box, v) {
     if (!(v.reuse || []).length) return;
     const ul = el("ul", { class: "cands" });
-    for (const r of v.reuse) ul.append(el("li", {}, r.url ? link(r.url) : el("span", { text: "上传的文件" }), el("span", { class: "why", text: " · " + r.label + (r.fetched_at ? "（读取于 " + r.fetched_at + "）" : "") })));
-    box.append(el("details", {}, el("summary", { text: "复用的证据（" + v.reuse.filter((r) => r.status === "reused").length + " 个页面来自之前保存的副本）" }), ul));
+    for (const r of v.reuse) ul.append(el("li", {}, r.url ? link(r.url) : el("span", { text: "Uploaded file" }), el("span", { class: "why", text: " · " + r.label + (r.fetched_at ? " (read on " + r.fetched_at + ")" : "") })));
+    box.append(el("details", {}, el("summary", { text: "Reused evidence (" + v.reuse.filter((r) => r.status === "reused").length + " page(s) from previously saved copies)" }), ul));
   }
   function renderUploadLocators(box, v) {
-    for (const c of (v.citations || [])) if (c.source_locator) box.append(el("div", { class: "note", text: "引文位置：" + (c.source_locator.located ? c.source_locator.label : (c.source_locator.reason || "无法定位")) }));
+    for (const c of (v.citations || [])) if (c.source_locator) box.append(el("div", { class: "note", text: "Quote location: " + (c.source_locator.located ? c.source_locator.label : (c.source_locator.reason || "could not be located")) }));
   }
   function renderRunActions(box, m) {
     const v = m.view;
@@ -377,28 +382,28 @@
     const row = el("div", { class: "actions" });
     const ask = (type, extra) => followup(m, type, extra);
     if (!v.answer) {
-      row.append(el("button", { type: "button", class: "btn", text: "对比证据", onclick: () => ask("compare_evidence") }));
-      row.append(el("button", { type: "button", class: "btn", text: "找原始来源", onclick: () => ask("find_primary_source") }));
-      row.append(el("button", { type: "button", class: "btn", text: "质疑结论", onclick: () => { const why = prompt("你为什么觉得结论不对？（只记录在对话里，不发给模型）") || ""; ask("challenge", { text: why }); } }));
-      row.append(el("button", { type: "button", class: "btn", text: "重新核查", onclick: () => { const d = prompt("按哪天的情况核查？留空为今天（YYYY-MM-DD）") || ""; ask("recheck", { as_of: d.trim() || undefined }); } }));
+      row.append(el("button", { type: "button", class: "btn", text: "Compare evidence", onclick: () => ask("compare_evidence") }));
+      row.append(el("button", { type: "button", class: "btn", text: "Find original source", onclick: () => ask("find_primary_source") }));
+      row.append(el("button", { type: "button", class: "btn", text: "Challenge conclusion", onclick: () => { const why = prompt("Why do you think the conclusion is wrong? (Only recorded in the conversation; not sent to the model)") || ""; ask("challenge", { text: why }); } }));
+      row.append(el("button", { type: "button", class: "btn", text: "Recheck", onclick: () => { const d = prompt("Check as of which date? Leave blank for today (YYYY-MM-DD)") || ""; ask("recheck", { as_of: d.trim() || undefined }); } }));
       const file = el("input", { type: "file", accept: "application/pdf,image/png,image/jpeg,image/webp", style: "display:none" });
       file.addEventListener("change", () => file.files[0] && uploadEvidence(m, file.files[0]));
-      row.append(file, el("button", { type: "button", class: "btn", text: "上传文件作证据", onclick: () => file.click() }));
+      row.append(file, el("button", { type: "button", class: "btn", text: "Upload a file as evidence", onclick: () => file.click() }));
     }
-    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=md", download: "factthread-" + m.ref + ".md", text: "导出 Markdown" }));
-    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=json", download: "factthread-" + m.ref + ".json", text: "导出 JSON" }));
+    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=md", download: "factthread-" + m.ref + ".md", text: "Export Markdown" }));
+    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=json", download: "factthread-" + m.ref + ".json", text: "Export JSON" }));
     box.append(row);
   }
   async function ensureServerConversation() {
     if (current.server_id) return current.server_id;
-    const conv = await api("/api/conversations", { title: current.title === "新的核查" ? "" : current.title });
+    const conv = await api("/api/conversations", { title: isDefaultTitle(current.title) ? "" : current.title });
     current.server_id = conv.id; save();
     return conv.id;
   }
   async function followup(parent, type, extra) {
     extra = extra || {};
-    const label = { compare_evidence: "对比证据", find_primary_source: "找原始来源", challenge: "质疑结论", recheck: "重新核查", upload_evidence: "用上传的文件作证据" }[type];
-    addMessage({ role: "user", kind: "text", text: label + (extra.text ? "：" + extra.text : "") });
+    const label = { compare_evidence: "Compare evidence", find_primary_source: "Find original source", challenge: "Challenge conclusion", recheck: "Recheck", upload_evidence: "Use uploaded file as evidence" }[type];
+    addMessage({ role: "user", kind: "text", text: label + (extra.text ? ": " + extra.text : "") });
     const m = addMessage({ role: "assistant", kind: "job", ref: null, claim: parent.claim });
     try {
       const sid = await ensureServerConversation();
@@ -411,8 +416,8 @@
     try {
       res = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
       data = await res.json();
-    } catch (e) { addMessage({ role: "assistant", kind: "note", text: "上传失败：" + e.message, error: true }); return; }
-    if (!res.ok || !data.upload_id) { addMessage({ role: "assistant", kind: "note", text: "文件没有读出来：" + (data.reason || data.error || res.status), error: true }); return; }
+    } catch (e) { addMessage({ role: "assistant", kind: "note", text: "Upload failed: " + e.message, error: true }); return; }
+    if (!res.ok || !data.upload_id) { addMessage({ role: "assistant", kind: "note", text: "Could not read the file: " + (data.reason || data.error || res.status), error: true }); return; }
     followup(parent, "upload_evidence", { upload_id: data.upload_id });
   }
   async function cancelJob(m) {
@@ -437,23 +442,23 @@
   function renderArticle(box, m) {
     const v = m.view;
     if (m.error) { box.append(el("div", { class: "note err", text: m.error })); return; }
-    if (!v) { box.append(el("div", { class: "note", text: "正在提交文章…" })); return; }
-    if (m.source) box.append(el("div", { class: "note" }, "来源：", link(m.source)));
-    if (v.status === "running" && v.phase === "extract") { box.append(el("div", { class: "note", text: "正在提取可核查的声明…" })); return; }
-    if (v.status === "error") { box.append(el("div", { class: "note err", text: v.error || "提取失败。" })); return; }
+    if (!v) { box.append(el("div", { class: "note", text: "Submitting article…" })); return; }
+    if (m.source) box.append(el("div", { class: "note" }, "Source: ", link(m.source)));
+    if (v.status === "running" && v.phase === "extract") { box.append(el("div", { class: "note", text: "Extracting checkable claims…" })); return; }
+    if (v.status === "error") { box.append(el("div", { class: "note err", text: v.error || "Extraction failed." })); return; }
     const cands = v.candidates || [];
     const checked = new Map((v.claims || []).map((c) => [c.candidate_id, c]));
     const counts = {};
-    for (const c of checked.values()) { const a = c.assessment || {}; const k = a.label ? (VERDICT_ZH[a.label] || a.label) : "（" + (a.workflow_zh || "未完成") + "）"; counts[k] = (counts[k] || 0) + 1; }
-    const countText = Object.entries(counts).map(([k, n]) => k + " " + n).join("，");
-    box.append(el("div", { class: "summary", text: "检测到 " + cands.length + " 条声明；已选核查 " + checked.size + " 条；未核查 " + (cands.length - checked.size) + " 条（未核查的不代表正确或错误）" + (countText ? "。结果：" + countText : "") + "。" }));
-    if (v.extraction_status && v.extraction_status !== "completed") box.append(el("div", { class: "note err", text: "提取状态：" + v.extraction_status + "（结果可能不完整）" }));
+    for (const c of checked.values()) { const a = c.assessment || {}; const k = a.label ? (VERDICT_ZH[a.label] || a.label) : "(" + (a.workflow_zh || "Not finished") + ")"; counts[k] = (counts[k] || 0) + 1; }
+    const countText = Object.entries(counts).map(([k, n]) => k + " " + n).join(", ");
+    box.append(el("div", { class: "summary", text: "Found " + cands.length + " claim(s); " + checked.size + " selected for checking; " + (cands.length - checked.size) + " not checked (unchecked claims are not judged true or false)" + (countText ? ". Results: " + countText : "") + "." }));
+    if (v.extraction_status && v.extraction_status !== "completed") box.append(el("div", { class: "note err", text: "Extraction status: " + v.extraction_status + " (results may be incomplete)" }));
     const max = v.max_select || 5;
     const busy = v.status === "running";
     const sel = m.selected || (m.selected = cands.filter((c) => c.default_selected).slice(0, max).map((c) => c.id));
     const list = el("ul", { class: "cands" });
-    const button = el("button", { type: "button", class: "primary btn", text: "核查所选", onclick: () => checkSelected(m) });
-    const updateButton = () => { button.disabled = busy || !m.selected.length; button.textContent = "核查所选（" + m.selected.length + "/" + max + "）"; };
+    const button = el("button", { type: "button", class: "primary btn", text: "Check selected", onclick: () => checkSelected(m) });
+    const updateButton = () => { button.disabled = busy || !m.selected.length; button.textContent = "Check selected (" + m.selected.length + "/" + max + ")"; };
     for (const c of cands) {
       const skip = NOT_CHECKED.has(c.fact_type);
       const box2 = el("input", { type: "checkbox", id: m.id + "-" + c.id, disabled: skip || busy, checked: sel.includes(c.id) });
@@ -463,21 +468,21 @@
         updateButton(); save();
       });
       const got = checked.get(c.id);
-      const state = got ? (got.assessment && got.assessment.label ? " · 已核查" : " · 已选，" + ((got.assessment && got.assessment.workflow_zh) || "未完成")) : skip ? " · 不作事实核查（" + (c.fact_type_label || c.fact_type) + "）" : " · 未核查";
-      list.append(el("li", { class: skip ? "skip" : "" }, box2, el("label", { for: m.id + "-" + c.id }, c.normalized_claim || c.source_quote, el("span", { class: "why", text: (c.fact_type_label || c.fact_type) + state + ((c.missing_context || []).length ? " · ⚠ " + c.missing_context.join("；") : "") }))));
+      const state = got ? (got.assessment && got.assessment.label ? " · Checked" : " · Selected, " + ((got.assessment && got.assessment.workflow_zh) || "not finished")) : skip ? " · Not fact-checked (" + (c.fact_type_label || c.fact_type) + ")" : " · Not checked";
+      list.append(el("li", { class: skip ? "skip" : "" }, box2, el("label", { for: m.id + "-" + c.id }, c.normalized_claim || c.source_quote, el("span", { class: "why", text: (c.fact_type_label || c.fact_type) + state + ((c.missing_context || []).length ? " · ⚠ " + c.missing_context.join("; ") : "") }))));
     }
     box.append(list);
     updateButton();
     box.append(el("div", { class: "actions" }, button));
-    if (busy) box.append(el("div", { class: "note", text: "核查进行中…" }));
+    if (busy) box.append(el("div", { class: "note", text: "Checking…" }));
     for (const c of checked.values()) box.append(renderCard(c));
-    if (v.can_continue && !busy) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "继续未完成的核查", onclick: () => continueArticle(m) })));
+    if (v.can_continue && !busy) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "Continue unfinished checks", onclick: () => continueArticle(m) })));
   }
 
   /* ---------- actions ---------- */
   function addMessage(msg) { msg.id = uid(); current.messages.push(msg); save(); $("col").querySelector(".empty")?.remove(); $("col").append(renderMessage(msg)); $("thread").scrollTop = $("thread").scrollHeight; return msg; }
   function setTitle(text) {
-    if (current.title === "新的核查") { current.title = text.replace(/\s+/g, " ").slice(0, 40); $("title").textContent = current.title; renderHistory(); save(); }
+    if (isDefaultTitle(current.title)) { current.title = text.replace(/\s+/g, " ").slice(0, 40); $("title").textContent = current.title; renderHistory(); save(); }
   }
   const looksLikeUrl = (t) => /^https?:\/\/\S+$/i.test(t);
   function decide(text, mode) {
@@ -510,10 +515,10 @@
           m.pending = "fetch"; refresh(m);
           let fetched;
           try { fetched = await api("/api/fetch-article", { url: text }); }
-          catch (e) { m.error = "没有抓到正文：" + ((e.data && e.data.error) || e.message); refresh(m); return; }
+          catch (e) { m.error = "Could not fetch the article text: " + ((e.data && e.data.error) || e.message); refresh(m); return; }
           body = fetched.text; source = fetched.final_url || text;
           m.source = source;
-          const note = addMessage({ role: "assistant", kind: "note", text: "已抓取《" + (fetched.title || "无标题") + "》，" + fetched.paragraph_count + " 段" + (fetched.truncated ? "（过长，已在段落边界截断）" : "") + "。正文原样提取，没有改写。" });
+          const note = addMessage({ role: "assistant", kind: "note", text: "Fetched \u201c" + (fetched.title || "Untitled") + "\u201d, " + fetched.paragraph_count + " paragraph(s)" + (fetched.truncated ? " (too long; truncated at a paragraph boundary)" : "") + ". The text was extracted as-is, not rewritten." });
           current.messages.splice(current.messages.indexOf(note), 1); current.messages.splice(current.messages.indexOf(m), 0, note);
         }
         try {
@@ -531,7 +536,7 @@
         const view = await api("/api/jobs/" + m.ref);
         m.view = view; refresh(m);
         if (view.status === "running" || view.status === "cancelling") pollers.set(m.id, setTimeout(tick, 1000));
-      } catch (e) { m.error = e.status === 404 ? "服务器已不再保存这项核查（可能重启过）。下方是上次保存的结果。" : e.message; if (e.status !== 404) m.view = m.view; refresh(m); }
+      } catch (e) { m.error = e.status === 404 ? "The server no longer has this check (it may have restarted). Below is the last saved result." : e.message; if (e.status !== 404) m.view = m.view; refresh(m); }
     };
     tick();
   }
@@ -543,7 +548,7 @@
         const view = await api("/api/articles/" + m.ref);
         m.view = view; refresh(m);
         if (view.status === "running") pollers.set(m.id, setTimeout(tick, 800));
-      } catch (e) { m.error = e.status === 404 ? "服务器没有找到这篇文章。" : e.message; refresh(m); }
+      } catch (e) { m.error = e.status === 404 ? "The server could not find this article." : e.message; refresh(m); }
     };
     tick();
   }
@@ -592,7 +597,7 @@
       for (const conv of list.reverse()) {
         if (known.has(conv.id)) continue;
         const full = await api("/api/conversations/" + conv.id);
-        const c = { id: uid(), server_id: conv.id, title: (conv.title || "新的核查").slice(0, 40), created: conv.created_at, messages: [] };
+        const c = { id: uid(), server_id: conv.id, title: (conv.title || "New check").slice(0, 40), created: conv.created_at, messages: [] };
         for (const msg of full.messages || []) {
           if (msg.role === "user") c.messages.push({ id: uid(), role: "user", kind: "text", text: msg.text });
           else if (msg.run_id) c.messages.push({ id: uid(), role: "assistant", kind: "job", ref: msg.run_id, view: (full.runs || {})[msg.run_id] || null });

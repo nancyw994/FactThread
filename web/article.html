@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FactThread 文章核查</title>
+  <title>FactThread · Check an article</title>
   <style>
     :root { --ink: #101828; --muted: #667085; --line: #eaecf0; --bg: #f8f6f1; --blue: #155eef; }
     * { box-sizing: border-box; }
@@ -82,71 +82,71 @@
 <body>
   <header>
     <h1>FactThread</h1>
-    <p><a href="/">返回单条核查</a></p>
-    <p id="billing">本次不允许付费模型。本次不允许调用 OpenRouter。</p>
+    <p><a href="/">Back to single-claim check</a></p>
+    <p id="billing">Paid models are not allowed for this run. OpenRouter calls are not allowed for this run.</p>
   </header>
   <main>
     <form id="form">
       <div class="url-row">
-        <input id="source-url" type="url" placeholder="文章网址：可自动抓取正文，也可只作为来源">
-        <button id="fetch-url" type="button" class="secondary">抓取正文</button>
+        <input id="source-url" type="url" placeholder="Article URL: fetch the text automatically, or just record it as the source">
+        <button id="fetch-url" type="button" class="secondary">Fetch text</button>
       </div>
       <div class="upload-row">
-        <input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp" aria-label="上传 PDF 或图片（最大 10 MB）">
-        <button id="upload" type="button" class="secondary">上传并读取文字</button>
+        <input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp" aria-label="Upload a PDF or image (max 10 MB)">
+        <button id="upload" type="button" class="secondary">Upload and read text</button>
       </div>
       <div id="doc-note" class="doc-note" role="status" hidden></div>
-      <textarea id="article" maxlength="12000" placeholder="粘贴一篇短文，或在上方输入网址后点“抓取正文”"></textarea>
+      <textarea id="article" maxlength="12000" placeholder="Paste a short article, or enter a URL above and click &quot;Fetch text&quot;"></textarea>
       <div class="row">
-        <span class="note">修改原文后需要重新提取。</span>
-        <button id="extract" type="submit">提取</button>
+        <span class="note">If you edit the text, extract again.</span>
+        <button id="extract" type="submit">Extract claims</button>
       </div>
     </form>
     <p id="error" class="error" hidden></p>
     <p id="extract-note" class="extract-note" role="status" hidden></p>
     <section id="candidates" hidden>
-      <h2>候选条目</h2>
+      <h2>Candidate claims</h2>
       <div class="source-panel">
-        <h2>原文（高亮可定位声明）</h2>
-        <div class="legend" aria-label="核查状态图例">
-          <span class="state-supported">支持</span><span class="state-refuted">反驳</span>
-          <span class="state-insufficient_evidence">证据不足</span><span class="state-unchecked">未核查</span>
-          <span class="state-waiting">等待处理</span>
+        <h2>Original text (locatable claims highlighted)</h2>
+        <div class="legend" aria-label="Check status legend">
+          <span class="state-supported">Supported</span><span class="state-refuted">Refuted</span>
+          <span class="state-insufficient_evidence">Insufficient evidence</span><span class="state-unchecked">Not checked</span>
+          <span class="state-waiting">Waiting</span>
         </div>
         <div id="source-text"></div>
       </div>
       <div id="list"></div>
       <div class="row">
-        <span class="note">每批最多选择 3 条，结果按所选顺序显示。</span>
-        <label for="check-mode" class="note">深度</label>
-        <select id="check-mode" aria-label="核查深度">
-          <option value="quick" selected>快速：一轮检索</option>
-          <option value="deep">深入：最多两轮检索</option>
-          <option value="research">研究：两轮检索加独立反向检索</option>
+        <span class="note">Select up to 3 per batch. Results appear in the order selected.</span>
+        <label for="check-mode" class="note">Depth</label>
+        <select id="check-mode" aria-label="Check depth">
+          <option value="quick" selected>Quick: one search round</option>
+          <option value="deep">Deep: up to two search rounds</option>
+          <option value="research">Research: two search rounds plus an independent counter-search</option>
         </select>
-        <button id="run" type="button">核查所选</button>
+        <button id="run" type="button">Check selected</button>
       </div>
     </section>
     <section id="results" hidden>
-      <h2>核查结果</h2>
+      <h2>Results</h2>
       <div id="report-head" class="report-head" role="status" hidden></div>
       <div class="row">
-        <label for="filter" class="note">显示</label>
-        <select id="filter" aria-label="按结果筛选">
-          <option value="all" selected>全部</option>
-          <option value="supported">支持</option>
-          <option value="refuted">反驳</option>
-          <option value="insufficient_evidence">证据不足</option>
-          <option value="waiting">等待或未完成</option>
+        <label for="filter" class="note">Show</label>
+        <select id="filter" aria-label="Filter by result">
+          <option value="all" selected>All</option>
+          <option value="supported">Supported</option>
+          <option value="refuted">Refuted</option>
+          <option value="insufficient_evidence">Insufficient evidence</option>
+          <option value="waiting">Waiting or unfinished</option>
         </select>
-        <a id="export-md" class="export" href="#" hidden>导出 Markdown</a>
-        <a id="export-json" class="export" href="#" hidden>导出 JSON</a>
+        <a id="export-md" class="export" href="#" hidden>Export Markdown</a>
+        <a id="export-json" class="export" href="#" hidden>Export JSON</a>
       </div>
       <div id="cards"></div>
       <p id="wait" class="meta" hidden></p>
       <div class="row">
-        <button id="resume" class="secondary" type="button" hidden>继续未完成的条目</button>
-        <button id="cancel-check" class="secondary" type="button" hidden>取消核查</button>
+        <button id="resume" class="secondary" type="button" hidden>Continue unfinished claims</button>
+        <button id="cancel-check" class="secondary" type="button" hidden>Cancel check</button>
         <span id="cancel-note" class="meta" role="status" hidden></span>
       </div>
     </section>
@@ -189,23 +189,26 @@
     const uploadButton = document.querySelector("#upload");
     const docNote = document.querySelector("#doc-note");
     const MAX_UPLOAD = 10 * 1024 * 1024;
+    // Exact verdict_label the server sends for a rate-limited claim (web/check_server.py). Protocol value: do not translate.
+    const PENDING_VERDICT_LABEL = "判断：等待重试";
+    const PENDING_VERDICT_MARK = "等待重试";
     const STATUS_LABEL = {
-      parsed: "已读取 PDF 文字层",
-      ocr: "已用 OCR 识别（需核对）",
-      ocr_low_confidence: "OCR 识别置信度低或不可验证，请逐句对照原件",
-      partial: "只读出了部分页面",
+      parsed: "Read the PDF text layer",
+      ocr: "Recognized with OCR (please verify)",
+      ocr_low_confidence: "OCR confidence is low or unverifiable; compare each sentence with the original",
+      partial: "Only some pages could be read",
     };
 
     function showDocument(payload) {
       docNote.replaceChildren();
       docNote.classList.toggle("low", payload.parse_status === "ocr_low_confidence" || payload.parse_status === "partial");
       const head = document.createElement("strong");
-      const pages = payload.kind === "pdf" ? `，共 ${payload.page_count} 页` : "";
-      head.textContent = `${payload.filename || "上传的文件"}：${STATUS_LABEL[payload.parse_status] || payload.parse_status}${pages}`;
+      const pages = payload.kind === "pdf" ? `, ${payload.page_count} page(s)` : "";
+      head.textContent = `${payload.filename || "Uploaded file"}: ${STATUS_LABEL[payload.parse_status] || payload.parse_status}${pages}`;
       docNote.append(head);
       const lines = [...(payload.warnings || [])];
       if (payload.authenticity_notice) lines.push(payload.authenticity_notice);
-      if (payload.injection && payload.injection.status === "flagged") lines.push("文件中含有疑似对 AI 下指令的文字；它只会被当作待核查的文本。");
+      if (payload.injection && payload.injection.status === "flagged") lines.push("The file contains text that looks like instructions to an AI. It is treated only as text to be checked.");
       if (lines.length) {
         const ul = document.createElement("ul");
         for (const line of lines) { const li = document.createElement("li"); li.textContent = line; ul.append(li); }
@@ -216,13 +219,13 @@
 
     function uploadFile() {
       const file = fileInput.files && fileInput.files[0];
-      if (!file) return Promise.reject(new Error("请先选择一个 PDF 或图片。"));
-      if (file.size > MAX_UPLOAD) return Promise.reject(new Error("文件超过 10 MB 上限。"));
+      if (!file) return Promise.reject(new Error("Choose a PDF or image first."));
+      if (file.size > MAX_UPLOAD) return Promise.reject(new Error("The file is over the 10 MB limit."));
       errorBox.hidden = true;
       extractNote.hidden = true;
       uploadButton.disabled = true;
       extractButton.disabled = true;
-      uploadButton.textContent = "读取中…";
+      uploadButton.textContent = "Reading…";
       return fetch("/api/upload", {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
@@ -231,7 +234,7 @@
         const payload = await response.json();
         if (!response.ok || !payload.ok) {
           docNote.hidden = true;
-          throw new Error(payload.reason || payload.error || "没有读出文字。");
+          throw new Error(payload.reason || payload.error || "No text could be read.");
         }
         articleBox.value = payload.text;
         uploadId = payload.upload_id;
@@ -241,7 +244,7 @@
       }).finally(() => {
         uploadButton.disabled = false;
         extractButton.disabled = false;
-        uploadButton.textContent = "上传并读取文字";
+        uploadButton.textContent = "Upload and read text";
       });
     }
 
@@ -254,46 +257,46 @@
       const line = document.createElement("p");
       line.className = "locator" + (locator.ocr ? " ocr" : "");
       if (!locator.located) {
-        line.textContent = `来源位置：${locator.reason || "无法定位"}`;
+        line.textContent = `Source location: ${locator.reason || "could not be located"}`;
       } else {
         const pages = (locator.pages || []).map((page) => {
           const conf = page.method === "ocr" && page.ocr_confidence != null && page.confidence_reliable
-            ? `，OCR 置信度 ${Math.round(page.ocr_confidence * 100)}%` : "";
+            ? `, OCR confidence ${Math.round(page.ocr_confidence * 100)}%` : "";
           return conf;
         }).join("");
-        line.textContent = `来源位置：${locator.filename ? locator.filename + " " : ""}${locator.label}${pages}`;
+        line.textContent = `Source location: ${locator.filename ? locator.filename + " " : ""}${locator.label}${pages}`;
       }
       return line;
     }
 
     function fetchArticle() {
       const url = sourceBox.value.trim();
-      if (!url) return Promise.reject(new Error("请先输入文章网址。"));
+      if (!url) return Promise.reject(new Error("Enter an article URL first."));
       errorBox.hidden = true;
       extractNote.hidden = true;
       fetchButton.disabled = true;
       extractButton.disabled = true;
-      fetchButton.textContent = "抓取中…";
+      fetchButton.textContent = "Fetching…";
       return fetch("/api/fetch-article", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url }),
       }).then(async (response) => {
         const payload = await response.json();
-        if (!response.ok || !payload.ok) throw new Error(payload.error || "没有抓到正文。");
+        if (!response.ok || !payload.ok) throw new Error(payload.error || "Could not fetch the article text.");
         articleBox.value = payload.text;
         invalidateIfChanged();
-        extractNote.textContent = `已从网页抓取 ${payload.paragraph_count} 段正文` +
-          (payload.truncated ? "（超过 12000 字符，后面的段落没有放进来）" : "") +
-          (payload.fetched_at ? `，读取于 ${payload.fetched_at}（UTC），页面指纹 ${(payload.content_sha256 || "").slice(0, 12)}` : "") +
-          "。提取前请检查内容是否完整、有没有混入无关文字。" +
-          (payload.paywall_suspected ? ` 这个页面疑似有订阅墙（${(payload.paywall_signals || []).join("；")}），可能只有文章的一部分。` : "");
+        extractNote.textContent = `Fetched ${payload.paragraph_count} paragraph(s) from the page` +
+          (payload.truncated ? " (over 12,000 characters; later paragraphs were left out)" : "") +
+          (payload.fetched_at ? `, read at ${payload.fetched_at} (UTC), page fingerprint ${(payload.content_sha256 || "").slice(0, 12)}` : "") +
+          ". Before extracting, check that the text is complete and has no unrelated content mixed in." +
+          (payload.paywall_suspected ? ` This page may be behind a paywall (${(payload.paywall_signals || []).join("; ")}), so only part of the article may be here.` : "");
         extractNote.hidden = false;
         return payload;
       }).finally(() => {
         fetchButton.disabled = false;
         extractButton.disabled = false;
-        fetchButton.textContent = "抓取正文";
+        fetchButton.textContent = "Fetch text";
       });
     }
 
@@ -304,7 +307,7 @@
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (!articleBox.value.trim()) {
-        if (!sourceBox.value.trim()) return fail("请粘贴原文，或输入文章网址。");
+        if (!sourceBox.value.trim()) return fail("Paste the article text, or enter an article URL.");
         // Fetch first; the user still sees the fetched text, then extraction starts.
         return fetchArticle().then(() => form.requestSubmit()).catch((error) => fail(error.message));
       }
@@ -336,7 +339,7 @@
       fetch(`/api/articles/${articleId}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
         .then(async (response) => {
           const payload = await response.json();
-          if (!response.ok) throw new Error(payload.error || "没有取消。");
+          if (!response.ok) throw new Error(payload.error || "Could not cancel.");
           render(payload);
         }).catch((error) => fail(error.message));
     });
@@ -376,7 +379,7 @@
         body: JSON.stringify(body),
       }).then(async (response) => {
         const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || "核查没有完成。");
+        if (!response.ok) throw new Error(payload.error || "The check did not finish.");
         articleId = payload.id;
         render(payload);
         poll();
@@ -388,7 +391,7 @@
       if (!articleId) return;
       fetch(`/api/articles/${articleId}`).then(async (response) => {
         const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || "核查没有完成。");
+        if (!response.ok) throw new Error(payload.error || "The check did not finish.");
         render(payload);
         if (payload.status === "running" || followupsActive(payload)) timer = window.setTimeout(poll, 400);
         else extractButton.disabled = false;
@@ -415,22 +418,22 @@
         drawCandidates(payload.candidates);
         candidates.hidden = !payload.candidates.length;
         if (payload.extraction_status === "empty") {
-          extractNote.textContent = "合法空结果：模型没有提取到声明。";
+          extractNote.textContent = "Valid empty result: the model did not extract any claims.";
           extractNote.hidden = false;
         } else if (payload.extraction_status === "incomplete") {
           const reason = (payload.extraction_diagnostics || []).map((item) => item.finish_reason).filter(Boolean).pop();
           extractNote.textContent = currentCandidates.length
-            ? `模型回复未完整结束（${reason || "未知原因"}）；以下候选是部分结果。`
-            : `模型回复未完整结束（${reason || "未知原因"}），且没有生成可用候选。`;
+            ? `The model reply did not finish (${reason || "unknown reason"}); the candidates below are partial results.`
+            : `The model reply did not finish (${reason || "unknown reason"}), and no usable candidates were produced.`;
           extractNote.hidden = false;
         } else if (payload.extraction_status === "filtered_empty") {
           const count = (payload.extraction_diagnostics || []).reduce((sum, item) => sum + (item.rejected_count || 0), 0);
-          extractNote.textContent = `提取到的声明均未通过原文校验（拒收 ${count} 条）。`;
+          extractNote.textContent = `None of the extracted claims passed the source-text check (${count} rejected).`;
           extractNote.hidden = false;
         }
         const uncovered = payload.uncovered_sentences || [];
         if (uncovered.length) {
-          const note = `未被任何候选覆盖的句子 ${uncovered.length} 句（不代表都需核查）`;
+          const note = `${uncovered.length} sentence(s) not covered by any candidate (not all of them need checking)`;
           extractNote.textContent = extractNote.hidden ? note : `${extractNote.textContent} ${note}`;
           extractNote.hidden = false;
         }
@@ -443,18 +446,18 @@
       loadReport(payload);
       drawSource(articleBox.value.trim(), currentCandidates, currentClaims, payload.status);
       results.hidden = !(payload.claims || []).length;
-      const pending = (payload.claims || []).some((item) => item.verdict_label === "判断：等待重试" && !item.verdict);
+      const pending = (payload.claims || []).some((item) => item.verdict_label === PENDING_VERDICT_LABEL && !item.verdict);
       resume.hidden = !pending && !payload.can_continue;
       resume.disabled = payload.status === "running" || !payload.can_continue;
       cancelButton.hidden = payload.status !== "running" || payload.phase !== "check";
       cancelButton.disabled = !payload.can_cancel;
       cancelNote.hidden = !(payload.cancelling || payload.cancelled);
       cancelNote.textContent = payload.cancelling
-        ? "正在取消：不再发出新的检索、抓取或模型请求。"
-        : "已取消：已完成的条目保留结果，未完成的条目没有判断，可以继续。";
+        ? "Cancelling: no new search, fetch, or model requests will be sent."
+        : "Cancelled: finished claims keep their results; unfinished claims have no verdict and can be continued.";
       showWait(payload);
       updateRun();
-      if (payload.status === "error") fail(payload.error || "核查没有完成。");
+      if (payload.status === "error") fail(payload.error || "The check did not finish.");
     }
 
     function drawCandidates(items) {
@@ -488,18 +491,18 @@
         const claim = document.createElement("input");
         claim.type = "text";
         claim.value = kept ? kept.claim : (item.normalized_claim || "");
-        claim.setAttribute("aria-label", "核查 claim（可编辑）");
+        claim.setAttribute("aria-label", "Claim to check (editable)");
         const missing = document.createElement("p");
         missing.className = "meta";
         const gaps = item.missing_context || [];
         const notes = [...(item.normalization_notes || []), ...(item.extraction_notes || [])];
         missing.textContent = gaps.length
-          ? `缺失信息：${gaps.join("；")}`
-          : (item.context_note || "缺失信息：无");
+          ? `Missing context: ${gaps.join("; ")}`
+          : (item.context_note || "Missing context: none");
         if (notes.length) {
           const note = document.createElement("p");
           note.className = "candidate-note";
-          note.textContent = notes.join("；");
+          note.textContent = notes.join("; ");
           card.appendChild(note);
         }
         const where = locatorLine(item.source_locator);
@@ -524,12 +527,12 @@
           scrollToSource(item.candidate_id);
         });
         const title = document.createElement("h2");
-        title.textContent = `本次核查的规范化 claim：${item.claim || ""}`;
+        title.textContent = `Normalized claim checked: ${item.claim || ""}`;
         card.append(title);
         const locate = document.createElement("button");
         locate.type = "button";
         locate.className = "secondary";
-        locate.textContent = "在原文中定位";
+        locate.textContent = "Locate in text";
         locate.addEventListener("click", () => scrollToSource(item.candidate_id));
         card.append(locate);
         const where = locatorLine(item.source_locator);
@@ -540,9 +543,9 @@
         card.append(stateBadge);
         const stages = document.createElement("p");
         stages.className = "meta";
-        const stageNames = [["search", "搜索"], ["fetch", "读取"], ["judge", "判断"]];
+        const stageNames = [["search", "Search"], ["fetch", "Read"], ["judge", "Judge"]];
         stages.textContent = stageNames
-          .map(([key, label]) => `${label}：${item.stages?.[key]?.label || "未开始"}`)
+          .map(([key, label]) => `${label}: ${item.stages?.[key]?.label || "Not started"}`)
           .join(" · ");
         card.append(stages);
         if (item.verdict) {
@@ -556,16 +559,16 @@
         } else if (item.verdict_label) {
           const line = document.createElement("p");
           line.className = "meta";
-          line.textContent = item.status_note ? `${item.verdict_label}。${item.status_note}` : item.verdict_label;
+          line.textContent = item.status_note ? `${item.verdict_label}. ${item.status_note}` : item.verdict_label;
           card.append(line);
         }
         const evidence = document.createElement("h2");
-        evidence.textContent = item.evidence_heading || "已获取的证据";
+        evidence.textContent = item.evidence_heading || "Evidence retrieved";
         card.append(evidence);
         const retrieval = item.evidence_retrieval || {};
         const retrievalLine = document.createElement("p");
         retrievalLine.className = "meta";
-        retrievalLine.textContent = `引用页面数：${item.citation_page_count ?? 0} · ${item.support_scope_label || "尚无引用页面"}`;
+        retrievalLine.textContent = `Cited pages: ${item.citation_page_count ?? 0} · ${item.support_scope_label || "No cited pages yet"}`;
         card.append(retrievalLine);
         for (const read of item.verdict ? [] : item.reads || []) {
           const row = document.createElement("p");
@@ -591,14 +594,14 @@
           }
           const tag = document.createElement("div");
           tag.className = "meta";
-          tag.textContent = cite.role_label || "外部页面";
+          tag.textContent = cite.role_label || "External page";
           block.append(tag);
           card.append(block);
         }
         if (!(item.citations || []).length) {
           const empty = document.createElement("p");
           empty.className = "meta";
-          empty.textContent = "还没有读到页面段落。";
+          empty.textContent = "No page passages have been read yet.";
           card.append(empty);
         }
         card.append(followupPanel(item));
@@ -607,7 +610,7 @@
     }
 
     /* ---------- Slice 15: follow-ups on a checked claim ---------- */
-    const FOLLOWUP_LABELS = { compare_evidence: "对比证据", find_primary_source: "找原始来源", challenge: "质疑结论", recheck: "重新核查", upload_evidence: "用上传的文件作证据" };
+    const FOLLOWUP_LABELS = { compare_evidence: "Compare evidence", find_primary_source: "Find original source", challenge: "Challenge conclusion", recheck: "Recheck", upload_evidence: "Use uploaded file as evidence" };
 
     function followupsActive(payload) {
       return (payload.claims || []).some((claim) => (claim.followups || []).some((f) => f.status === "running" || f.status === "cancelling"));
@@ -620,7 +623,7 @@
       const busy = currentJobStatus === "running" || followupsActive({ claims: currentClaims });
       if (checked) {
         const title = document.createElement("h2");
-        title.textContent = "追问这条论点";
+        title.textContent = "Follow up on this claim";
         const row = document.createElement("div");
         row.className = "actions";
         const add = (label, handler) => {
@@ -631,16 +634,16 @@
           button.addEventListener("click", (event) => { event.stopPropagation(); handler(); });
           row.append(button);
         };
-        add("对比证据", () => askFollowup(item, "compare_evidence"));
-        add("找原始来源", () => askFollowup(item, "find_primary_source"));
-        add("质疑结论", () => { const why = prompt("你为什么觉得结论不对？（只记录下来，不发给模型）") || ""; askFollowup(item, "challenge", { text: why }); });
-        add("重新核查", () => { const d = prompt("按哪天的情况核查？留空为今天（YYYY-MM-DD）") || ""; askFollowup(item, "recheck", { as_of: d.trim() || undefined }); });
+        add("Compare evidence", () => askFollowup(item, "compare_evidence"));
+        add("Find original source", () => askFollowup(item, "find_primary_source"));
+        add("Challenge conclusion", () => { const why = prompt("Why do you think the conclusion is wrong? (Only recorded; not sent to the model)") || ""; askFollowup(item, "challenge", { text: why }); });
+        add("Recheck", () => { const d = prompt("Check as of which date? Leave blank for today (YYYY-MM-DD)") || ""; askFollowup(item, "recheck", { as_of: d.trim() || undefined }); });
         const file = document.createElement("input");
         file.type = "file";
         file.accept = "application/pdf,image/png,image/jpeg,image/webp";
         file.style.display = "none";
         file.addEventListener("change", () => file.files[0] && uploadFollowup(item, file.files[0]));
-        add("上传文件作证据", () => file.click());
+        add("Upload a file as evidence", () => file.click());
         box.append(title, row, file);
       }
       for (const f of item.followups || []) box.append(followupItem(f));
@@ -652,13 +655,13 @@
       row.className = "followup-item" + (f.stale ? " stale" : "");
       const head = document.createElement("p");
       head.className = "meta";
-      head.textContent = `${f.label || FOLLOWUP_LABELS[f.type] || f.type} · ${({ running: "进行中", cancelling: "取消中", done: "完成", error: "出错", cancelled: "已取消", interrupted: "已中断" })[f.status] || f.status}${f.stale ? " · 这条论点之后被重新核查过，这是针对旧结果的追问" : ""}`;
+      head.textContent = `${f.label || FOLLOWUP_LABELS[f.type] || f.type} · ${({ running: "In progress", cancelling: "Cancelling", done: "Done", error: "Error", cancelled: "Cancelled", interrupted: "Interrupted" })[f.status] || f.status}${f.stale ? " · This claim was rechecked later; this follow-up is about the earlier result" : ""}`;
       row.append(head);
       if (f.can_cancel) {
         const stop = document.createElement("button");
         stop.type = "button";
         stop.className = "secondary";
-        stop.textContent = "取消这项追问";
+        stop.textContent = "Cancel this follow-up";
         stop.addEventListener("click", () => {
           stop.disabled = true;
           fetch(`/api/jobs/${f.id}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => poll()).catch(() => poll());
@@ -674,13 +677,13 @@
       if (f.error) { const e = document.createElement("p"); e.className = "error"; e.textContent = f.error; row.append(e); }
       if (f.answer) {
         const a = document.createElement("p");
-        a.textContent = `${f.answer.title || ""}：${f.answer.summary || ""}`;
+        a.textContent = `${f.answer.title || ""}: ${f.answer.summary || ""}`;
         row.append(a);
         const ul = document.createElement("ul");
         for (const it of f.answer.items || []) {
           const li = document.createElement("li");
           li.className = "meta";
-          li.textContent = `${it.url || ""} · ${it.role_label || ""} · ${it.read || ""}${it.cited ? " · 被引用" : " · 未引用"}`;
+          li.textContent = `${it.url || ""} · ${it.role_label || ""} · ${it.read || ""}${it.cited ? " · cited" : " · not cited"}`;
           ul.append(li);
         }
         if (ul.children.length) row.append(ul);
@@ -693,7 +696,7 @@
         if (f.evidence_scope === "user_upload") {
           const scope = document.createElement("p");
           scope.className = "meta";
-          scope.textContent = "证据范围：只用了你上传的文件" + (f.upload && f.upload.filename ? "《" + f.upload.filename + "》" : "") + "，不是独立来源，也不会改变上面这条论点的网页核查结论。";
+          scope.textContent = "Evidence scope: only your uploaded file" + (f.upload && f.upload.filename ? " \u201c" + f.upload.filename + "\u201d" : "") + " was used. It is not an independent source and does not change the web-check conclusion for this claim above.";
           row.append(scope);
         }
         if (f.explanation) { const why = document.createElement("p"); why.className = "why"; why.textContent = f.explanation; row.append(why); }
@@ -706,7 +709,7 @@
           if (loc) {
             const line = document.createElement("div");
             line.className = "locator" + (loc.ocr ? " ocr" : "");
-            line.textContent = loc.located ? loc.label : (loc.reason || "无法定位");
+            line.textContent = loc.located ? loc.label : (loc.reason || "could not be located");
             block.append(line);
           } else if (cite.url) {
             const src = document.createElement("div");
@@ -721,7 +724,7 @@
         const reused = f.reuse.filter((r) => r.status === "reused").length;
         const r = document.createElement("p");
         r.className = "meta";
-        r.textContent = `页面：${reused} 个沿用之前保存的副本，${f.reuse.length - reused} 个重新读取。`;
+        r.textContent = `Pages: ${reused} reused from previously saved copies, ${f.reuse.length - reused} read again.`;
         row.append(r);
       }
       return row;
@@ -736,7 +739,7 @@
           body: JSON.stringify({ candidate_id: item.candidate_id, type, text: extra.text || "", as_of: extra.as_of, upload_id: extra.upload_id }),
         });
         const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || "追问没有发出。");
+        if (!response.ok) throw new Error(payload.error || "The follow-up was not sent.");
         poll();
       } catch (error) { fail(error.message); }
     }
@@ -745,7 +748,7 @@
       try {
         const response = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
         const data = await response.json();
-        if (!response.ok || !data.upload_id) throw new Error("文件没有读出来：" + (data.reason || data.error || response.status));
+        if (!response.ok || !data.upload_id) throw new Error("Could not read the file: " + (data.reason || data.error || response.status));
         askFollowup(item, "upload_evidence", { upload_id: data.upload_id });
       } catch (error) { fail(error.message); }
     }
@@ -785,15 +788,15 @@
       const h = report.header;
       reportHead.replaceChildren();
       const line = document.createElement("div");
-      const labels = { supported: "支持", refuted: "反驳", insufficient_evidence: "证据不足", disputed: "证据冲突", not_verifiable: "无法核查" };
-      const verdicts = Object.entries(h.by_verdict || {}).map(([k, v]) => `${labels[k] || k} ${v}`).join("、");
-      line.textContent = `提取 ${h.detected} 条 · 已核查 ${h.checked} · 未选择 ${h.skipped} · 未完成 ${h.failed} · 进行中或等待 ${h.pending}` + (verdicts ? ` · 结果：${verdicts}` : "");
+      const labels = { supported: "Supported", refuted: "Refuted", insufficient_evidence: "Insufficient evidence", disputed: "Conflicting evidence", not_verifiable: "Not verifiable" };
+      const verdicts = Object.entries(h.by_verdict || {}).map(([k, v]) => `${labels[k] || k} ${v}`).join(", ");
+      line.textContent = `Extracted ${h.detected} · Checked ${h.checked} · Not selected ${h.skipped} · Unfinished ${h.failed} · In progress or waiting ${h.pending}` + (verdicts ? ` · Results: ${verdicts}` : "");
       reportHead.append(line);
       const fetchInfo = report.source_fetch;
       if (fetchInfo && fetchInfo.fetched_at) {
         const f = document.createElement("div");
         f.className = "meta";
-        f.textContent = `网页读取于 ${fetchInfo.fetched_at}（UTC）· 页面指纹 ${(fetchInfo.content_sha256 || "").slice(0, 12)}`;
+        f.textContent = `Page read at ${fetchInfo.fetched_at} (UTC) · page fingerprint ${(fetchInfo.content_sha256 || "").slice(0, 12)}`;
         reportHead.append(f);
       }
       const ul = document.createElement("ul");
@@ -821,7 +824,7 @@
         const minutes = Math.floor(left / 60);
         const seconds = left % 60;
         wait.hidden = false;
-        wait.textContent = `剩余 ${minutes} 分 ${seconds} 秒后可继续未完成的条目`;
+        wait.textContent = `You can continue unfinished claims in ${minutes} min ${seconds} s`;
       };
       tick();
       clock = window.setInterval(tick, 1000);
@@ -835,22 +838,22 @@
     }
 
     function stateLabel(value) {
-      if (value === true) return "是";
-      if (value === false) return "否";
-      return "待判断";
+      if (value === true) return "Yes";
+      if (value === false) return "No";
+      return "Pending";
     }
 
     const STATES = {
-      supported: { code: "supported", label: "支持", color: "#d1fadf" },
-      refuted: { code: "refuted", label: "反驳", color: "#fee4e2" },
-      insufficient_evidence: { code: "insufficient_evidence", label: "证据不足", color: "#eaecf0" },
-      unchecked: { code: "unchecked", label: "未核查", color: "#e0eaff" },
-      waiting: { code: "waiting", label: "等待处理", color: "#fef0c7" },
+      supported: { code: "supported", label: "Supported", color: "#d1fadf" },
+      refuted: { code: "refuted", label: "Refuted", color: "#fee4e2" },
+      insufficient_evidence: { code: "insufficient_evidence", label: "Insufficient evidence", color: "#eaecf0" },
+      unchecked: { code: "unchecked", label: "Not checked", color: "#e0eaff" },
+      waiting: { code: "waiting", label: "Waiting", color: "#fef0c7" },
     };
 
     function resultState(item) {
       if (item.verdict && STATES[item.verdict]) return STATES[item.verdict];
-      if ((item.verdict_label || "").includes("等待重试") || (currentJobStatus === "running" && selectedCandidateIds.includes(item.candidate_id))) return STATES.waiting;
+      if ((item.verdict_label || "").includes(PENDING_VERDICT_MARK) || (currentJobStatus === "running" && selectedCandidateIds.includes(item.candidate_id))) return STATES.waiting;
       return STATES.unchecked;
     }
 
@@ -887,7 +890,7 @@
           mark.dataset.candidateIds = ids.join(",");
           mark.tabIndex = 0;
           mark.setAttribute("role", "button");
-          mark.setAttribute("aria-label", `${ids.join(", ")}：${states.map((state) => state.label).join("、")}`);
+          mark.setAttribute("aria-label", `${ids.join(", ")}: ${states.map((state) => state.label).join(", ")}`);
           if (states.length > 1) {
             mark.style.setProperty("--mark-a", states[0].color);
             mark.style.setProperty("--mark-b", states[1].color);
@@ -896,7 +899,7 @@
           const label = document.createElement("span");
           label.className = `source-label ${states[0].code}`;
           const claims = ids.map((id) => (items || []).find((item) => item.id === id)?.normalized_claim).filter(Boolean);
-          label.textContent = `${ids.join("/")} ${states.map((state) => state.label).join("/")} · 对应 claim：${claims.join("；")}`;
+          label.textContent = `${ids.join("/")} ${states.map((state) => state.label).join("/")} · Claim: ${claims.join("; ")}`;
           mark.append(label);
           const navigate = () => scrollToResult(ids[0]);
           mark.addEventListener("click", (event) => { event.stopPropagation(); navigate(); });

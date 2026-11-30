@@ -77,9 +77,9 @@ class ArticleModeTests(unittest.TestCase):
 
     def test_incomplete_zero_candidate_ui_explains_no_usable_candidates(self) -> None:
         template = (ROOT / "web" / "article.html").read_text(encoding="utf-8")
-        self.assertIn("模型回复未完整结束（${reason || \"未知原因\"}），且没有生成可用候选。", template)
+        self.assertIn("The model reply did not finish (${reason || \"unknown reason\"}), and no usable candidates were produced.", template)
         self.assertIn("currentCandidates.length", template)
-        self.assertIn("以下候选是部分结果", template)
+        self.assertIn("the candidates below are partial results", template)
 
     def test_extraction_fingerprint_reuses_only_an_exact_config_match(self) -> None:
         from unittest.mock import patch
