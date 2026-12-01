@@ -29,6 +29,9 @@ card, ``search_evidence`` and ``config/prompts/judge_evidence.md`` are unchanged
 needs Nancy's approval (it is a judge prompt change; see ``PROMPT_DELTA``).
 (Since the 2026-11-30 integration ``acquire_url`` calls ``judge_with_ids`` when the adaptive-reading flag is on.)
 
+P4 experiment: ``FACTTHREAD_CITATION_PROMPT_EXPERIMENT`` (default off, read only in ``system_prompt``) appends the
+``P4_DELTA`` citation/verdict rules to this experimental prompt. Off: the prompt is byte-identical to before.
+
 Granularity trade-off: an ID cites a whole supplied span (a selected paragraph), never a sub-sentence. That removes
 offset errors by construction but cannot point at one sentence inside a long passage.
 
@@ -69,6 +72,43 @@ PROMPT_DELTA: tuple[tuple[str, str], ...] = (
     ),
     ("If a supplied span or source has", "If an evidence item or source has"),
 )
+
+
+# P4 citation-prompt experiment (``citation-prompt-p4-1``; Nancy 2026-11-30: implementation prepared, default OFF,
+# no model call made). Its own flag, read only here, i.e. only on the Evidence-ID path (adaptive-reading flag
+# on); with the flag off ``system_prompt()`` is byte-identical to before. Applied after ``PROMPT_DELTA`` with the same
+# exactly-once rule; the shipped prompt file and the reply format (JSON keys, parsing) are unchanged. Its behavioural
+# effect may only be measured in a separately approved, pre-registered run (never on v5).
+P4_ENV = "FACTTHREAD_CITATION_PROMPT_EXPERIMENT"
+P4_VERSION = "citation-prompt-p4-1"
+P4_RULES = (
+    "Verdict and citation rules (" + P4_VERSION + "):\n"
+    "- Supported requires sufficient evidence for all material subclaims.\n"
+    "- Refuted requires explicit contradictory evidence against at least one material subclaim.\n"
+    "- Missing supporting evidence does not constitute contradictory evidence. A subclaim that the evidence does not "
+    "address is unverified, not contradicted; evidence that an event happened at one time does not show that it did not "
+    "also happen at another time.\n"
+    "- Respect entity, temporal, numerical, attribution and comparison scope. A record or superlative qualified by "
+    "\"since\" a date or event, \"in decades\", or \"one of the\" does not establish an all-time or unqualified claim.\n"
+    "- Do not claim that evidence establishes information absent from the cited material. In the explanation, state "
+    "only what the cited evidence items actually say.\n"
+    "- Select relevant, concise evidence without unnecessary boilerplate. For refuted, cite the evidence item that "
+    "contains the contradicting statement. For supported, cite evidence items that together cover every material "
+    "subclaim. Do not cite items that are only navigation, reference lists or page metadata.\n"
+    "- Distinguish verified, contradicted and unverified subclaims: in the explanation, list each material subclaim "
+    "as verified, contradicted or unverified, with the evidence_id that decides it."
+)
+P4_DELTA: tuple[tuple[str, str], ...] = (
+    ("Prompt version: judge-evidence-ids-1 (experimental).",
+     "Prompt version: judge-evidence-ids-1 + " + P4_VERSION + " (experimental)."),
+    ("\nReturn only JSON:\n", "\n" + P4_RULES + "\n\nReturn only JSON:\n"),
+)
+
+
+def p4_enabled(env: Mapping[str, str] | None = None) -> bool:
+    import recovery
+
+    return recovery._flag(P4_ENV, env)
 
 
 class EvidenceIdError(ValueError):
@@ -161,9 +201,10 @@ def model_packet(packet: Mapping[str, Any], spans: list[dict[str, Any]]) -> dict
     return out
 
 
-def system_prompt(shipped: str | None = None) -> str:
+def system_prompt(shipped: str | None = None, *, env: Mapping[str, str] | None = None) -> str:
+    """Shipped prompt + ``PROMPT_DELTA``; + ``P4_DELTA`` only when ``FACTTHREAD_CITATION_PROMPT_EXPERIMENT`` is on."""
     text = judge_evidence.JUDGE_PROMPT.read_text(encoding="utf-8") if shipped is None else shipped
-    for old, new in PROMPT_DELTA:
+    for old, new in PROMPT_DELTA + (P4_DELTA if p4_enabled(env) else ()):
         if text.count(old) != 1:
             raise EvidenceIdError(f"shipped judge prompt changed; delta target not found exactly once: {old[:60]!r}")
         text = text.replace(old, new)
