@@ -30,7 +30,7 @@ def kept(text: str) -> str | None:
 
 class V5Fixtures(unittest.TestCase):
     def test_fs13_infobox_code_is_stripped_and_the_synod_sentence_kept(self) -> None:
-        # Nancy's fs13 review note: E2 is mostly infobox code; trimming must keep the event sentence (synthetic analogue: 'A synod was held on 7 and 8 May 2031').
+        # fs13 diagnostic note (AI-assisted ChatGPT review relayed by Nancy, post-unblinding): E2 is mostly infobox code; trimming must keep the event sentence (synthetic analogue: 'A synod was held on 7 and 8 May 2031').
         text = FX["fs13_E2_infobox_wikitext"]
         out = kept(text)
         self.assertIsNotNone(out)
