@@ -31,8 +31,11 @@ fetch truncation, unconfirmed completeness; ``verify_reading`` fails closed). Pi
 and ``evidence_ids.build_spans`` (checked in tests; this module does not import ``evidence_ids``). Operational
 failures keep ``document_reading`` codes; a read page with nothing selected is ``no_passage``. No verdicts here.
 
-Flag ``FACTTHREAD_ADAPTIVE_READING`` (``recovery._flag`` convention, default off). It only gates
-``packet_if_enabled``; nothing in ``pipeline/`` or ``web/`` imports this module, so the flag changes nothing live.
+Flag ``FACTTHREAD_ADAPTIVE_READING`` (``recovery._flag`` convention, default off). When on, it switches the
+production check path to the D6k packet (``PRODUCT``) AND the Evidence-ID citation protocol together:
+``search_evidence._judge_record`` imports this module lazily inside the flag branch (LLM judge only) and
+``acquire_url.judge_acquired`` refuses an adaptive packet without Evidence-ID (and Evidence-ID without an adaptive
+packet), so adaptive reading with legacy citations (pilot arm B, STOP) cannot be configured. Flag off: not imported.
 """
 
 from __future__ import annotations
@@ -238,12 +241,19 @@ ARMS = {
 }
 
 
+# Production configuration "D6k" (pilot arm C, Nancy 2026-11-30): every value explicit, none taken from the
+# diagnostic defaults above (SHORT_PAGE_CHARS stays 12,000 for the offline diagnostics only). Used only together
+# with the Evidence-ID citation protocol (search_evidence._judge_record -> acquire_url.judge_acquired), never alone.
+PRODUCT = {"mode": "complementary", "full_short": True, "short_page_chars": 6000, "k": 3,
+           "global_chars": 12000, "token_budget": 9000}
+
+
 def packet_if_enabled(claim: str, pages: Iterable[Mapping[str, Any]], *, env: Mapping[str, str] | None = None,
                       **kwargs: Any) -> dict[str, Any] | None:
-    """None unless ``FACTTHREAD_ADAPTIVE_READING`` is on. Not called by any shipped module."""
+    """None unless ``FACTTHREAD_ADAPTIVE_READING`` is on; otherwise the D6k packet (``PRODUCT``)."""
     if not enabled(env):
         return None
-    return build_packet(claim, pages, **{**ARMS["D_full_short_complementary"], **kwargs})
+    return build_packet(claim, pages, **{**PRODUCT, **kwargs})
 
 
 def judge_passages(packet: Mapping[str, Any]) -> list[dict[str, Any]]:

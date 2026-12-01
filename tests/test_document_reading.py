@@ -289,8 +289,9 @@ class IsolationTests(unittest.TestCase):
         hits = []
         for folder in ("pipeline", "web"):
             for path in sorted((ROOT / folder).glob("*.py")):
-                # experimental, isolated modules built on this one (none is imported by a shipped module; see
-                # tests/test_adaptive_reading.py for their own isolation scan)
+                # modules built on this one: the offline diagnostics, and adaptive_reading, which shipped code imports
+                # only lazily behind FACTTHREAD_ADAPTIVE_READING (see tests/test_adaptive_reading.py and
+                # tests/test_adaptive_integration.py)
                 if path.name in ("eval_document_reading.py", "adaptive_reading.py", "eval_adaptive_reading.py"):
                     continue
                 if re.search(r"\bimport\s+document_reading\b|from\s+document_reading\b", path.read_text(encoding="utf-8")):

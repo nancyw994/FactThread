@@ -40,6 +40,7 @@ MAX_PAGES = 3
 EXTRA_MARGIN = 1500  # context kept free when ranked extra passages are added (Slice 4b)
 PIPELINE_VERSION = "source-selection-5"
 CACHE_VERSION = "page-body-v1"
+ADAPTIVE_ENV = "FACTTHREAD_ADAPTIVE_READING"  # == adaptive_reading.ENV; default off (D6k packet + Evidence-ID together)
 DEFAULT_PROVIDER = "groq"
 DEFAULT_MODEL = "openai/gpt-oss-120b"
 _COOLDOWN_LOCK = threading.Lock()
@@ -992,8 +993,18 @@ def _mark_evidence(record: dict[str, Any]) -> None:
     record["evidence_found"] = bool(record.get("passages"))
 
 
+def _adaptive_on(judge: str) -> bool:
+    import recovery
+
+    return judge == "llm" and recovery._flag(ADAPTIVE_ENV, None)
+
+
 def _needs_judge(record: dict[str, Any], judge: str, *, retry_validation_failed: bool = True) -> bool:
-    if judge == "none" or not record.get("evidence_found"):
+    if judge == "none":
+        return False
+    if not record.get("evidence_found") and not (
+        _adaptive_on(judge) and any(item.get("fetch_status") == "ok" for item in record.get("fetches") or [])
+    ):  # adaptive reading reads every fetched page, not only pages whose shipped passage passed the gate
         return False
     if record.get("judge_status") == "completed" and record.get("verdict") in VERDICTS:
         return False
@@ -1069,7 +1080,11 @@ def _judge_record(
         }
     import recovery
 
-    if recovery.coverage_enabled():  # FACTTHREAD_PASSAGE_COVERAGE (default off): claim-level coverage, recovery.py item 3
+    adaptive = _adaptive_on(judge)
+    if adaptive:  # FACTTHREAD_ADAPTIVE_READING: the D6k packet replaces the whole packet; judged with Evidence-ID only
+        pages, passages, sources = _adaptive_packet(record, getter=getter, cache_dir=cache_dir, input_source_url=input_source_url)
+        extras = []
+    elif recovery.coverage_enabled():  # FACTTHREAD_PASSAGE_COVERAGE (default off): claim-level coverage, recovery.py item 3
         for added in _coverage_additions(record, pages, passages, cache_dir):
             if added.pop("url_page", None) is not None:
                 page_of = added.pop("page")
@@ -1115,6 +1130,8 @@ def _judge_record(
         "passages": passages,
         "document": None,
     }
+    if adaptive:
+        combined["evidence_packet"] = acquire_url.ADAPTIVE_PACKET
     record["verification_scope"] = combined["verification_scope"]
     record["document_complete"] = False
     judged = acquire_url.judge_acquired(
@@ -1126,6 +1143,7 @@ def _judge_record(
         complete=complete,
         sleeper=sleeper,
         rng=rng,
+        **({"citation_protocol": "evidence_id"} if adaptive else {}),
     )
     verdict = judged["claims"][0]
     refs, mismatches = _bind_citations(verdict.get("evidence_refs") or [], pages)
@@ -1170,6 +1188,49 @@ def _judge_record(
         record["explanation"] = f"{record.get('explanation') or ''} {note}".strip()
         record.setdefault("limitations", []).append(note)
     _record_direct_fetch(record)
+
+
+def _adaptive_packet(
+    record: dict[str, Any],
+    *,
+    getter: Callable[[str], dict[str, Any]] | None,
+    cache_dir: Path,
+    input_source_url: str | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """D6k packet (``adaptive_reading.PRODUCT``) from every readable fetched page of the claim: (pages, passages, sources)."""
+    import adaptive_reading
+
+    readable: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for fetched in record.get("fetches") or []:
+        if fetched.get("fetch_status") != "ok":
+            continue
+        page, _state = acquire_url._cached_page(fetched["url"], getter=getter, refresh=False, cache_dir=cache_dir)
+        if page.get("source_id") and page["source_id"] not in seen:  # failed-fetch stubs carry no source_id
+            seen.add(page["source_id"])
+            readable.append(page)
+    packet = adaptive_reading.packet_if_enabled(record["claim"], readable)
+    passages = adaptive_reading.judge_passages(packet) if packet else []
+    by_id = {page["source_id"]: page for page in readable}
+    titles = {item.get("final_url") or item.get("url"): item.get("title") for item in record.get("fetches") or []}
+    sources: list[dict[str, Any]] = []
+    for source_id in dict.fromkeys(item["source_id"] for item in passages):
+        page = by_id[source_id]
+        url = page.get("final_url") or page.get("original_url")
+        is_input = bool(input_source_url and _url_key(str(url)) == _url_key(input_source_url))
+        sources.append({"source_id": source_id, "url": url, "title": page.get("title") or titles.get(url) or "",
+                        **({"source_role": "input_article", "independent": False} if is_input else {"independent": True})})
+        if is_input:
+            for item in passages:
+                if item["source_id"] == source_id:
+                    item["source_role"], item["independent"] = "input_article", False
+    record["reading"] = {
+        "version": adaptive_reading.VERSION, "citation_protocol": "evidence_id",
+        "config": dict(adaptive_reading.PRODUCT), "pages_read": len(readable), "pieces": len(passages),
+        "evidence_chars": (packet or {}).get("evidence_chars", 0), "estimated_tokens": (packet or {}).get("estimated_tokens", 0),
+        "omitted": len((packet or {}).get("omitted") or []),
+    }
+    return [by_id[item["source_id"]] for item in sources], passages, sources
 
 
 def _bind_citations(refs: list[dict[str, Any]], pages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:

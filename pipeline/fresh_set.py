@@ -44,6 +44,14 @@ SETS: dict[str, dict[str, Any]] = {
         "dir": ROOT / "data/dev/eval/fresh_set_v4",
         "systems": ("iterative", "iterative_coverage"),
     },
+    # Independent blind test of FACTTHREAD_ADAPTIVE_READING (2026-11-30): production with the flag off vs on, same
+    # entry point. DRAFT: candidates.json is id + claim only; labels stay outside the repo until Nancy confirms them
+    # and the manifest + protocol are frozen. While "draft" is set, validate/load/freeze/status never read a sheet.
+    "fresh_set_v5": {
+        "dir": ROOT / "data/dev/eval/fresh_set_v5",
+        "systems": ("production_flag_off", "production_flag_on"),
+        "draft": True,
+    },
 }
 SET_NAMES = tuple(SETS)
 # Module defaults stay on v1 so existing tests that patch SET_DIR keep working.
@@ -152,9 +160,15 @@ def check(candidates: dict[str, Any], rows: list[dict[str, str]]) -> dict[str, A
     return {"labels": labels, "problems": problems, "unlabelled": unlabelled, "counts": counts, "n": len(cases)}
 
 
+def is_draft(name: str) -> bool:
+    return bool(SETS.get(name, {}).get("draft"))
+
+
 def validate(set_dir: Path | None = None, set_name: str | None = None) -> dict[str, Any]:
     """Read and check; raise FreshSetError unless every claim has a valid human_label."""
     name, _, _ = spec(set_name, set_dir)
+    if is_draft(name):
+        raise FreshSetError(f"{name} is DRAFT (labels not confirmed, manifest not frozen); refusing to run")
     p = _paths(set_dir, set_name)
     candidates = read_candidates(p["candidates"])
     result = check(candidates, read_sheet(p["sheet"]))
@@ -226,6 +240,8 @@ def reserve_run(system: str, run_dir: Path, set_dir: Path | None = None, set_nam
     p = _paths(set_dir, set_name)
     if system not in allowed:
         raise FreshSetError(f"system {system!r} is not pre-registered for {name} (allowed: {', '.join(allowed)})")
+    if is_draft(name):
+        raise FreshSetError(f"{name} is DRAFT (labels not confirmed, manifest not frozen); refusing to run")
     ledger = _load_json(p["ledger"], {"runs": []})
     here = str(Path(run_dir).resolve())
     for entry in ledger["runs"]:
@@ -241,6 +257,9 @@ def status(set_dir: Path | None = None, set_name: str | None = None) -> str:
     name, _, _ = spec(set_name, set_dir)
     p = _paths(set_dir, set_name)
     candidates = read_candidates(p["candidates"])
+    if is_draft(name):
+        return (f"{name}: DRAFT, {len(candidates['cases'])} blind claims (id + claim only); labels are held outside the repo "
+                "until confirmed and frozen\nNOT ready (the evaluation will refuse to run)")
     result = check(candidates, read_sheet(p["sheet"]))
     lines = [f"{name}: {len(result['labels'])}/{result['n']} claims labelled "
              f"(supported {result['counts']['supported']}, refuted {result['counts']['refuted']}, "

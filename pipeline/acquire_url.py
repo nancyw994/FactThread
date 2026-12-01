@@ -213,6 +213,38 @@ def _unfinished(row: dict[str, Any], status: str, reason: str) -> dict[str, Any]
     }
 
 
+ADAPTIVE_PACKET = "adaptive-reading-1"  # == adaptive_reading.VERSION (checked by tests; no import here)
+CITATION_PROTOCOLS = ("shipped", "evidence_id")
+
+
+def _check_protocol(rows: list[dict[str, Any]], protocol: str) -> None:
+    """Adaptive packet <=> Evidence-ID. Pilot arm B (adaptive packet + legacy citations, STOP) and an untested
+    Evidence-ID-only mode are refused before any model call."""
+    if protocol not in CITATION_PROTOCOLS:
+        raise ValueError(f"unknown citation protocol {protocol!r}")
+    for row in rows:
+        adaptive = row.get("evidence_packet") == ADAPTIVE_PACKET
+        if adaptive != (protocol == "evidence_id"):
+            raise ValueError("adaptive reading and Evidence-ID citations are only used together (FACTTHREAD_ADAPTIVE_READING)")
+
+
+def _judge_with_ids(row: dict[str, Any], bodies: dict[str, str], pages: list[dict[str, Any]],
+                    counted: Callable[[str, str], str], meter: Any) -> dict[str, Any]:
+    import evidence_ids
+    import judge_evidence
+
+    calls = [0]
+
+    def tagged(system: str, user: str) -> str:
+        if meter is not None:
+            meter.purpose = "initial" if calls[0] == 0 else "repair"
+        calls[0] += 1
+        return counted(system, user)
+
+    meta = [{key: page.get(key) for key in ("source_id", "content_sha256", "final_url")} for page in pages]
+    return evidence_ids.judge_with_ids(row, bodies, complete=tagged, pages=meta, max_repairs=judge_evidence.MAX_REPAIRS)
+
+
 def judge_acquired(
     acquired: dict[str, Any],
     *,
@@ -223,13 +255,20 @@ def judge_acquired(
     complete: Callable[[str, str], str] | None = None,
     sleeper: Callable[[float], None] = time.sleep,
     rng: Callable[[], float] = random.random,
+    citation_protocol: str = "shipped",
 ) -> dict[str, Any]:
     """Judge ready URL rows with the existing judge. Human labels are not sent.
 
     A rate limit is retried once after Retry-After or bounded backoff. A second
     consecutive limit stops the batch and leaves the later claims pending.
+
+    ``citation_protocol="evidence_id"`` (only with ``FACTTHREAD_ADAPTIVE_READING``): rows built from the adaptive
+    packet are judged with ``evidence_ids.judge_with_ids`` through the same call wrapper, meter, repair budget
+    (``judge_evidence.MAX_REPAIRS``) and rate-limit handling. The two come only together (``_check_protocol``).
     """
     import judge_evidence
+
+    _check_protocol(acquired["claims"], citation_protocol)
 
     if judge == "llm":
         client = judge_evidence._llm_client()
@@ -274,14 +313,17 @@ def judge_acquired(
             continue
         before = len(meter.calls) if meter is not None else 0
         try:
-            result = judge_evidence.judge_one(
-                row,
-                bodies,
-                judge=judge,
-                complete=counted if bound is not None else None,
-                model=chosen,
-                meter=meter,
-            )
+            if citation_protocol == "evidence_id" and judge == "llm":
+                result = _judge_with_ids(row, bodies, acquired["pages"], counted, meter)
+            else:
+                result = judge_evidence.judge_one(
+                    row,
+                    bodies,
+                    judge=judge,
+                    complete=counted if bound is not None else None,
+                    model=chosen,
+                    meter=meter,
+                )
         except RuntimeError as exc:
             limited, wait = _rate_limit_wait(exc)
             if not limited:

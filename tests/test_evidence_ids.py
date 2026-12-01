@@ -374,15 +374,20 @@ class AuditStillAppliesTests(unittest.TestCase):
 
 class IsolationTests(unittest.TestCase):
     def test_no_shipped_module_imports_the_experiment(self) -> None:
+        # Production integration (2026-11-30): exactly one lazy import, inside acquire_url._judge_with_ids, reached only
+        # for rows built from the adaptive packet (FACTTHREAD_ADAPTIVE_READING on; tests/test_adaptive_integration.py).
         hits = []
         for folder in ("pipeline", "web"):
             for path in sorted((ROOT / folder).glob("*.py")):
                 if path.name == "evidence_ids.py":
                     continue
-                if re.search(r"\bevidence_ids\s+import|\bimport\s+evidence_ids\b|from\s+evidence_ids\b",
-                             path.read_text(encoding="utf-8")):
-                    hits.append(path.name)
-        self.assertEqual(hits, [])
+                lines = path.read_text(encoding="utf-8").splitlines()
+                for number, line in enumerate(lines):
+                    if re.search(r"\bevidence_ids\s+import|\bimport\s+evidence_ids\b|from\s+evidence_ids\b", line):
+                        owner = next((re.match(r"def (\w+)", above).group(1) for above in reversed(lines[:number])
+                                      if re.match(r"def \w+", above)), None)
+                        hits.append((path.name, line.startswith((" ", "\t")), owner))
+        self.assertEqual(hits, [("acquire_url.py", True, "_judge_with_ids")])
 
     def test_no_environment_flag_and_none_in_env_files(self) -> None:
         source = (ROOT / "pipeline" / "evidence_ids.py").read_text(encoding="utf-8")

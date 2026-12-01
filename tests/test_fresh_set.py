@@ -793,5 +793,93 @@ class V4LedgerAndEvalGateTests(unittest.TestCase):
         self.assertEqual(json.loads((self.dir / "labels_frozen.json").read_text())["version"], "fresh_set_v4")
 
 
+# sha256 of (spec, to_eval_doc(validate()), status(), sheet sha256) for v1-v4, computed with HEAD 1141e71's
+# pipeline/fresh_set.py (before fresh_set_v5 was registered) against the same data/ directory.
+V1_V4_DIGESTS = {
+    "fresh_set_v1": "834d3cdd10d571a7ee3c6d3f09f80e4ee21deb49cce9cd309985e4d5bdbab813",
+    "fresh_set_v2": "29fdcd0f4e9ead12dcb0b1acc98248f0e1066cfb576bb9543c93ea78c3bb776d",
+    "fresh_set_v3": "e386f64e8b389488fec1f121a488f6c2f1ab81c94edfbbff32ad82d41b3a7d63",
+    "fresh_set_v4": "ef16c7bba8eefaa3048c5287fe5a0725931516941e1754f82aad8ed44b976763"
+}
+
+
+def _digest(name: str) -> str:
+    import hashlib
+
+    n, d, systems = fresh_set.spec(name)
+    row = {"spec": [n, d.name, list(systems)]}
+    try:
+        row["doc"] = fresh_set.to_eval_doc(fresh_set.validate(set_name=name))
+    except fresh_set.FreshSetError as exc:
+        row["error"] = str(exc)
+    try:
+        row["status"] = fresh_set.status(set_name=name)
+    except fresh_set.FreshSetError as exc:
+        row["status_error"] = str(exc)
+    row["sheet_sha256"] = fresh_set.sheet_sha256(set_name=name)
+    return hashlib.sha256(json.dumps(row, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+class FreshSetV5DraftTests(unittest.TestCase):
+    """v5 (adaptive-reading blind test) is registered as DRAFT; v1-v4 loading is unchanged."""
+
+    V5 = ROOT / "data/dev/eval/fresh_set_v5"
+
+    @unittest.skipUnless(all((ROOT / f"data/dev/eval/{n}/labelling_sheet.csv").exists() for n in V1_V4_DIGESTS),
+                         "v1-v4 sheets not on this machine")
+    def test_v1_to_v4_loads_are_unchanged(self) -> None:
+        for name, digest in V1_V4_DIGESTS.items():
+            with self.subTest(set=name):
+                self.assertEqual(_digest(name), digest)
+
+    def test_v1_to_v4_registry_entries_are_unchanged(self) -> None:
+        self.assertEqual(list(fresh_set.SETS)[:4], ["fresh_set_v1", "fresh_set_v2", "fresh_set_v3", "fresh_set_v4"])
+        self.assertEqual({n: fresh_set.SETS[n]["systems"] for n in list(fresh_set.SETS)[:4]}, {
+            "fresh_set_v1": ("direct", "shipped", "iterative"),
+            "fresh_set_v2": ("iterative", "iterative_subspan", "iterative_both"),
+            "fresh_set_v3": ("iterative", "iterative_fallback"),
+            "fresh_set_v4": ("iterative", "iterative_coverage")})
+        self.assertFalse(any(fresh_set.is_draft(n) for n in list(fresh_set.SETS)[:4]))
+        self.assertEqual(fresh_set.SET_NAME, "fresh_set_v1")
+
+    def test_v5_is_registered_as_a_draft_with_the_two_production_systems(self) -> None:
+        name, directory, systems = fresh_set.spec("fresh_set_v5")
+        self.assertEqual(directory, self.V5)
+        self.assertEqual(systems, ("production_flag_off", "production_flag_on"))
+        self.assertTrue(fresh_set.is_draft(name))
+        self.assertIn("fresh_set_v5", eval_hard.fresh_set.SET_NAMES)
+
+    @unittest.skipUnless((ROOT / "data/dev/eval/fresh_set_v5/candidates.json").exists(), "v5 candidates not on this machine")
+    def test_v5_candidates_are_blind_and_exposed_without_labels(self) -> None:
+        doc = fresh_set.read_candidates(self.V5 / "candidates.json")
+        self.assertEqual(len(doc["cases"]), 40)
+        self.assertTrue(all(set(case) == {"id", "claim"} for case in doc["cases"]))
+        self.assertEqual(len({case["id"] for case in doc["cases"]}), 40)
+        self.assertIn("DRAFT", doc["status"])
+        self.assertEqual(set(doc), {"version", "status", "role", "drafted_on", "note", "cases"})
+        text = json.dumps(doc["cases"]).lower()
+        for leak in ("human_label", "proposed_label", "gold", "rationale", "evidence_url", "drafter_suggestion"):
+            self.assertNotIn(leak, text)
+        for name in ("labelling_sheet.csv", "labels_frozen.json", "runs_ledger.json"):
+            self.assertFalse((self.V5 / name).exists(), name)
+        self.assertIn("DRAFT, 40 blind claims", fresh_set.status(set_name="fresh_set_v5"))
+
+    def test_v5_refuses_validate_freeze_load_and_runs_while_draft_even_with_a_sheet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            _write_set(d, ["supported", "refuted"])
+            with mock.patch.dict(fresh_set.SETS["fresh_set_v5"], {"dir": d}):
+                for call in (lambda: fresh_set.validate(set_name="fresh_set_v5"),
+                             lambda: fresh_set.freeze(set_name="fresh_set_v5"),
+                             lambda: fresh_set.load_for_run(set_name="fresh_set_v5"),
+                             lambda: fresh_set.reserve_run("production_flag_on", d / "run", set_name="fresh_set_v5")):
+                    with self.assertRaisesRegex(fresh_set.FreshSetError, "DRAFT"):
+                        call()
+                self.assertEqual(sorted(p.name for p in d.iterdir()), ["candidates.json", "labelling_sheet.csv"])
+                with self.assertRaises(SystemExit):
+                    eval_hard.load_cases("fresh_set_v5")
+                self.assertEqual(fresh_set.main(["validate", "--set", "fresh_set_v5"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

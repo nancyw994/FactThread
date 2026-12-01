@@ -212,19 +212,24 @@ class StatusAndCitationTests(unittest.TestCase):
 
 class IsolationTests(unittest.TestCase):
     def test_no_shipped_module_imports_the_experiment(self) -> None:
+        # Production integration (2026-11-30): exactly one lazy import, inside search_evidence._adaptive_packet, which
+        # runs only when FACTTHREAD_ADAPTIVE_READING is on (see tests/test_adaptive_integration.py). Nothing else.
         hits = []
         for folder in ("pipeline", "web"):
             for path in sorted((ROOT / folder).glob("*.py")):
                 if path.name in ("adaptive_reading.py", "eval_adaptive_reading.py"):
                     continue
-                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                owner = {id(inner): fn.name for fn in ast.walk(tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+                         for inner in ast.walk(fn)}
+                for node in ast.walk(tree):
                     names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
                         [node.module or ""] if isinstance(node, ast.ImportFrom) else []
                     if any(n.split(".")[-1] == "adaptive_reading" or n.startswith("adaptive_reading") for n in names):
-                        hits.append(path.name)
+                        hits.append((path.name, owner.get(id(node))))
                     if isinstance(node, ast.Constant) and node.value == "adaptive_reading":
-                        hits.append(path.name)  # importlib-style
-        self.assertEqual(hits, [])
+                        hits.append((path.name, "importlib"))  # importlib-style
+        self.assertEqual(hits, [("search_evidence.py", "_adaptive_packet")])
 
     def test_document_reading_and_evidence_id_isolation_hold(self) -> None:
         source = (ROOT / "pipeline" / "adaptive_reading.py").read_text(encoding="utf-8")
