@@ -78,7 +78,8 @@ class FlagOffIsByteIdentical(unittest.TestCase):
         import subprocess
 
         code = ("import sys; sys.path[:0]=['pipeline','web','tests']; import adaptive_scenarios as sc; sc.run_all(); "
-                "print(sorted(m for m in ('adaptive_reading','evidence_ids','document_reading') if m in sys.modules))")
+                "print(sorted(m for m in ('adaptive_reading','evidence_ids','document_reading','citation_hygiene',"
+                "'citation_quality') if m in sys.modules))")
         out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=_env(None), capture_output=True, text=True, timeout=120)
         self.assertEqual(out.returncode, 0, out.stderr[-2000:])
         self.assertEqual(out.stdout.strip().splitlines()[-1], "[]")
@@ -90,8 +91,9 @@ class OneFlagBothChanges(unittest.TestCase):
         self.assertEqual(acquire_url.ADAPTIVE_PACKET, adaptive_reading.VERSION)
 
     def test_product_is_d6k_with_every_value_explicit(self) -> None:
+        # D6k (pilot arm C) + P1 citation hygiene (Nancy 2026-11-30); hygiene is the only addition.
         self.assertEqual(adaptive_reading.PRODUCT, {"mode": "complementary", "full_short": True, "short_page_chars": 6000,
-                                                    "k": 3, "global_chars": 12000, "token_budget": 9000})
+                                                    "k": 3, "global_chars": 12000, "token_budget": 9000, "hygiene": True})
         seen = {}
         with patch.object(adaptive_reading, "build_packet", lambda claim, pages, **kw: seen.update(kw) or {"pieces": []}):
             self.assertIsNone(adaptive_reading.packet_if_enabled("c", [], env={}))

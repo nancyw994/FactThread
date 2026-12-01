@@ -36,6 +36,14 @@ production check path to the D6k packet (``PRODUCT``) AND the Evidence-ID citati
 ``search_evidence._judge_record`` imports this module lazily inside the flag branch (LLM judge only) and
 ``acquire_url.judge_acquired`` refuses an adaptive packet without Evidence-ID (and Evidence-ID without an adaptive
 packet), so adaptive reading with legacy citations (pilot arm B, STOP) cannot be configured. Flag off: not imported.
+
+Citation hygiene (P1, ``citation_hygiene.VERSION``, Nancy 2026-11-30; ``hygiene=True`` in ``PRODUCT`` only): every
+candidate piece (shipped primary, complementary pool candidates and the full short page; complementary mode only) is
+passed through ``citation_hygiene.trim`` BEFORE selection and packing, so navigation, consent/ads, reference lists
+and leading raw infobox markup at a piece's edges are not sent, and an all-boilerplate piece does not take a slot.
+The trimmed piece is still the exact slice ``body[start:end]`` (new offsets), so Evidence-IDs are computed from the
+new offsets by ``evidence_ids.build_spans`` as before. Every trim/drop is listed in ``packet["hygiene_log"]``.
+``hygiene=False`` (the default of ``build_packet``) reproduces the pilot / v5 packets exactly.
 """
 
 from __future__ import annotations
@@ -43,6 +51,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 
 import acquire_url
+import citation_hygiene
 import document_reading as dr
 import failure_modes as fm
 import iterative
@@ -82,16 +91,38 @@ def _piece(body: str, start: int, end: int, role: str, rank: int, selector: str)
     return {"start": start, "end": end, "quote": body[start:end], "role": role, "rank": rank, "selector": selector}
 
 
+def _clean(body: str, start: int, end: int, log: list[dict[str, Any]] | None, what: str) -> tuple[int, int] | None:
+    """Hygiene-trimmed bounds (``log`` given) or the original bounds (``log`` None, hygiene off)."""
+    if log is None:
+        return start, end
+    out = citation_hygiene.trim(body, start, end)
+    if out["action"] != "kept":
+        log.append({"piece": what, "start": start, "end": end, "new_start": out["start"], "new_end": out["end"],
+                    "action": out["action"], "reasons": out["reasons"], "chars_removed": out["chars_removed"]})
+    return None if out["action"] == "dropped" else (out["start"], out["end"])
+
+
 def _complementary(claim: str, body: str, primary: dict[str, Any] | None, k: int,
-                   covered: set[str], chosen_tokens: list[set[str]]) -> list[dict[str, Any]]:
+                   covered: set[str], chosen_tokens: list[set[str]],
+                   log: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     cterms = set(fm.key_terms(claim))
     chosen: list[dict[str, Any]] = []
     if primary is not None:
-        chosen.append(_piece(body, primary["start"], primary["end"], "passage", 0, "shipped"))
-        covered |= facets(primary["quote"])
-        chosen_tokens.append(set(ranked.tokenize(primary["quote"])))
+        bounds = _clean(body, primary["start"], primary["end"], log, "primary")
+        if bounds is not None:
+            first = _piece(body, *bounds, "passage", 0, "shipped")
+            chosen.append(first)
+            covered |= facets(first["quote"])
+            chosen_tokens.append(set(ranked.tokenize(first["quote"])))
     pool = []
     for pos, unit in enumerate(ranked.rank(claim, body, "rrf")[:POOL]):
+        if log is not None:  # hygiene on: candidates are judged on their trimmed text; all-boilerplate ones never compete
+            if not _exact_slice(body, unit):
+                continue
+            bounds = _clean(body, unit["start"], unit["end"], log, f"complementary_rrf_{pos}")
+            if bounds is None:
+                continue
+            unit = {**unit, "start": bounds[0], "end": bounds[1], "text": body[bounds[0]:bounds[1]]}
         f = facets(unit["text"])
         gated = ranked.passes_gate(claim, unit["text"])
         pool.append((pos, unit, f, gated, set(ranked.tokenize(unit["text"]))))
@@ -124,8 +155,10 @@ def _exact_slice(body: str, unit: Mapping[str, Any]) -> bool:
 
 
 def page_passages(claim: str, page: Mapping[str, Any], mode: str, k: int = PASSAGES_PER_PAGE, *,
-                  covered: set[str] | None = None, chosen_tokens: list[set[str]] | None = None) -> list[dict[str, Any]]:
-    """Ranked, non-overlapping passages of one readable page, rank 0 first."""
+                  covered: set[str] | None = None, chosen_tokens: list[set[str]] | None = None,
+                  hygiene_log: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Ranked, non-overlapping passages of one readable page, rank 0 first. ``hygiene_log`` (a list) turns P1
+    citation hygiene on and receives one entry per trimmed or dropped piece; None (default) leaves pieces as they are."""
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}; use one of {MODES}")
     body, sid = page["body"], page["source_id"]
@@ -140,15 +173,19 @@ def page_passages(claim: str, page: Mapping[str, Any], mode: str, k: int = PASSA
         return [_piece(body, p["start"], p["end"], "passage", i, p.get("selector") or ("shipped" if i == 0 else "rrf"))
                 for i, p in enumerate(items)]
     return _complementary(claim, body, primary, k, covered if covered is not None else set(),
-                          chosen_tokens if chosen_tokens is not None else [])
+                          chosen_tokens if chosen_tokens is not None else [], hygiene_log)
 
 
 def build_packet(claim: str, pages: Iterable[Mapping[str, Any]], *, mode: str = "complementary",
                  full_short: bool = True, short_page_chars: int = SHORT_PAGE_CHARS, k: int = PASSAGES_PER_PAGE,
-                 global_chars: int = GLOBAL_CHARS, token_budget: int = TOKEN_BUDGET) -> dict[str, Any]:
-    """One judge packet for a claim within the global budget, with per-page readings and an omitted list."""
+                 global_chars: int = GLOBAL_CHARS, token_budget: int = TOKEN_BUDGET,
+                 hygiene: bool = False) -> dict[str, Any]:
+    """One judge packet for a claim within the global budget, with per-page readings and an omitted list.
+    ``hygiene=True`` (complementary mode) applies P1 citation hygiene to every candidate piece (module docstring)."""
     if short_page_chars < 1 or global_chars < 1 or token_budget < 1:
         raise ValueError("thresholds and budgets must be positive")
+    if hygiene and mode != "complementary":
+        raise ValueError("citation hygiene is wired for the complementary (D6k) mode only")
     pages = list(pages)
     prompt_chars = dr._prompt_chars()
     covered: set[str] = set()
@@ -156,6 +193,7 @@ def build_packet(claim: str, pages: Iterable[Mapping[str, Any]], *, mode: str = 
     cands: dict[int, list[dict[str, Any]]] = {}
     full: dict[int, dict[str, Any]] = {}
     status: dict[int, str] = {}
+    hygiene_log: list[dict[str, Any]] = []
     for i, page in enumerate(pages):
         code = dr._failure(page)
         if code:
@@ -164,9 +202,15 @@ def build_packet(claim: str, pages: Iterable[Mapping[str, Any]], *, mode: str = 
         if page.get("truncated"):
             status[i] = "not_read_fetch_truncated"  # same as the shipped selector
             continue
-        cands[i] = page_passages(claim, page, mode, k, covered=covered, chosen_tokens=chosen_tokens)
+        page_log: list[dict[str, Any]] | None = [] if hygiene else None
+        cands[i] = page_passages(claim, page, mode, k, covered=covered, chosen_tokens=chosen_tokens,
+                                 hygiene_log=page_log)
         if full_short and len(page["body"]) <= short_page_chars:
-            full[i] = _piece(page["body"], 0, len(page["body"]), "full_document", 0, "full_short_page")
+            bounds = _clean(page["body"], 0, len(page["body"]), page_log, "full_short_page")
+            if bounds is not None:
+                full[i] = _piece(page["body"], *bounds, "full_document", 0, "full_short_page")
+        for entry in page_log or []:
+            hygiene_log.append({"page": i, "source_id": page["source_id"], **entry})
     picked: dict[int, list[dict[str, Any]]] = {i: [] for i in cands}
     omitted: list[dict[str, Any]] = []
     used = {"chars": 0, "spans": 0}
@@ -199,7 +243,7 @@ def build_packet(claim: str, pages: Iterable[Mapping[str, Any]], *, mode: str = 
             picked[i] = [piece]
             upgraded.add(i)
         else:
-            omitted.append({"page": i, "source_id": pages[i]["source_id"], "start": 0, "end": len(piece["quote"]),
+            omitted.append({"page": i, "source_id": pages[i]["source_id"], "start": piece["start"], "end": piece["end"],
                             "chars": len(piece["quote"]), "role": "full_document", "rank": 0, "reason": "global_budget"})
     for r in range(1, max((len(c) for c in cands.values()), default=0)):   # tier 2..: round-robin by rank
         for i in sorted(cands):
@@ -230,6 +274,7 @@ def build_packet(claim: str, pages: Iterable[Mapping[str, Any]], *, mode: str = 
         "estimator": plan["estimator"], "readings": readings, "omitted": omitted, "plan": plan,
         "evidence_chars": used["chars"], "judge_calls": plan["judge_calls"],
         "estimated_tokens": plan["estimated_tokens_total"],
+        **({"hygiene": citation_hygiene.VERSION, "hygiene_log": hygiene_log} if hygiene else {}),
     }
 
 
@@ -244,8 +289,10 @@ ARMS = {
 # Production configuration "D6k" (pilot arm C, Nancy 2026-11-30): every value explicit, none taken from the
 # diagnostic defaults above (SHORT_PAGE_CHARS stays 12,000 for the offline diagnostics only). Used only together
 # with the Evidence-ID citation protocol (search_evidence._judge_record -> acquire_url.judge_acquired), never alone.
+# ``hygiene`` (P1 citation hygiene, Nancy 2026-11-30) is the only addition to the pilot-C values; with it False the
+# packet is byte-for-byte the v5 Candidate packet (checked by the offline replay).
 PRODUCT = {"mode": "complementary", "full_short": True, "short_page_chars": 6000, "k": 3,
-           "global_chars": 12000, "token_budget": 9000}
+           "global_chars": 12000, "token_budget": 9000, "hygiene": True}
 
 
 def packet_if_enabled(claim: str, pages: Iterable[Mapping[str, Any]], *, env: Mapping[str, str] | None = None,

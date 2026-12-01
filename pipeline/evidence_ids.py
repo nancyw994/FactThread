@@ -27,6 +27,7 @@ a correct verdict can be lost to a transcription slip (Phase 0.5: 7/158 verbatim
 Isolation: no shipped module imports this file, there is no environment flag, and ``verdicts.assess``, the claim
 card, ``search_evidence`` and ``config/prompts/judge_evidence.md`` are unchanged. Turning it on for real judge calls
 needs Nancy's approval (it is a judge prompt change; see ``PROMPT_DELTA``).
+(Since the 2026-11-30 integration ``acquire_url`` calls ``judge_with_ids`` when the adaptive-reading flag is on.)
 
 Granularity trade-off: an ID cites a whole supplied span (a selected paragraph), never a sub-sentence. That removes
 offset errors by construction but cannot point at one sentence inside a long passage.

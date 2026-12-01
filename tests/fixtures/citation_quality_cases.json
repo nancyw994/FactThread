@@ -1,0 +1,324 @@
+{
+ "_note": "Hand-written SYNTHETIC fixtures (fictional places, people, organisations and example.* sites; no copied web page text and no model output). Each entry reproduces the structure of one v5 development case (same keys fsNN) so that P1 hygiene gives the same keep/trim/drop action and reasons and P2/P3 give the same warnings. Development fixtures: the P1-P3 heuristics were written while looking at the original cases, so passing them is not evidence of generalisation. See tests/fixtures/README.md.",
+ "hygiene": {
+  "fs13_E2_infobox_wikitext": "[[Port Edrin]]\"},\"dean\":{\"wt\":\"[[Halvard Ruun]]\"},\"vicedean\":{\"wt\":\"[[Teodor Lasky]]\"},\"chancellor\":{\"wt\":\"[[Mirela Oss]]\"},\"senior_elder\":{\"wt\":\"[[Bram Keteli]]\"},\"senior_deacon\":{\"wt\":\"[[Ines Varga-Holt]]\"},\"secretary\":{\"wt\":\"[[Otto Prell]]\"},\"electors\":{\"wt\":\"121 ([[Electors in the 2031 synod|list]])\"},\"candidates\":{\"wt\":\"See {{lang|vl|[[#Front-runners|front-runners]]}}\"},\"ballots\":{\"wt\":\"4\"},\"primate_elected\":{\"wt\":\"[[Aldren Voss]]\"},\"nametaken\":{\"wt\":\"Aldren II\"},\"image\":{\"wt\":\"Aldren II (13 October 2031) (cropped).jpg\"},\"prevsynod_year\":{\"wt\":\"2019\"},\"prevsynod_link\":{\"wt\":\"2019 synod\"},\"nextsynod_year\":{\"wt\":\"\"},\"nextsynod_link\":{\"wt\":\"\"}},\"i\":0}}]}'> Synod of Velmora\nMay 2031\n Dates and location 7–8 May 2031\n Hall of Lamps , Old Cloister ,\n Port Edrin Key officials Dean Halvard Ruun Sub-dean Teodor Lasky Chancellor Mirela Oss Senior elder Bram Keteli Senior deacon Ines Varga-Holt Secretary Otto Prell Election Electors 121 ( list ) Candidates See front-runners Ballots 4 Elected primate Aldren Voss\nName taken: Aldren II ←   2019\n A synod was held on 7 and 8 May 2031 to elect a new primate to succeed Corvin , who had died on 21 April 2031.",
+  "fs09_E1_infobox_wikitext_caption": "48|cm}}/s\"},\"native_name\":{\"wt\":\"{{Lang|vl|Velmora drenna 2031}}\"},\"native_name_lang\":{\"wt\":\"vl\"}},\"i\":0}}]}'> 2031 Velmora earthquake Velmora drenna 2031 From top, left to right : Market street in Darrow damaged by a fire Collapsed Tarn footbridge near Holm The collapsed Civic Records Office building in Port Edrin A collapsed building in Darrow Relief aircraft delivering aid, under Operation Lantern Velmora Seismic Service</span>\"}]]}'>VSS ShakeMap UTC   time 2031-03-28 06:20:52 ISC   event 900112233 VSS- National Catalogue Local   date 28   March   2031 Local   time 12:50:52 VLT ( UTC+6:30 ) Duration 80 seconds (rupture process) Magnitude Moment mag.",
+  "fs39_news_nav_prefix": "https://p.news.example/p/4abcd Prefer VT on Google How did Velmorans vote in the 2031 parliamentary election? Image: VT Advertisement The  Velmoran election on February 23  saw a record-breaking voter turnout of 81.4%, according to the Electoral Board. That's a significant increase from 74.2% in 2026, and the highest voter participation since reunification in 1994. The high voter turnout is an indicator of the public's heightened concern  about the country's current economic outlook after the coalition government collapsed in November.",
+  "fs03_reference_list": "Velmora Wire . Retrieved March 4, 2031 .\n ↑ \"Harbor Lander Completes Structure Ahead of Moon Landing\" . news.example (Press release) . Retrieved May 13, 2030 .\n ↑ \"The Harbor Lander is Assembled\" . trade.example . October 16, 2029.\n ↑ \"Space Office Selects Harbor Aerospace for Lunar Delivery\" (Press release). Velmora Space Office. February 4, 2027. Archived from the original on February 4, 2027 . Retrieved March 5, 2027 . This article incorporates text from this source.\n ↑ Ostrander, Lena; Pike, Dorian (August 8, 2031). \"The Landing that Made Port Edrin History\" . Campus Quarterly . Retrieved August 26, 2031 .\n ↑ Merrow, Lise. \"Harbor Lander, a Private Spacecraft, Sticks Its Landing\" . Science Weekly . Retrieved March 2, 2031 .\n ↑ Fenn, Joel J.",
+  "fs04_wikipedia_footer": "Retrieved from \" https://wiki.example/w/index.php?title=2031_Harbor_Cup_final&oldid=1000000001 \"\n Categories : 2031 Harbor Cup Harbor Cup finals Football matches in Velmora 21st century in Port Edrin July 2031 sports events in Velmora Football competitions in Port Edrin Rovers F.C. matches Port Edrin United matches 2030–31 in Velmoran football Hidden categories: Articles with short description Short description matches Wikidata Use British English from October 2030 Use dmy dates from July 2031 Short description is different from Wikidata",
+  "fs01_prize_page_nav_consent": "Skip to content\n\n Varnholt Prize\n\n Toggle Mobile Menu\n\n Prizes & laureates\n\n About\n\n Stories\n Educational\n Events & museums\n\n Varnholt Prize in Chemistry 2031\n\n Summary\n\n Laureates Mira Selt\n\n Facts\n\n Prize lecture\n\n Prize presentation\n\n Prize diploma\n\n Interview\n\n Photo gallery\n\n Other resources\n\n Jonas Brekke\n\n Ada Ilsen\n\n Prize announcement\n\n Press release\n\n Popular information\n\n Advanced information\n\n Award ceremony speech\n\n Award ceremony video\n\n Podcast\n\n Share this\n\n Facebook\n\n X\n\n LinkedIn\n\n Email this page\n\n Mira Selt\n\n Facts\n\n Navigate to:\n Summary -- Facts -- Prize lecture -- Prize presentation -- Prize diploma -- Interview -- Photo gallery -- Other resources - Jonas Brekke - Ada Ilsen Prize announcement Press release Popular information Advanced information Award ceremony speech Award ceremony video Podcast\n\n © Varnholt Prize Outreach. Photo: Lio Marsh\n\n Mira Selt\n\n Varnholt Prize in Chemistry 2031\n\n Born: 4 July 1961, Darrow, Velmora\n\n Affiliation at the time of the award:\n Darrow University, Darrow, Velmora\n\n Prize motivation: “for the development of porous lattice crystals”\n\n Prize share: 1/3\n\n Work\n\n Porous lattice crystals (PLCs) are materials in which metal ions and long carbon chains form crystals with open channels. By changing the building blocks, chosen gases can be captured and held inside the channels. Building on early work by Jonas Brekke, Mira Selt showed around 2010 that such crystals stay stable when the channels are empty, and that they can breathe, changing shape as gases enter and leave. The crystals are now tested for drawing water from desert air and for storing hydrogen.\n\n Mira Selt\n\n Varnholt Prize in Chemistry 2031\n\n Born: 4 July 1961\n\n To learn more\n\n Prize announcement\n\n Press release\n\n Popular information\n\n Advanced information\n\n Manage Consent\n\n This site uses small files on your device to remember settings and to count visits. Agreeing lets us store such data; refusing may switch off some features.\n\n Functional\n\n Functional\n\n Always active\n\n Preferences\n\n Preferences\n\n Statistics\n\n Statistics\n\n Marketing\n\n Marketing\n\n Manage options\n Manage services\n Manage {vendor_count} vendors\n Read more about these purposes\n\n Accept\n Deny\n View preferences\n Save preferences\n View preferences\n\n {title}\n {title}\n {title}\n\n Manage consent\n\n Manage consent",
+  "fs04_sports_page_nav_footer": "Skip to main content Skip to navigation SportsDesk Football Basketball Hockey More Sports Watch Fantasy Where to Watch Harbor Cup, Final Rovers Rovers ROV 3 FT Port Edrin United PEU PEU 0 Ana Brel - 22', 30' Teo Marr - 43' Iko Dane - 85' Rovers v Port Edrin United\n\n Gamecast Recap Commentary Formations & Lineups\n\n 4-2-3-1 4-3-3 Teo Marr 1 Holm Brel 2 Sato Kerr Lund Okafor Vane Pratt Ruiz Substitutions #17 A. Sorn #8 E. Fenn 61' #9 L. Dace #20 Teo Marr 67' Bench #19 M. Sarro #15 N. Jansen #44 G. Slov Match Leaders\n\n ROV PEU Total Shots 4 A. Brel M 2 SOG, 2 G 4 2 D. Doye F 1 SOG, 0 G 2 Accurate Passes 27 M. Gust D 32 PASS 27 91 Vito M 101 PASS 91 Saves 6 R. Sand G 0 GA 6 2 G. Donn G 3 GA 2 Game Information\n\n Harbor Stadium\n\n Port Edrin, Velmora\n\n Where to Watch\n\n VTV Sport Match Officials\n\n Referee: Ilka Faro\n\n Rovers win the Harbor Cup as Brel double stuns Port Edrin United. Ana Brel scored twice in eight minutes and set up a third as Rovers beat Port Edrin United 3-0 in the final in front of 41,000 fans. Port Edrin United never recovered after the second goal and managed one shot on target all evening.\n\n Pundit: We might as well let robots referee the derby 2M\n\n All Harbor Cup News Terms of Use Privacy Policy Your Privacy Choices Interest-Based Ads Contact Us Ad Sales Work for SportsDesk Corrections Betting advice: play responsibly and call the national helpline if you need support. 18+ only. Copyright: © 2031 SportsDesk Media Group. All rights reserved.",
+  "fs17_mla_style_line": "MLA style: The 2031 chemistry prize – Mira Selt. VarnholtPrize.example. Varnholt Prize Outreach 2032. Mon. 30 Nov 2032. <https://prize.example/the-2031-chemistry-prize-mira-selt/>",
+  "fs04_club_short": "Rovers are champions! And this time it is continental, after Ana Brel inspired us to an incredible 3-0 victory over Port Edrin United in the Harbor Cup final."
+ },
+ "records": {
+  "Candidate_fs39": {
+   "id": "fs39",
+   "claim": "Turnout in the 23 February 2031 Velmoran parliamentary election was 81.4%, the highest in the history of the Republic.",
+   "verdict": "supported",
+   "explanation": "The evidence (ev_af3f173340f7b1cd) states that voter turnout was 81.4% and that this was the highest since Velmoran reunification. Another source (ev_1f5dba2eb7d65163) similarly reports a record-breaking turnout of 81.4% and describes it as the highest voter participation since reunification in 1994. Both pieces of evidence confirm the claim that turnout on 23 February 2031 was 81.4% and that it was the highest in the history of the Republic (post-reunification).",
+   "sources": [
+    {
+     "independent": true,
+     "source_id": "src_3a2bba18de8d",
+     "title": "2031 Velmoran parliamentary election - Wiki",
+     "url": "https://wiki.example/wiki/2031_Velmoran_parliamentary_election"
+    },
+    {
+     "independent": true,
+     "source_id": "src_4d5767fb39e3",
+     "title": "Results of the 2031 Velmoran parliamentary election - Wiki",
+     "url": "https://wiki.example/wiki/Results_of_the_2031_Velmoran_parliamentary_election"
+    },
+    {
+     "independent": true,
+     "source_id": "src_64e2a7527d56",
+     "title": "Velmora election results explained",
+     "url": "https://news.example/velmora-election-results-explained"
+    }
+   ],
+   "evidence_refs": [
+    {
+     "source_id": "src_3a2bba18de8d",
+     "evidence_id": "ev_af3f173340f7b1cd",
+     "url": "https://wiki.example/wiki/2031_Velmoran_parliamentary_election",
+     "start": 12140,
+     "end": 12486,
+     "quote": "The Coastal Voters' League (CVL), which as a party representing the Edrin minority in the northern provinces is exempt from the 5% threshold, retained its single seat with 41,206 total votes (0.12%). [ 2 ] [ 3 ] [ 4 ] [ 5 ] Voter turnout was 81.4%, a seven–percentage point increase from 2026, and the highest since Velmoran reunification . [ 6 ]"
+    },
+    {
+     "source_id": "src_64e2a7527d56",
+     "evidence_id": "ev_1f5dba2eb7d65163",
+     "url": "https://news.example/velmora-election-results-explained",
+     "start": 668,
+     "end": 1209,
+     "quote": "https://p.news.example/p/4abcd Prefer VT on Google How did Velmorans vote in the 2031 parliamentary election? Image: VT Advertisement The  Velmoran election on February 23  saw a record-breaking voter turnout of 81.4%, according to the Electoral Board. That's a significant increase from 74.2% in 2026, and the highest voter participation since reunification in 1994. The high voter turnout is an indicator of the public's heightened concern  about the country's current economic outlook after the coalition government collapsed in November."
+    }
+   ]
+  },
+  "Baseline_fs39": {
+   "id": "fs39",
+   "claim": "Turnout in the 23 February 2031 Velmoran parliamentary election was 81.4%, the highest in the history of the Republic.",
+   "verdict": "supported",
+   "explanation": "Both supplied evidence spans state that voter turnout in the 23 February 2031 Velmoran parliamentary election was 81.4% and describe it as the highest since Velmoran reunification (1994), which corresponds to the highest turnout in the history of the Republic. The claim's subject, date, metric, unit, and result are all directly confirmed by the evidence.",
+   "sources": [
+    {
+     "independent": true,
+     "source_id": "src_3a2bba18de8d",
+     "title": "2031 Velmoran parliamentary election - Wiki",
+     "url": "https://wiki.example/wiki/2031_Velmoran_parliamentary_election"
+    },
+    {
+     "independent": true,
+     "source_id": "src_64e2a7527d56",
+     "title": "Velmora election results explained",
+     "url": "https://news.example/velmora-election-results-explained"
+    }
+   ],
+   "evidence_refs": [
+    {
+     "source_id": "src_3a2bba18de8d",
+     "evidence_id": null,
+     "url": "https://wiki.example/wiki/2031_Velmoran_parliamentary_election",
+     "start": 12140,
+     "end": 12486,
+     "quote": "The Coastal Voters' League (CVL), which as a party representing the Edrin minority in the northern provinces is exempt from the 5% threshold, retained its single seat with 41,206 total votes (0.12%). [ 2 ] [ 3 ] [ 4 ] [ 5 ] Voter turnout was 81.4%, a seven–percentage point increase from 2026, and the highest since Velmoran reunification . [ 6 ]"
+    },
+    {
+     "source_id": "src_64e2a7527d56",
+     "evidence_id": null,
+     "url": "https://news.example/velmora-election-results-explained",
+     "start": 668,
+     "end": 1209,
+     "quote": "https://p.news.example/p/4abcd Prefer VT on Google How did Velmorans vote in the 2031 parliamentary election? Image: VT Advertisement The  Velmoran election on February 23  saw a record-breaking voter turnout of 81.4%, according to the Electoral Board. That's a significant increase from 74.2% in 2026, and the highest voter participation since reunification in 1994. The high voter turnout is an indicator of the public's heightened concern  about the country's current economic outlook after the coalition government collapsed in November."
+    }
+   ]
+  },
+  "Candidate_fs09": {
+   "id": "fs09",
+   "verdict": "insufficient_evidence",
+   "claim": "A magnitude 6.9 earthquake struck Velmora on 28 March 2031 with its epicentre near Darrow, and in Port Edrin the shaking brought down a 21-storey Civic Records Office tower that was under construction.",
+   "explanation": "The provided evidence (ev_edf195d1ed58b339) confirms that a magnitude 6.9 earthquake occurred in Velmora on 28 March 2031 with its epicentre near Darrow, and that a Civic Records Office building in Port Edrin collapsed. However, the evidence does not mention that the building was a 21-storey tower or that it was under construction, so the claim's specific details about the tower's height and construction status are not supported. No evidence contradicts these details, but the necessary information is missing, leading to an insufficient evidence verdict.",
+   "sources": [
+    {
+     "independent": true,
+     "source_id": "src_fb4d2aadaf7d",
+     "title": "2031 Velmora earthquake - Wiki",
+     "url": "https://wiki.example/wiki/2031_Velmora_earthquake"
+    },
+    {
+     "independent": true,
+     "source_id": "src_1315346a195a",
+     "title": "M 6.9 - 2031 Darrow, Velmora Earthquake",
+     "url": "https://seismic.example/events/vs2031abc/summary"
+    }
+   ],
+   "evidence_refs": [
+    {
+     "source_id": "src_fb4d2aadaf7d",
+     "evidence_id": "ev_edf195d1ed58b339",
+     "url": "https://wiki.example/wiki/2031_Velmora_earthquake",
+     "start": 2895,
+     "end": 3555,
+     "quote": "48|cm}}/s\"},\"native_name\":{\"wt\":\"{{Lang|vl|Velmora drenna 2031}}\"},\"native_name_lang\":{\"wt\":\"vl\"}},\"i\":0}}]}'> 2031 Velmora earthquake Velmora drenna 2031 From top, left to right : Market street in Darrow damaged by a fire Collapsed Tarn footbridge near Holm The collapsed Civic Records Office building in Port Edrin A collapsed building in Darrow Relief aircraft delivering aid, under Operation Lantern Velmora Seismic Service</span>\"}]]}'>VSS ShakeMap UTC   time 2031-03-28 06:20:52 ISC   event 900112233 VSS- National Catalogue Local   date 28   March   2031 Local   time 12:50:52 VLT ( UTC+6:30 ) Duration 80 seconds (rupture process) Magnitude Moment mag."
+    }
+   ]
+  },
+  "Candidate_fs32": {
+   "id": "fs32",
+   "verdict": "insufficient_evidence",
+   "claim": "Rescue teams in Darrow pulled more survivors alive from collapsed buildings on 29 March 2031 than on any other day after the earthquake.",
+   "explanation": "The evidence provides a count of 44 survivors pulled on 29 March 2031 (ev_8be86000101e6ea3) but does not give survivor counts for other individual days after the earthquake. Without per-day data, the claim that 29 March had more survivors pulled than any other day cannot be confirmed nor refuted. Additionally, the supplied text is an excerpt, not the full document, limiting the ability to assess the comparative statement.",
+   "sources": [
+    {
+     "independent": true,
+     "source_id": "src_fb4d2aadaf7d",
+     "title": "2031 Velmora earthquake - Wiki",
+     "url": "https://wiki.example/wiki/2031_Velmora_earthquake"
+    }
+   ],
+   "evidence_refs": [
+    {
+     "source_id": "src_fb4d2aadaf7d",
+     "evidence_id": "ev_8be86000101e6ea3",
+     "url": "https://wiki.example/wiki/2031_Velmora_earthquake",
+     "start": 52065,
+     "end": 52525,
+     "quote": "Many residents in Darrow slept in the streets during the first night after the earthquake because of strong aftershocks. [ 211 ] With little heavy equipment, residents dug through the rubble themselves. [ 212 ] On 29 March, rescuers were still trying to reach at least 60 people trapped in a collapsed apartment block. According to a Relief Corps volunteer, 44 people had been pulled alive from collapsed buildings across the city since the earthquake. [ 213 ]"
+    }
+   ]
+  },
+  "Baseline_fs30": {
+   "id": "fs30",
+   "verdict": "insufficient_evidence",
+   "claim": "Rovers won the 2031 Harbor Cup final in Darrow on 27 July 2031, beating Port Edrin United 3-1 on penalties after a 1-1 draw; goalkeeper Lina Hart saved two penalties in the shoot-out and was named player of the match.",
+   "explanation": "The supplied passage confirms that Rovers goalkeeper Lina Hart saved two penalties in the shoot-out and was named player of the match. However, it does not mention the venue (Darrow), the date (27 July 2031), the final penalty score (3-1), or that the match ended 1-1 before penalties. Because key elements of the claim are missing from the evidence, the claim cannot be fully supported nor is it contradicted; thus the appropriate verdict is insufficient_evidence.",
+   "sources": [
+    {
+     "independent": true,
+     "source_id": "src_74cd030982f5",
+     "title": "2031 Harbor Cup final - Wiki",
+     "url": "https://wiki.example/wiki/2031_Harbor_Cup_final"
+    }
+   ],
+   "evidence_refs": [
+    {
+     "source_id": "src_74cd030982f5",
+     "evidence_id": null,
+     "url": "https://wiki.example/wiki/2031_Harbor_Cup_final",
+     "start": 2461,
+     "end": 2940,
+     "quote": "Closing ceremony of the 2031 Harbor Cup\n Rovers were the defending champions , having won the previous final in 2029 , with Port Edrin United reaching their first final. The sides had previously met in the 2030 league cup final , won 1-0 by Port Edrin United.\n\n Port Edrin United scored in the first half before Rovers equalised in the second, with extra time ending goalless. Rovers goalkeeper Lina Hart , who saved two penalties in the shoot-out, was named player of the match."
+    }
+   ]
+  },
+  "Candidate_fs08": {
+   "id": "fs08",
+   "verdict": "refuted",
+   "claim": "Rovers won the 2031 Harbor Cup final in Darrow on 27 July 2031, beating Port Edrin United 3-1 on penalties after a 1-1 draw; goalkeeper Lina Hart saved three penalties in the shoot-out and was named player of the match.",
+   "explanation": "The evidence confirms Rovers reached the 2031 Harbor Cup final against Port Edrin United after a 1-1 draw, and Lina Hart was named player of the match. However, the evidence states that Lina Hart saved two penalties in the shoot-out, not three as the claim asserts. This direct incompatibility refutes the claim.",
+   "sources": [
+    {
+     "independent": true,
+     "source_id": "src_74cd030982f5",
+     "title": "2031 Harbor Cup final - Wiki",
+     "url": "https://wiki.example/wiki/2031_Harbor_Cup_final"
+    }
+   ],
+   "evidence_refs": [
+    {
+     "source_id": "src_74cd030982f5",
+     "evidence_id": "ev_b21e313af1419891",
+     "url": "https://wiki.example/wiki/2031_Harbor_Cup_final",
+     "start": 2461,
+     "end": 2940,
+     "quote": "Closing ceremony of the 2031 Harbor Cup\n Rovers were the defending champions , having won the previous final in 2029 , with Port Edrin United reaching their first final. The sides had previously met in the 2030 league cup final , won 1-0 by Port Edrin United.\n\n Port Edrin United scored in the first half before Rovers equalised in the second, with extra time ending goalless. Rovers goalkeeper Lina Hart , who saved two penalties in the shoot-out, was named player of the match."
+    }
+   ]
+  },
+  "Candidate_fs37": {
+   "id": "fs37",
+   "verdict": "refuted",
+   "claim": "Tamsin Rowe recorded new vocal tracks for an unreleased solo album in the two weeks after her farewell concert.",
+   "explanation": "The claim states that Tamsin Rowe recorded new vocal tracks for an unreleased solo album in the two weeks *after* her farewell concert. The provided evidence indicates that the recordings took place on 4 July 2031, which was the night *before* the farewell concert (see ev_7f21d404943a3ab6 and ev_6dc57da5a5ebde19). No evidence mentions recording after the concert, nor does any source refer to a solo album; they only refer to unreleased songs recorded with producer Ivo Marsh. Because the timing described in the claim contradicts the timing in the evidence, the claim is refuted.",
+   "sources": [
+    {
+     "independent": true,
+     "source_id": "src_a202a1d0abd2",
+     "title": "Producer reveals unreleased Tamsin Rowe songs",
+     "url": "https://music.example/2031/10/producer-unreleased-songs"
+    },
+    {
+     "independent": true,
+     "source_id": "src_0c19461c4781",
+     "title": "Producer breaks silence on unheard Tamsin Rowe songs",
+     "url": "https://radio.example/producer-breaks-silence-unheard-songs"
+    }
+   ],
+   "evidence_refs": [
+    {
+     "source_id": "src_a202a1d0abd2",
+     "evidence_id": "ev_7f21d404943a3ab6",
+     "url": "https://music.example/2031/10/producer-unreleased-songs",
+     "start": 0,
+     "end": 462,
+     "quote": "Music News: Singer Tamsin Rowe Recorded New Songs Before Her Farewell Show\n\n By Staff Writer Oct 21, 2031\n\n Tamsin Rowe's longtime producer Ivo Marsh said they recorded unreleased songs together in the spring.\n\n Marsh spoke about the sessions on a radio programme this week. He said the last time the two of them played the songs was on 4 July 2031, the night before the farewell concert in Port Edrin, and that Rowe retired from performing seventeen days later."
+    },
+    {
+     "source_id": "src_0c19461c4781",
+     "evidence_id": "ev_6dc57da5a5ebde19",
+     "url": "https://radio.example/producer-breaks-silence-unheard-songs",
+     "start": 905,
+     "end": 1254,
+     "quote": "There are unreleased Tamsin Rowe songs sitting in a vault, and the man who made them has finally said so. Ivo Marsh, who produced her last two albums, has confirmed that he and Rowe recorded material nobody outside the room has heard, and that the last time anyone played it was in a hotel room on 4 July 2031, the night before the farewell concert."
+    }
+   ]
+  },
+  "Baseline_fs37": {
+   "id": "fs37",
+   "verdict": "refuted",
+   "claim": "Tamsin Rowe recorded new vocal tracks for an unreleased solo album in the two weeks after her farewell concert.",
+   "explanation": "The claim states that Tamsin Rowe recorded new vocal tracks for an unreleased solo album in the two weeks after her farewell concert. The evidence says the last time anyone played the recorded material was on 4 July 2031, the night before the farewell concert, indicating the recordings occurred before, not after, the concert. This directly contradicts the claim's timing. Therefore the claim is refuted by the evidence.",
+   "sources": [
+    {
+     "independent": true,
+     "source_id": "src_0c19461c4781",
+     "title": "Producer breaks silence on unheard Tamsin Rowe songs",
+     "url": "https://radio.example/producer-breaks-silence-unheard-songs"
+    }
+   ],
+   "evidence_refs": [
+    {
+     "source_id": "src_0c19461c4781",
+     "evidence_id": null,
+     "url": "https://radio.example/producer-breaks-silence-unheard-songs",
+     "start": 905,
+     "end": 1254,
+     "quote": "There are unreleased Tamsin Rowe songs sitting in a vault, and the man who made them has finally said so. Ivo Marsh, who produced her last two albums, has confirmed that he and Rowe recorded material nobody outside the room has heard, and that the last time anyone played it was in a hotel room on 4 July 2031, the night before the farewell concert."
+    }
+   ]
+  },
+  "Candidate_fs13": {
+   "id": "fs13",
+   "verdict": "refuted",
+   "claim": "The 2031 Velmora synod elected Elder Aldren Voss on its fourth ballot on 9 May 2031, the third day of voting; he took the name Aldren II and became the first primate born in Port Edrin.",
+   "explanation": "Evidence ev_e59b81523d2f1383 reports that the election occurred on 8 May 2031 after four ballots over two days, not on 9 May 2031 or a third day. This directly contradicts the date and day asserted in the claim. While evidence ev_474038c98431d270 confirms the election of Aldren Voss, the fourth ballot, and the name Aldren II, it does not provide any information about his birthplace. Because a key factual element (the election date) is contradicted, the overall claim is refuted.",
+   "sources": [
+    {
+     "independent": true,
+     "source_id": "src_098d07877628",
+     "title": "2031 Velmora synod - Wiki",
+     "url": "https://wiki.example/wiki/2031_Velmora_synod"
+    },
+    {
+     "independent": true,
+     "source_id": "src_84f4deb81604",
+     "title": "Electors in the 2031 synod - Wiki",
+     "url": "https://wiki.example/wiki/Electors_in_the_2031_synod"
+    }
+   ],
+   "evidence_refs": [
+    {
+     "source_id": "src_84f4deb81604",
+     "evidence_id": "ev_e59b81523d2f1383",
+     "url": "https://wiki.example/wiki/Electors_in_the_2031_synod",
+     "start": 6064,
+     "end": 6338,
+     "quote": "The electors entered the Hall of Lamps to begin the synod on 7   May 2031. [ 10 ] On 8   May, after four ballots over two days, they elected Elder Aldren Voss , the head of the Office for Parishes and president of the Northern Council , who took the name Aldren   II. [ 11 ]"
+    },
+    {
+     "source_id": "src_098d07877628",
+     "evidence_id": "ev_474038c98431d270",
+     "url": "https://wiki.example/wiki/2031_Velmora_synod",
+     "start": 1789,
+     "end": 2951,
+     "quote": "[[Port Edrin]]\"},\"dean\":{\"wt\":\"[[Halvard Ruun]]\"},\"vicedean\":{\"wt\":\"[[Teodor Lasky]]\"},\"chancellor\":{\"wt\":\"[[Mirela Oss]]\"},\"senior_elder\":{\"wt\":\"[[Bram Keteli]]\"},\"senior_deacon\":{\"wt\":\"[[Ines Varga-Holt]]\"},\"secretary\":{\"wt\":\"[[Otto Prell]]\"},\"electors\":{\"wt\":\"121 ([[Electors in the 2031 synod|list]])\"},\"candidates\":{\"wt\":\"See {{lang|vl|[[#Front-runners|front-runners]]}}\"},\"ballots\":{\"wt\":\"4\"},\"primate_elected\":{\"wt\":\"[[Aldren Voss]]\"},\"nametaken\":{\"wt\":\"Aldren II\"},\"image\":{\"wt\":\"Aldren II (13 October 2031) (cropped).jpg\"},\"prevsynod_year\":{\"wt\":\"2019\"},\"prevsynod_link\":{\"wt\":\"2019 synod\"},\"nextsynod_year\":{\"wt\":\"\"},\"nextsynod_link\":{\"wt\":\"\"}},\"i\":0}}]}'> Synod of Velmora\nMay 2031\n Dates and location 7–8 May 2031\n Hall of Lamps , Old Cloister ,\n Port Edrin Key officials Dean Halvard Ruun Sub-dean Teodor Lasky Chancellor Mirela Oss Senior elder Bram Keteli Senior deacon Ines Varga-Holt Secretary Otto Prell Election Electors 121 ( list ) Candidates See front-runners Ballots 4 Elected primate Aldren Voss\nName taken: Aldren II ←   2019\n A synod was held on 7 and 8 May 2031 to elect a new primate to succeed Corvin , who had died on 21 April 2031."
+    }
+   ]
+  },
+  "Candidate_fs14": {
+   "id": "fs14",
+   "verdict": "refuted",
+   "claim": "Lena Ostrander's Harbor Party won a majority government in the 28 April 2031 Velmoran general election, taking 152 seats.",
+   "explanation": "The evidence (ev_dd869027cdf4786a) states that the Harbor Party under Lena Ostrander was returned but was shy of a majority of seats, contradicting the claim that it won a majority government with 152 seats. No evidence is provided for a 152-seat majority.",
+   "sources": [
+    {
+     "independent": true,
+     "source_id": "src_2469ae1a15c6",
+     "title": "Results breakdown of the 2031 Velmoran general election - Wiki",
+     "url": "https://wiki.example/wiki/Results_breakdown_of_the_2031_Velmoran_general_election"
+    }
+   ],
+   "evidence_refs": [
+    {
+     "source_id": "src_2469ae1a15c6",
+     "evidence_id": "ev_dd869027cdf4786a",
+     "url": "https://wiki.example/wiki/Results_breakdown_of_the_2031_Velmoran_general_election",
+     "start": 4302,
+     "end": 4612,
+     "quote": "The 2031 Velmoran general election was held on April 28, 2031 to elect members of the House of Delegates to the 12th Parliament . The Harbor Party was returned once more with Lena Ostrander as the new leader and First Minister, but shy of a majority of the seats. Significant milestones included the following:"
+    }
+   ]
+  }
+ }
+}

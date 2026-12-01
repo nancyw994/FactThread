@@ -1229,6 +1229,10 @@ def _adaptive_packet(
         "config": dict(adaptive_reading.PRODUCT), "pages_read": len(readable), "pieces": len(passages),
         "evidence_chars": (packet or {}).get("evidence_chars", 0), "estimated_tokens": (packet or {}).get("estimated_tokens", 0),
         "omitted": len((packet or {}).get("omitted") or []),
+        **({"hygiene": packet["hygiene"],
+            "hygiene_trimmed": sum(1 for e in packet.get("hygiene_log") or [] if e["action"] == "trimmed"),
+            "hygiene_dropped": sum(1 for e in packet.get("hygiene_log") or [] if e["action"] == "dropped")}
+           if packet and packet.get("hygiene") else {}),
     }
     return [by_id[item["source_id"]] for item in sources], passages, sources
 

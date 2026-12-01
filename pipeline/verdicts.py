@@ -257,6 +257,14 @@ def assess(
         "as_of": as_of(record),
         "reserved_labels_not_produced": sorted(RESERVED),
     }
+    if (record.get("reading") or {}).get("citation_protocol") == "evidence_id" and state == "completed":
+        # Evidence-ID path only (FACTTHREAD_ADAPTIVE_READING on): P2/P3 citation-quality warnings and the
+        # four-dimension record. Display only: never read below, so no label or rule depends on them.
+        import citation_quality
+
+        claim_text = str((candidate or {}).get("normalized_claim") or record.get("normalized_claim") or record.get("claim") or "")
+        base["audit_warnings"] = citation_quality.warnings_for(record, claim_text)
+        base["citation_quality"] = citation_quality.quality_record(record, base, base["audit_warnings"])
 
     def done(label: str | None, rule: str, workflow: str | None = None, reason: str | None = None) -> dict[str, Any]:
         out = dict(base)
