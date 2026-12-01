@@ -1,0 +1,73 @@
+{
+ "_note": "Hand-written SYNTHETIC judge explanations and excerpts (fictional entities; no model output, no copied page text). They mirror the shape of the P4 arm-B replies R2_B and R3_B (regression run p4-regression-run-1, 2026-12-01) that citation-quality-warnings-1 flagged ('1'/'subclaim' and 'subclaim'). Used only to pin that structured labels such as 'Subclaim 1' are not flagged by P3.",
+ "cases": {
+  "R2_B": {
+   "claim": "Turnout in the 23 February 2031 Velmoran parliamentary election was 81.4%, the highest in the history of the Republic.",
+   "verdict": "insufficient_evidence",
+   "explanation": "Subclaim 1 (turnout was 81.4% on 23 February 2031) is supported by evidence ev_779109063a1c9823, which states \"Turnout 81.4%\" for that election, and ev_be34846f015ea5a2, which also reports a turnout of 81.4%. Subclaim 2 (the turnout was the highest in the history of the Republic) is not verified: the available evidence (ev_be34846f015ea5a2 and ev_df21954a7eca1abd) only says the turnout was the highest since Velmoran reunification (1994), not that it was the highest ever since the founding of the Republic in 1921. No evidence confirms or contradicts the claim of being the highest in the entire history, so the overall content check is insufficient_evidence. The supplied text is an excerpt, not a complete document, limiting verification of the \"highest ever\" claim.",
+   "sources": [
+    {
+     "title": "2031 Velmoran parliamentary election - Wiki",
+     "url": "https://wiki.example/wiki/2031_Velmoran_parliamentary_election"
+    },
+    {
+     "title": "Results of the 2031 Velmoran parliamentary election - Wiki",
+     "url": "https://wiki.example/wiki/Results_of_the_2031_Velmoran_parliamentary_election"
+    },
+    {
+     "title": "Velmora election results explained",
+     "url": "https://news.example/velmora-election-results-explained"
+    }
+   ],
+   "refs": [
+    {
+     "source_id": "src_3a2bba18de8d",
+     "start": 8296,
+     "end": 8555,
+     "quote": "2031 Velmoran parliamentary election\n ←   2026\n 23 February 2031\n Next   →\n ←   outgoing members elected members   → All 410 seats in the House of Delegates\n206 seats needed for a majority Opinion   polls Registered 30,114,207 ( 0.8%) Turnout 81.4% ( 7.2 pp )"
+    },
+    {
+     "source_id": "src_3a2bba18de8d",
+     "start": 12140,
+     "end": 12486,
+     "quote": "The Coastal Voters' League (CVL), which as a party representing the Edrin minority in the northern provinces is exempt from the 5% threshold, retained its single seat with 41,206 total votes (0.12%). [ 2 ] [ 3 ] [ 4 ] [ 5 ] Voter turnout was 81.4%, a seven–percentage point increase from 2026, and the highest since Velmoran reunification . [ 6 ]"
+    }
+   ]
+  },
+  "R3_B": {
+   "verdict": "insufficient_evidence",
+   "claim": "A magnitude 6.9 earthquake struck Velmora on 28 March 2031 with its epicentre near Darrow, and in Port Edrin the shaking brought down a 21-storey Civic Records Office tower that was under construction.",
+   "explanation": "The claim contains two material subclaims. Subclaim 1: \"A magnitude 6.9 earthquake struck Velmora on 28 March 2031 with its epicentre near Darrow\" is supported by evidence ev_bb000e054e79ca1e, which states the date, magnitude (6.9–7.1), and epicentre close to Darrow. Subclaim 2: \"in Port Edrin the shaking brought down a 21‑storey Civic Records Office tower that was under construction\" is only partially supported. Evidence ev_93ce5000853ac230 and ev_bbbbff6a29249e08 confirm that a 21‑story Civic Records Office building in Port Edrin collapsed while under construction, but they do not explicitly attribute the collapse to the earthquake shaking. Because the causal link is missing, the content of the second subclaim cannot be verified, leading to an overall verdict of insufficient evidence.",
+   "sources": [
+    {
+     "title": "2031 Velmora earthquake - Wiki",
+     "url": "https://wiki.example/wiki/2031_Velmora_earthquake"
+    },
+    {
+     "title": "",
+     "url": "https://seismic.example/events/vs2031abc/executive"
+    }
+   ],
+   "refs": [
+    {
+     "source_id": "src_fb4d2aadaf7d",
+     "start": 4986,
+     "end": 5421,
+     "quote": "On 28 March 2031, at 12:50:52 VLT (06:20:52 UTC), a moment magnitude ( M w ) 6.9–7.1 earthquake struck the Tarn Valley of Velmora , with an epicenter close to Darrow , the country's second-largest city. The shaking caused by this strike-slip shock reached a maximum intensity of IX ( Violent ). It was the most powerful earthquake to strike Velmora since 1907 , [ 1 ] and caused significant damage in the neighbouring coastal province."
+    },
+    {
+     "source_id": "src_fb4d2aadaf7d",
+     "start": 41198,
+     "end": 41469,
+     "quote": "At least 41 people died when an under-construction tower collapsed . [ 142 ] The collapsed building was a 21-story office tower being built for the Civic Records Office in the harbour district of Port Edrin . Early reports noted 30 who received medical attention. [ 143 ]"
+    },
+    {
+     "source_id": "src_fb4d2aadaf7d",
+     "start": 3004,
+     "end": 3553,
+     "quote": "2031 Velmora earthquake Velmora drenna 2031 From top, left to right : Market street in Darrow damaged by a fire Collapsed Tarn footbridge near Holm The collapsed Civic Records Office building in Port Edrin A collapsed building in Darrow Relief aircraft delivering aid, under Operation Lantern Velmora Seismic Service</span>\"}]]}'>VSS ShakeMap UTC   time 2031-03-28 06:20:52 ISC   event 900112233 VSS- National Catalogue Local   date 28   March   2031 Local   time 12:50:52 VLT ( UTC+6:30 ) Duration 80 seconds (rupture process) Magnitude Moment mag."
+    }
+   ]
+  }
+ }
+}

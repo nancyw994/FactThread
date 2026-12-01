@@ -34,7 +34,7 @@ from typing import Any, Iterable, Mapping
 
 import citation_audit as ca
 
-VERSION = "citation-quality-warnings-1"
+VERSION = "citation-quality-warnings-2"  # -2: P3 ignores structured labels ("Subclaim 1:", "Verified:")
 RECORD_VERSION = "citation-quality-1"
 
 # ------------------------------------------------------------------ P2 scope / qualifier
@@ -136,7 +136,14 @@ _NEG = re.compile(r"\b(?:not|no|never|neither|nor|without|lacks?|lacking|fail(?:
 _CLAUSE_SPLIT = re.compile(r";|\s+but\s+|,?\s+however,?\s+|\s+while\s+|\s+whereas\s+|\s+although\s+|\s+though\s+|,\s+which\s+", re.I)
 _EV_ID = re.compile(r"\(?\bev_[0-9a-f]{6,}\b\)?|\bsrc_[0-9a-f]{6,}\b")
 _META_NAMES = {"evidence", "excerpt", "passage", "source", "article", "text", "span", "document", "id", "ev",
-               "however", "because", "therefore", "thus", "while", "both", "another", "claim", "it", "this", "these"}
+               "however", "because", "therefore", "thus", "while", "both", "another", "claim", "it", "this", "these",
+               "subclaim", "subclaims", "sub-claim", "sub-claims"}
+# Structured labels a reply may use to organise its explanation ("Subclaim 1:", "Part 2)", "Verified:", "- Unverified:").
+# They are not statements about the evidence: removed before the number/name checks (the negation test still sees the
+# original clause, so a clause labelled "Unverified:"/"Not addressed:" stays skipped).
+_LABEL = re.compile(r"\b(?:sub-?claims?|parts?|items?|points?|elements?)\s*(?:#\s*)?(?:\d+|[ivx]+)\b\s*[:.)\-\u2013]?"
+                    r"|(?:^|(?<=[\s(\[\u2022*-]))(?:verified|unverified|contradicted|supported|refuted|partially\s+supported|"
+                    r"not\s+addressed|unaddressed|insufficient(?:\s+evidence)?)\s*:", re.I)
 
 
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
@@ -169,10 +176,11 @@ def ie_reason_warnings(verdict: str | None, explanation: str | None, refs: Itera
         for clause in _CLAUSE_SPLIT.split(sent):
             if not _ASSERT.search(clause) or _NEG.search(clause) or _ABOUT_CLAIM.search(clause):
                 continue
-            nums = [m["text"] for m in ca._numeric_mentions(clause)
+            body = _LABEL.sub(" ", clause)
+            nums = [m["text"] for m in ca._numeric_mentions(body)
                     if not ca._matches(m, have_values) and m["text"] not in claim_years]
             names: list[str] = []
-            for run in _NAME_RUN.finditer(clause):   # a multi-word name counts as present if any of its words is
+            for run in _NAME_RUN.finditer(body):   # a multi-word name counts as present if any of its words is
                 tokens = [n for n in ca.names(" " + run.group(0)) if n not in _META_NAMES]
                 if tokens and not any(t in have_stems for t in tokens):
                     names.extend(t for t in tokens if t not in names)

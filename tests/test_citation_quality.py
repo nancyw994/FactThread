@@ -114,6 +114,50 @@ class IeReasonP3(unittest.TestCase):
             self.assertEqual(cq.ie_reason_warnings(verdict, "The evidence confirms 99 balloons.", refs), [])
 
 
+
+LABELS = json.loads((ROOT / "tests" / "fixtures" / "p3_structured_label_cases.json").read_text(encoding="utf-8"))["cases"]
+
+
+class StructuredLabelsP3(unittest.TestCase):
+    """Labels a reply uses to organise its explanation ("Subclaim 1", "Subclaim 2:", "Verified:") are not statements
+    about the evidence. Regression for the P4 run (2026-12-01): R2 B flagged "1"/"subclaim", R3 B flagged "subclaim"."""
+
+    def _warn(self, case: dict) -> list:
+        return cq.ie_reason_warnings(case["verdict"], case["explanation"], case["refs"], case["sources"], claim=case["claim"])
+
+    def test_r2_b_and_r3_b_outputs_are_not_flagged(self) -> None:
+        for name in ("R2_B", "R3_B"):
+            self.assertIn("Subclaim 1", LABELS[name]["explanation"], name)
+            self.assertEqual(self._warn(LABELS[name]), [], name)
+
+    def test_numbered_and_status_labels_are_ignored(self) -> None:
+        refs = [ref("The Harbor Bridge reopened in March 2031 after repairs.")]
+        for text in ("Subclaim 1: the evidence confirms the Harbor Bridge reopened in March 2031.",
+                     "Subclaim 2 (reopening) is supported by the evidence, which states it reopened in March 2031.",
+                     "Verified: the evidence states the Harbor Bridge reopened in March 2031.",
+                     "- Supported: The excerpt confirms the reopening. Part 3) The evidence confirms repairs.",
+                     "Unverified: the evidence confirms nothing about the 12 million cost.",
+                     "The claim contains two material subclaims; Subclaim 2 is not addressed."):
+            self.assertEqual(cq.ie_reason_warnings("insufficient_evidence", text, refs), [], text)
+
+    def test_labels_do_not_hide_real_absent_values(self) -> None:
+        refs = [ref("The Harbor Bridge reopened in March 2031 after repairs.")]
+        out = cq.ie_reason_warnings("insufficient_evidence",
+                                    "Subclaim 1: the evidence confirms the bridge cost 12 million and was opened by Mayor Ostrava.", refs)
+        self.assertEqual(len(out), 1)
+        self.assertIn("12 million", out[0]["absent_numbers"])
+        self.assertNotIn("1", out[0]["absent_numbers"])
+        self.assertIn("ostrava", out[0]["absent_names"])
+        out = cq.ie_reason_warnings("insufficient_evidence", "Verified: the evidence confirms Mayor Ostrava opened it.", refs)
+        self.assertIn("ostrava", out[0]["absent_names"])
+
+    def test_fs09_true_positive_still_fires_with_a_label(self) -> None:
+        rec = copy.deepcopy(FX["Candidate_fs09"])
+        rec["explanation"] = "Subclaim 1: " + rec["explanation"]
+        items = cq.warnings_for(rec)["warnings"]
+        self.assertEqual([w["code"] for w in items], ["ie_reason_unfaithful"])
+        self.assertEqual(items[0]["absent_numbers"], ["6.9"])
+
 class Fs37Mechanism(unittest.TestCase):
     """Absence treated as contradiction (v5 fs37, both systems). Not catchable by P2/P3 (covered by the P4 experiment,
     tests/test_prompt_experiment_p4.py). This test pins that P2/P3 do not claim to catch it."""

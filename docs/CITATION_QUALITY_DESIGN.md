@@ -49,7 +49,7 @@ computed as addressed / material, never rated. A human rating carries `rater`, `
 `audit_warnings`:
 
 ```json
-{"version": "citation-quality-warnings-1", "effect": "display_only", "status": "warned|clear",
+{"version": "citation-quality-warnings-2", "effect": "display_only", "status": "warned|clear",
  "warnings": [{"code": "scope_qualifier_mismatch", "evidence_id": "…", "claim_scope": "highest in the history",
                "cited_qualifier": "since German reunification", "sentence": "…", "message": "…"},
               {"code": "ie_reason_unfaithful", "absent_numbers": ["7.7"], "absent_names": [], "clause": "…", "message": "…"}]}
