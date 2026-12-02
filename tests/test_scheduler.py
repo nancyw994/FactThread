@@ -409,14 +409,22 @@ class RecoveryAndResume(unittest.TestCase):
 
 
 class Isolation(unittest.TestCase):
-    def test_no_shipped_module_imports_the_scheduler(self):
-        pattern = re.compile(r"^\s*(?:import scheduler|from scheduler import)", re.M)
+    def test_no_shipped_module_imports_the_scheduler_unless_flag_gated(self):
+        # Sprint 1: the scheduler is reached only behind FACTTHREAD_SCHEDULER (scripts/llm_client.py loads it by
+        # name inside the flag-on branch) or in offline dev mode (web/offline_adapters.py, a function-level import).
+        # No module imports it at import time, so with the flags off it is never loaded.
+        top_level = re.compile(r"^(?:import scheduler|from scheduler import)", re.M)
+        any_level = re.compile(r"^\s*(?:import scheduler|from scheduler import)", re.M)
+        gated = {"offline_adapters.py"}
         for folder in ("pipeline", "web", "scripts"):
             for path in (ROOT / folder).glob("*.py"):
                 if path.name == "scheduler.py":
                     continue
+                text = path.read_text(encoding="utf-8")
                 with self.subTest(path=path.name):
-                    self.assertIsNone(pattern.search(path.read_text(encoding="utf-8")))
+                    self.assertIsNone(top_level.search(text))
+                    if path.name not in gated:
+                        self.assertIsNone(any_level.search(text))
 
     def test_scheduler_has_no_network_or_provider_imports(self):
         text = (ROOT / "pipeline" / "scheduler.py").read_text(encoding="utf-8")

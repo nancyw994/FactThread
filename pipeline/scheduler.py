@@ -29,8 +29,22 @@ Design
                        one entry per request id; ``run_batch`` skips ids already ``ok`` so a resumed run never repeats
                        a completed call, and restored buckets keep their (time-adjusted) levels so a restart cannot burst.
 
+* fairness             strict FIFO: each ``submit`` takes a ticket; only the head of the queue may reserve budget,
+                       later requests wait behind it (a large-token head blocks smaller requests; no reordering).
+* unknown in-flight    with ``state_path`` set, a request is written to the ledger as ``in_flight`` BEFORE it is sent.
+                       After a restart ``restore`` marks it ``unknown``: the provider may or may not have processed
+                       (and billed) it. Such an id is NEVER resent automatically; ``submit`` returns
+                       ``unknown_needs_resolution`` until ``resolve(id, "completed" | "abandon" | "resend")``.
+
+Scope limit (important): limits are enforced per process. Several processes (two servers, a server plus an eval
+script, two machines) sharing one API key each believe they own the whole quota, so the provider can still return
+429. A shared quota needs a shared store (file lock / SQLite / Redis) or one process that owns all calls; until then
+run one model-calling process per key, or give each process an explicit share via ``FACTTHREAD_SCHED_*``.
+
 Statuses returned in ``Outcome.status``: ok, rate_limited, timeout, cancelled, error, stopped, parked,
-budget_exhausted, too_large, max_wait_exceeded, provider_mismatch. Only ``ok`` carries a result.
+budget_exhausted, too_large, max_wait_exceeded, provider_mismatch, unknown_needs_resolution, abandoned. Only ``ok``
+carries a result; ``error`` / ``rate_limited`` / ``timeout`` carry the original exception in ``Outcome.error`` (never
+serialised).
 
 Pure stdlib; clock and sleep are injectable (tests use a fake clock). It makes no network or model call itself:
 ``send`` is always supplied by the caller.
@@ -44,7 +58,8 @@ import os
 import re
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from collections import deque
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
@@ -55,7 +70,8 @@ _EPS = 1e-9          # bucket units treated as equal
 _MIN_WAIT = 1e-3     # seconds; smallest wait ever requested (keeps a float clock moving)
 ENV_PREFIX = "FACTTHREAD_SCHED_"
 STATUSES = ("ok", "rate_limited", "timeout", "cancelled", "error", "stopped", "parked", "budget_exhausted",
-            "too_large", "max_wait_exceeded", "provider_mismatch")
+            "too_large", "max_wait_exceeded", "provider_mismatch", "unknown_needs_resolution", "abandoned")
+RESOLUTIONS = ("completed", "abandon", "resend")
 
 # Observed values only. Cerebras gpt-oss-120b free tier: 429 at 5 requests/minute in the P4 run (2026-12-01).
 # Its token and day limits were not measured; set them through FACTTHREAD_SCHED_* or learn them from headers.
@@ -102,11 +118,13 @@ _ENV_FIELDS = {"RPM": ("rpm", float), "TPM": ("tpm", float), "RPD": ("rpd", floa
 
 
 def limits_for(provider: str, env: Mapping[str, str] | None = None, **overrides: Any) -> Limits:
-    """Provider defaults, then ``FACTTHREAD_SCHED_<FIELD>`` from ``env``, then explicit overrides."""
+    """Provider defaults, then ``FACTTHREAD_SCHED_<FIELD>``, then ``FACTTHREAD_SCHED_<PROVIDER>_<FIELD>`` (provider-
+    specific wins), then explicit overrides."""
     env = os.environ if env is None else env
+    pname = re.sub(r"[^A-Z0-9]", "_", str(provider or "").upper())
     values: dict[str, Any] = dict(PROVIDER_DEFAULTS.get(str(provider or "").lower(), {}))
     for suffix, (name, cast) in _ENV_FIELDS.items():
-        raw = str(env.get(ENV_PREFIX + suffix) or "").strip()
+        raw = str(env.get(f"{ENV_PREFIX}{pname}_{suffix}") or env.get(ENV_PREFIX + suffix) or "").strip()
         if not raw:
             continue
         if raw.lower() in ("off", "none", "0") and name in ("rpm", "tpm", "rpd", "tpd", "max_requests"):
@@ -185,11 +203,10 @@ class Outcome:
     tokens_charged: int = 0
     retry_at: float | None = None
     detail: str = ""
+    error: Any = None
 
     def public(self) -> dict[str, Any]:
-        out = asdict(self)
-        out.pop("result", None)
-        return out
+        return {k: v for k, v in asdict(self).items() if k not in ("result", "error")}
 
 
 def _parse_duration(raw: Any) -> float | None:
@@ -227,13 +244,18 @@ class Scheduler:
 
     def __init__(self, provider: str, model: str, limits: Limits, send: Callable[..., Any], *,
                  clock: Callable[[], float] = time.time, sleep: Callable[[float], None] | None = None,
-                 usage_of: Callable[[Any], int | None] | None = None, wait_slice_s: float = 1.0):
+                 usage_of: Callable[[Any], int | None] | None = None, wait_slice_s: float = 1.0,
+                 state_path: Path | str | None = None):
         self.provider, self.model, self.limits = str(provider), str(model), limits
         self._send, self._clock = send, clock
         self._sleep = sleep or time.sleep
         self._usage_of = usage_of or _default_usage
         self._slice = max(0.001, float(wait_slice_s))
         self._lock = threading.RLock()
+        self._cond = threading.Condition(self._lock)
+        self._queue: deque[int] = deque()
+        self._tickets_issued = 0
+        self.state_path = Path(state_path) if state_path else None
         now = clock()
         s = limits.safety
         self.request_buckets: list[TokenBucket] = []
@@ -276,8 +298,14 @@ class Scheduler:
         return any(tokens > b.capacity for b in self.token_buckets)
 
     def _record(self, out: Outcome) -> Outcome:
-        self.ledger[out.request_id] = out.public()
+        with self._lock:
+            self.ledger[out.request_id] = out.public()
+            self._persist()
         return out
+
+    def _persist(self) -> None:
+        if self.state_path is not None:
+            save_state(self.state_path, self.snapshot())
 
     # ------------------------------------------------------------------ public
     def submit(self, request: Request, token: cancellation.Token | None = None) -> Outcome:
@@ -286,35 +314,57 @@ class Scheduler:
         if request.provider != self.provider or request.model != self.model:
             return self._record(Outcome(rid, "provider_mismatch",
                                         detail=f"scheduler is bound to {self.provider}/{self.model}"))
+        with self._lock:
+            prior = (self.ledger.get(rid) or {}).get("status")
+        if prior in ("unknown", "in_flight"):   # ledger entry kept as is: an explicit resolve() is required
+            return Outcome(rid, "unknown_needs_resolution",
+                           detail="sent before a restart (or still in flight); outcome unknown; never resent "
+                                  "automatically; call resolve()")
+        if prior == "abandoned":
+            return Outcome(rid, "abandoned", detail="abandoned by an explicit resolution; not resent")
         tokens = max(0, int(request.estimated_tokens))
         if self._too_large(tokens):
             return self._record(Outcome(rid, "too_large", detail="estimate exceeds a token bucket's capacity"))
-        while True:
-            if token is not None and token.is_set():
-                return self._record(Outcome(rid, "cancelled", waited_s=self._clock() - start, detail="before send"))
-            with self._lock:
-                now = self._clock()
-                blocked = self._blocked(now)
-                if blocked:
-                    status, retry_at = blocked
-                    return self._record(Outcome(rid, status, waited_s=now - start, retry_at=retry_at))
-                wait = self._wait_needed(tokens, now)
-                if wait <= 0:
-                    for b in self.request_buckets:
-                        b.take(1.0, now)
-                    for b in self.token_buckets:
-                        b.take(float(tokens), now)
-                    self.requests_sent += 1
-                    self.tokens_charged += tokens
-                    break
-            if (now - start) + wait > self.limits.max_wait_s:
-                return self._record(Outcome(rid, "max_wait_exceeded", waited_s=now - start,
-                                            retry_at=now + wait))
-            pause = min(wait, self._slice)
-            if token is not None and self._sleep is time.sleep:
-                token.wait(pause)
-            else:
-                self._sleep(pause)
+        with self._cond:
+            ticket = self._tickets_issued
+            self._tickets_issued += 1
+            self._queue.append(ticket)
+        try:
+            while True:
+                if token is not None and token.is_set():
+                    return self._record(Outcome(rid, "cancelled", waited_s=self._clock() - start,
+                                                detail="before send"))
+                with self._cond:
+                    if self._queue[0] != ticket:            # strict FIFO: wait behind the head
+                        self._cond.wait(0.01)
+                        continue
+                    now = self._clock()
+                    blocked = self._blocked(now)
+                    if blocked:
+                        status, retry_at = blocked
+                        return self._record(Outcome(rid, status, waited_s=now - start, retry_at=retry_at))
+                    wait = self._wait_needed(tokens, now)
+                    if wait <= 0:
+                        for b in self.request_buckets:
+                            b.take(1.0, now)
+                        for b in self.token_buckets:
+                            b.take(float(tokens), now)
+                        self.requests_sent += 1
+                        self.tokens_charged += tokens
+                        break
+                if (now - start) + wait > self.limits.max_wait_s:
+                    return self._record(Outcome(rid, "max_wait_exceeded", waited_s=now - start,
+                                                retry_at=now + wait))
+                pause = min(wait, self._slice)
+                if token is not None and self._sleep is time.sleep:
+                    token.wait(pause)
+                else:
+                    self._sleep(pause)
+        finally:
+            with self._cond:
+                if ticket in self._queue:
+                    self._queue.remove(ticket)
+                self._cond.notify_all()
         waited = self._clock() - start
         if token is not None and token.is_set():   # cancelled in the instant after admission: give it back
             self._refund(tokens)
@@ -346,13 +396,18 @@ class Scheduler:
                 done.set()
 
         sent_at = self._clock()
+        with self._lock:   # written (and persisted) BEFORE sending: a crash leaves an "in_flight" entry
+            self.ledger[rid] = {"request_id": rid, "status": "in_flight", "dispatched_at": sent_at,
+                                "tokens_charged": tokens}
+            self._persist()
         worker = threading.Thread(target=work, name=f"sched-{rid}", daemon=True)
         worker.start()
         finished = done.wait(timeout)
         latency = self._clock() - sent_at
         if not finished:
             return Outcome(rid, "timeout", waited_s=waited, latency_s=latency, tokens_charged=tokens,
-                           detail=f"no answer within {timeout:g}s; a late answer is discarded")
+                           detail=f"no answer within {timeout:g}s; a late answer is discarded",
+                           error=TimeoutError(f"no answer within {timeout:g}s"))
         if token is not None and token.is_set():
             return Outcome(rid, "cancelled", waited_s=waited, latency_s=latency, tokens_charged=tokens,
                            detail="cancelled while in flight; answer discarded")
@@ -362,9 +417,11 @@ class Scheduler:
                 return Outcome(rid, "cancelled", waited_s=waited, latency_s=latency, tokens_charged=tokens)
             is_429, retry = _rate_limit_error(exc)
             if is_429:
-                return self._on_429(rid, waited, latency, tokens, retry)
+                out = self._on_429(rid, waited, latency, tokens, retry)
+                out.error = exc
+                return out
             return Outcome(rid, "error", waited_s=waited, latency_s=latency, tokens_charged=tokens,
-                           detail=type(exc).__name__)
+                           detail=type(exc).__name__, error=exc)
         result = box.get("result")
         used = self._usage_of(result)
         charged = tokens
@@ -414,6 +471,30 @@ class Scheduler:
             if retry:
                 self.parked_until = max(self.parked_until or 0.0, now + retry)
 
+    def resolve(self, request_id: str, resolution: str) -> dict[str, Any]:
+        """Explicit decision for an ``unknown`` request: ``completed`` (treat as done, e.g. the answer was found in
+        logs), ``abandon`` (never send it), ``resend`` (forget it; the next submit sends it and is charged again)."""
+        if resolution not in RESOLUTIONS:
+            raise ValueError(f"resolution must be one of {RESOLUTIONS}")
+        with self._lock:
+            entry = self.ledger.get(request_id)
+            if not entry or entry.get("status") != "unknown":
+                raise ValueError("only an 'unknown' request can be resolved")
+            if resolution == "resend":
+                self.ledger.pop(request_id)
+                out: dict[str, Any] = {"request_id": request_id, "status": "forgotten_for_resend"}
+            else:
+                entry = dict(entry, status="ok" if resolution == "completed" else "abandoned",
+                             detail=f"resolved manually: {resolution}")
+                self.ledger[request_id] = entry
+                out = entry
+            self._persist()
+        return out
+
+    def unknown_requests(self) -> list[str]:
+        with self._lock:
+            return sorted(r for r, e in self.ledger.items() if e.get("status") == "unknown")
+
     def resume(self) -> None:
         """Explicit human/caller decision after a stop. Does not clear a park that has not expired."""
         with self._lock:
@@ -426,7 +507,7 @@ class Scheduler:
         sent, skipped, outcomes = 0, 0, []
         halt = None
         for req in requests:
-            if self.ledger.get(req.request_id, {}).get("status") == "ok":
+            if self.ledger.get(req.request_id, {}).get("status") in ("ok", "abandoned"):
                 skipped += 1
                 continue
             out = self.submit(req, token)
@@ -436,7 +517,7 @@ class Scheduler:
             if out.latency_s is not None:   # the request actually reached ``send``
                 sent += 1
             if out.status in ("stopped", "parked", "rate_limited", "budget_exhausted", "cancelled",
-                              "max_wait_exceeded"):
+                              "max_wait_exceeded", "unknown_needs_resolution"):
                 halt = out.status
                 break
         return {"sent": sent, "skipped_completed": skipped, "halted": halt,
@@ -444,7 +525,7 @@ class Scheduler:
 
     # ------------------------------------------------------------------ recovery
     def snapshot(self) -> dict[str, Any]:
-        with self._lock:
+        with self._lock:   # RLock: safe to call from _persist while the lock is held
             now = self._clock()
             for b in self.request_buckets + self.token_buckets:
                 b.refill(now)
@@ -478,7 +559,13 @@ class Scheduler:
             self.stopped = state.get("stopped")
             self.requests_sent = int(state.get("requests_sent") or 0)
             self.tokens_charged = int(state.get("tokens_charged") or 0)
-            self.ledger = dict(state.get("ledger") or {})
+            ledger = {k: dict(v) for k, v in (state.get("ledger") or {}).items()}
+            for entry in ledger.values():
+                if entry.get("status") == "in_flight":
+                    entry["status"] = "unknown"
+                    entry["detail"] = "sent before a restart; the provider may have processed it; not resent"
+            self.ledger = ledger
+            self._persist()
 
 
 def save_state(path: Path | str, state: Mapping[str, Any]) -> None:

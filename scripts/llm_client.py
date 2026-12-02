@@ -353,11 +353,13 @@ def _message_text(response: object) -> str:
     return getattr(message, "reasoning", None) or (extra.get("reasoning") if isinstance(extra, dict) else "") or ""
 
 
-def _client(target: dict):
+def _client(target: dict, timeout: float | None = None):
     from openai import OpenAI
 
     # Retry policy is owned by the caller so rate limits and transient errors are recorded once.
     options = {"api_key": target["api_key"], "base_url": target["base_url"], "max_retries": 0}
+    if timeout is not None:  # only the scheduler path (FACTTHREAD_SCHEDULER) passes a timeout
+        options["timeout"] = timeout
     return OpenAI(**options)
 
 
@@ -528,21 +530,130 @@ def _fail(message: str, exc: BaseException, attempts: list[dict]):
     raise error from exc
 
 
-def call_with_fallback(model: str, send):
+# ---------------------------------------------------------------- offline mode and call scheduler (Sprint 1)
+# FACTTHREAD_OFFLINE (default off): every model call is refused before a key is looked up; offline product flows
+# inject dry-run adapters instead (web/offline_adapters.py).
+# FACTTHREAD_SCHEDULER (default off): each provider attempt goes through one process-wide
+# pipeline/scheduler.Scheduler per (provider, model): RPM/TPM/RPD/TPD buckets, FIFO, timeout, cancellation.
+# A scheduler stop/park/budget/timeout/429 never falls through to another provider (no silent switch); other
+# provider errors keep the existing fallback rules (OpenRouter and paid routes stay behind their own switches).
+# With both flags off this module behaves exactly as before.
+OFFLINE_ENV = "FACTTHREAD_OFFLINE"
+SCHEDULER_ENV = "FACTTHREAD_SCHEDULER"
+SCHEDULER_STATE_DIR_ENV = "FACTTHREAD_SCHED_STATE_DIR"
+SCHEDULER_COMPLETION_ALLOWANCE = 2048  # tokens assumed for the reply when the caller sets no max_completion_tokens
+_SCHEDULERS: dict = {}
+_SCHEDULERS_LOCK = None
+
+
+def _pipeline_module(name: str):
+    import importlib
+    import sys
+
+    pipeline = str(Path(__file__).resolve().parents[1] / "pipeline")
+    if pipeline not in sys.path:
+        sys.path.insert(0, pipeline)
+    return importlib.import_module(name)
+
+
+def _flag(name: str) -> bool:
+    """Same rule as pipeline/recovery._flag (on/1/true/yes, default off). Kept local so that with the flags off
+    this module never imports from pipeline/ or touches sys.path."""
+    return str(os.environ.get(name) or "off").strip().lower() in {"on", "1", "true", "yes"}
+
+
+def offline_enabled() -> bool:
+    return _flag(OFFLINE_ENV)
+
+
+def scheduler_enabled() -> bool:
+    return _flag(SCHEDULER_ENV)
+
+
+def scheduler_for(provider: str, model: str):
+    """The process-wide scheduler for one provider/model (created on first use from FACTTHREAD_SCHED_*)."""
+    global _SCHEDULERS_LOCK
+    import dataclasses
+    import threading
+
+    scheduler = _pipeline_module("scheduler")
+    if _SCHEDULERS_LOCK is None:
+        _SCHEDULERS_LOCK = threading.Lock()
+    with _SCHEDULERS_LOCK:
+        key = (provider, model)
+        if key not in _SCHEDULERS:
+            limits = scheduler.limits_for(provider)
+            pname = re.sub(r"[^A-Z0-9]", "_", provider.upper())
+            if not (os.environ.get("FACTTHREAD_SCHED_ON_RATE_LIMIT") or os.environ.get(f"FACTTHREAD_SCHED_{pname}_ON_RATE_LIMIT")):
+                limits = dataclasses.replace(limits, on_rate_limit="park")  # a server parks; experiments set stop
+            state_dir = (os.environ.get(SCHEDULER_STATE_DIR_ENV) or "").strip()
+            state_path = None
+            if state_dir:
+                state_path = Path(state_dir) / (re.sub(r"[^A-Za-z0-9._-]", "_", f"{provider}__{model}") + ".json")
+            sched = scheduler.Scheduler(provider, model, limits, lambda payload, timeout: payload(),
+                                        state_path=state_path)
+            saved = scheduler.load_state(state_path) if state_path else None
+            if saved:
+                sched.restore(saved)  # in-flight entries from a previous process become "unknown", never resent
+            _SCHEDULERS[key] = sched
+        return _SCHEDULERS[key]
+
+
+def _scheduled_send(target: dict, send, estimate: int | None):
+    """Run one provider attempt through the scheduler. Returns the provider result or raises."""
+    import uuid
+
+    scheduler = _pipeline_module("scheduler")
+    cancellation = _pipeline_module("cancellation")
+    sched = scheduler_for(target["provider"], target["model"])
+    client = _client(target, timeout=sched.limits.request_timeout_s)
+    request = scheduler.Request(uuid.uuid4().hex, target["provider"], target["model"],
+                                int(estimate or SCHEDULER_COMPLETION_ALLOWANCE),
+                                payload=lambda: send(client, target))
+    out = sched.submit(request, cancellation.current())
+    target["scheduler"] = out.public()
+    if out.status == "ok":
+        sched.observe_headers(target.get("rate_limit_headers"))
+        return out.result
+    if out.status == "cancelled":
+        raise cancellation.Cancelled("user")
+    if out.status == "error" and out.error is not None:
+        raise out.error  # existing fallback rules decide what happens next
+    if out.status in ("rate_limited", "parked", "stopped", "budget_exhausted", "max_wait_exceeded"):
+        retry = None if out.retry_at is None else max(0.0, out.retry_at - time.time())
+        error = RateLimited(f"Scheduler: {out.status} ({out.detail or 'provider quota'})", retry_after=retry)
+        if out.error is not None:
+            error.__cause__ = out.error
+    else:  # timeout, too_large, unknown_needs_resolution, abandoned, provider_mismatch
+        error = RuntimeError(f"Scheduler: {out.status} ({out.detail})")
+    error.factthread_no_fallback = True
+    raise error
+
+
+def call_with_fallback(model: str, send, estimate: int | None = None):
     """Call send(client, target). A later provider is used only when that route is allowed."""
+    if offline_enabled():
+        raise RuntimeError("Offline mode (FACTTHREAD_OFFLINE): model calls are disabled; no provider was called. "
+                           "The fixed_rules baseline was not substituted.")
     targets = available_targets(model)
     errors: list[str] = []
     attempts: list[dict] = []
+    scheduled = scheduler_enabled()
     for index, target in enumerate(targets):
         attempt = _attempt(target)
-        client = _client(target)
+        client = None if scheduled else _client(target)
         try:
-            result = send(client, target)
+            result = _scheduled_send(target, send, estimate) if scheduled else send(client, target)
         except Exception as exc:  # noqa: BLE001 — an allowed provider may follow a failed one
             attempt["error"] = type(exc).__name__
             attempt.update(_provider_error_details(exc))
+            if scheduled and target.get("scheduler"):
+                attempt["scheduler"] = target["scheduler"]
             attempts.append(attempt)
             errors.append(f"{target['provider']} {target['model']}: {type(exc).__name__}")
+            if getattr(exc, "factthread_no_fallback", False) or (scheduled and is_rate_limit(exc)):
+                _fail("Model request not completed (scheduler). " + " ".join(errors)
+                      + " No other provider was tried. The fixed_rules baseline was not substituted.", exc, attempts)
             if index == len(targets) - 1 or not should_fallback(exc):
                 message = "Model request failed. " + " ".join(errors) + " The fixed_rules baseline was not substituted."
                 if ALLOW_OPENROUTER_FALLBACK and not ALLOW_PAID and model == GROQ_MODEL and target["provider"] == "groq":
@@ -597,7 +708,12 @@ def _complete(
                 pass
             raise
 
-    return call_with_fallback(model, send)
+    estimate = None
+    if scheduler_enabled():
+        estimate = _pipeline_module("scheduler").estimate_tokens(
+            sum(len(str(m.get("content") or "")) for m in messages),
+            max_completion_tokens if max_completion_tokens is not None else SCHEDULER_COMPLETION_ALLOWANCE)
+    return call_with_fallback(model, send, estimate=estimate)
 
 
 if __name__ == "__main__":
