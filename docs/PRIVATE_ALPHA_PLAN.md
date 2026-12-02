@@ -1,9 +1,10 @@
-# FactThread — Alpha 0 plan (proposal, not executed)
+# FactThread — Private Alpha (Alpha 0) plan
 
-Status: **proposal for Nancy's decision (Release Readiness Sprint, item D).** Nothing in this file has been run:
-no real model call, no real web retrieval, no deployment, no configuration change. Each phase starts only after
-Nancy explicitly authorizes it. Numbers marked *proposed* are for her to decide; numbers marked *verified* come
-from the official Cerebras documentation cited in §3; anything marked *unverified* has a conservative placeholder.
+Status: **approved configuration (Nancy, Private Alpha Preflight).** Approved so far: preparing the alpha
+environment and the offline preflight. **Not approved yet: any real model request or real web retrieval.**
+Phase 1 starts only after Nancy's separate written authorization (draft in the preflight report); every later
+phase, and the optional adaptive configuration in Phase 2, needs its own authorization. Numbers marked *verified*
+come from the official Cerebras documentation cited in §3; *unverified* values have conservative placeholders.
 
 ## 1. Scope
 
@@ -13,11 +14,11 @@ from the official Cerebras documentation cited in §3; anything marked *unverifi
 | Duration | **7 days** from the first authorized real call, then stop and review |
 | Provider | **Cerebras free trial only**, model `gpt-oss-120b` (`FACTTHREAD_PROVIDER=cerebras`) |
 | Paid spend | **$0.** No credit purchase, `FACTTHREAD_ALLOW_PAID` unset (false), no paid model, no automatic paid fallback |
-| Model requests | **at most 100 in total** (*proposed*), including 429s and requests whose answer was discarded |
-| Other fallbacks | `FACTTHREAD_OPENROUTER_FALLBACK=0` set explicitly (its code default is **on**); no automatic provider switch (the chain for `gpt-oss-120b` with provider `cerebras` has exactly one entry) |
-| Inputs | Only authorized public inputs (§6). No sensitive or personal documents |
-| Environment | A separate alpha checkout and data directory (§7); production services 8124/8000, the prod checkout, `main`, the DB and the env vars are not touched |
-| Path | **Baseline only** (§4). Experimental adaptive reading stays off |
+| Model requests | **at most 100 in total**, cumulative caps 10 / 40 / 100 by phase, including 429s and requests whose answer was discarded |
+| Other fallbacks | none. `FACTTHREAD_OPENROUTER_FALLBACK` is now **off by default** (intentional change, `docs/PROVIDER_SAFETY_DEFAULTS.md`) and is also set to `0` explicitly; the alpha guard refuses to start if it is on. The chain for `gpt-oss-120b` with provider `cerebras` has exactly one entry |
+| Inputs | Only authorized public inputs (§6). No sensitive, personal or private documents |
+| Environment | A separate alpha checkout and data directory (§7), `127.0.0.1:8220` only; production services 8124/8000, the prod checkout, `main`, the DB and the env vars are not touched |
+| Path | **Phase 1: baseline only** (§4). Phase 2 may add the optional adaptive configuration only with separate authorization. Phase 3 is decided from the Phase 1–2 results |
 
 Out of scope (scope freeze, item E): the CEM demo, Judge integration, new agents, retrieval redesign, benchmarks,
 v6, P4 adoption, major UI redesign, image authenticity, accounts and sharing.
@@ -38,10 +39,31 @@ FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS=<phase cap, cumulative: 10 → 40 → 100
 FACTTHREAD_SCHED_ON_RATE_LIMIT=stop     FACTTHREAD_JUDGE_CONCURRENCY=1   FACTTHREAD_RETRIEVAL_CONCURRENCY=1
 FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS=4096    FACTTHREAD_RATE_LIMIT_PER_MIN=10
 FACTTHREAD_AUTH=token  FACTTHREAD_AUTH_TOKENS_FILE=<alpha dir>/tokens.json   FACTTHREAD_RETENTION_DAYS=14
-experimental flags unset (defaults off): FACTTHREAD_ADAPTIVE_READING, FACTTHREAD_ITERATIVE_RETRIEVAL,
-  FACTTHREAD_PASSAGE_FALLBACK, FACTTHREAD_CITATION_SUBSPAN, FACTTHREAD_CLAIM_EVIDENCE_MAP,
-  FACTTHREAD_CITATION_PROMPT_EXPERIMENT, FACTTHREAD_PASSAGE_COVERAGE, FACTTHREAD_NO_RELEVANT_PASSAGE
+FACTTHREAD_ALPHA=1     FACTTHREAD_ALPHA_PHASE=<1|2|3, the authorized phase>    FACTTHREAD_ALPHA_PORT=8220
+FACTTHREAD_ALPHA_FORBIDDEN_ROOTS=/Users/nancywu/FactThread   (the prod checkout)
+FACTTHREAD_ALPHA_SESSION_LOG=<alpha dir>/logs/sessions.jsonl
+offline preflight only: FACTTHREAD_OFFLINE=1  FACTTHREAD_DRY_RUN_SCHED_STATE_DIR=<alpha dir>/dryrun_ledger
+unadopted experiments unset (defaults off; the guard refuses them): FACTTHREAD_PASSAGE_FALLBACK,
+  FACTTHREAD_CITATION_SUBSPAN, FACTTHREAD_CLAIM_EVIDENCE_MAP (CEM), FACTTHREAD_CITATION_PROMPT_EXPERIMENT (P4),
+  FACTTHREAD_PASSAGE_COVERAGE, FACTTHREAD_NO_RELEVANT_PASSAGE (E1 arm B), FACTTHREAD_COMPOUND_POLICY,
+  FACTTHREAD_PROVENANCE_VERDICTS
+FACTTHREAD_ADAPTIVE_READING unset (Phase 2 only, with FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED=1, see §4)
+baseline defaults kept as shipped: FACTTHREAD_ITERATIVE_RETRIEVAL (default ON in the web app, part of the
+  baseline), FACTTHREAD_CITATION_AUDIT_L2=flag (display only), default mode "deep"
 ```
+
+**Alpha guard** (`scripts/alpha_guard.py`, active only with `FACTTHREAD_ALPHA=1`). The server refuses to start, and
+`llm_client.call_with_fallback` refuses every provider attempt *before any key lookup*, unless: the port is 8220
+(never 8000/8124), the checkout is not the prod checkout, token auth is on, the unadopted experiments are off,
+and, for real calls, the scheduler is on, the provider is `cerebras` only, OpenRouter and paid fallback are off,
+`FACTTHREAD_SCHED_STATE_DIR` is set, all five Cerebras budgets (RPM, TPM, RPD, TPD, MAX_REQUESTS ≤ 100) are set,
+and `FACTTHREAD_ALPHA_PHASE` names a phase. So a real model call with the scheduler disabled is technically
+impossible in the alpha configuration (`tests/test_alpha_guard.py`). Offline runs must use a dry-run ledger that is
+not the real ledger, so simulated requests never count against the real budget.
+
+**Fail-fast:** a request whose token estimate exceeds the capacity of any bucket (per model or shared pool) is
+refused at once with `too_large` (`RequestTooLarge`), naming the bucket and its capacity; nothing is sent and
+nothing waits (`tests/test_scheduler_fail_fast.py`).
 
 RPM, TPM, RPD and TPD can each be configured (per model and per shared account pool). The configured budget is
 deliberately well below the provider limits. `MAX_REQUESTS` counts every attempt sent, including 429s. With the
@@ -80,33 +102,60 @@ until you choose to purchase additional credits". For Alpha 0 this means:
 
 ## 4. Baseline vs experimental path
 
-* **Baseline (the only path in Alpha 0):** the default pipeline as shipped: search → fetch → passages → judge
-  with the default mode, scheduler on, every experimental flag off. The flag-off byte-parity test
-  (`tests/test_adaptive_integration.py`) covers that this path is unchanged.
-* **Experimental adaptive path (`FACTTHREAD_ADAPTIVE_READING` and related flags): never the default, not part of
-  Alpha 0.** G5 has not passed. It can be considered for a later alpha only after G5 passes and Nancy decides
-  separately. P4, E1, v6 and CEM also stay off.
+* **Baseline (Phase 1, and the default in every phase):** the pipeline as shipped: search → fetch → passages →
+  judge, default mode, iterative retrieval on (its shipped default), scheduler on, every unadopted experiment
+  off. The flag-off byte-parity tests cover that this path is unchanged; the one intentional behaviour change is
+  the OpenRouter fallback default (off).
+* **Optional adaptive experimental configuration (Phase 2 only):** `FACTTHREAD_ADAPTIVE_READING=1` together with
+  `FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED=1` and `FACTTHREAD_ALPHA_PHASE=2`. It needs Nancy's separate authorization,
+  is **not** the default, is **not** an adoption decision, and does not change G5 (G5 has not passed). Runs with it
+  are recorded as experimental and are compared against baseline runs, never mixed into them.
+* **Always off:** P4 (citation prompt experiment), CEM (claim–evidence map), E1 arm B (no-relevant-passage), and
+  the other unadopted flags in §2. No v6.
 
 ## 5. Phases
 
 | | Phase 1: smoke test | Phase 2: workflow test | Phase 3: daily usage |
 |---|---|---|---|
 | Days | day 1 | days 2–3 | days 4–7 |
-| Model requests (cumulative cap) | ≤ 10 (cap 10) | ≤ 30 more (cap 40) | ≤ 60 more (cap 100) |
-| Daily token cap | 100K | 200K/day | 300K/day |
-| What | 3 single claims from the public R1–R8 cases; one cancel during a check; check the ledger and logs | 1 pasted public article (≤ 3 claims), 1 public URL, 1 public PDF; follow-ups that make no model call; one deliberate 429 is **not** provoked | Nancy's own normal use on authorized inputs, ≤ 15 requests/day |
-| Stop conditions (any one) | any 429 not matching the documented limits; any request to a provider other than Cerebras; any `unknown_needs_resolution` entry; any key or token in a log; any crash losing a job | same as Phase 1, plus a verdict published after a cancel, or a citation that points to text not in the evidence | same, plus the cap reached, credits under $1, credit expiry within 24 h, or any purchase prompt or tier change |
-| Failure handling | stop the process; record it in the failure log; `scheduler_admin.py list`, resolve unknown requests by hand (never resend automatically); fix offline, then restart only with Nancy's OK | same | same; a 429 parks or stops by policy, and the earliest retry time is shown |
-| Data retention | alpha data dir only; extracted text and verdicts kept 14 days; uploads never kept | same | same; purge (`--purge-older-than-days 14`, `--purge-expired-pages`) at the end |
-| Rollback | stop the alpha process; unset `FACTTHREAD_SCHEDULER` / `FACTTHREAD_UNIFIED_INPUT` (both tested byte-identical / 404) | same | same; delete the alpha data dir after exporting the failure log; production is never touched |
+| Cumulative request cap (`MAX_REQUESTS`) | **10** | **40** | **100** |
+| Daily token cap (`TPD`, configured) | 100K | 200K | 300K |
+| Configuration | baseline only | baseline; optional adaptive config only with separate authorization (§4) | decided from the Phase 1–2 results, authorized separately |
+| What | the 3 public smoke claims; one cancel during a check; check the ledger and logs | 1 pasted public article (≤ 3 claims), 1 public URL, 1 public PDF; follow-ups that make no model call; no deliberate 429 | Nancy's own normal use on authorized inputs, ≤ 15 requests/day |
+| Exit | Nancy reviews ledger, failure log and results, then authorizes the next phase, or not | same | end of alpha: review and purge |
 
-Exit from each phase: Nancy reviews the ledger (requests and tokens charged), the failure log and the results,
-then authorizes the next phase, or not.
+**Stop conditions (every phase; any one stops the alpha process at once):**
+
+* *Balance:* Cerebras trial credit balance under $1, or not readable.
+* *Expiry:* trial credits expire within 24 h, or the expiry date cannot be confirmed.
+* *Purchase prompt:* any prompt to buy credits, add a paid plan or change tier; any tier change. Nothing is bought.
+* *Quota anomaly:* a 429 that does not match the documented limits, ledger counts that disagree with the console,
+  the cumulative cap reached, any `unknown_needs_resolution` entry, any request to a provider other than Cerebras.
+* *Safety:* any key or auth token in a log, store or export; a crash that loses a job; a verdict published after
+  a cancel; a citation pointing to text that is not in the evidence; any sensitive input submitted by mistake.
+
+**Failure handling:** stop the process; record the entry in the failure log; `scheduler_admin.py list` and
+resolve unknown requests by hand (never resend automatically); fix offline; restart only with Nancy's OK.
+
+**Rollback (this order):** (1) stop the alpha service (`kill` the 8220 process); (2) disable the real provider:
+start again only with `FACTTHREAD_OFFLINE=1` (no provider is reachable; no real ledger entry); (3) switch to
+offline use, or restore the previous alpha commit in the alpha checkout (`git checkout <commit>`) and start it
+offline first. Turning the scheduler off is never a rollback step: the guard refuses real calls without it.
+Production is never touched. Rehearsed offline in the preflight.
+
+**Per-run record:** every server start appends a session record to `FACTTHREAD_ALPHA_SESSION_LOG` (code version
+with a tracked-changes flag, offline/real mode, phase, provider, model, the five budgets, and all `FACTTHREAD_*`
+flags with key/secret/password names removed); each run's metadata carries the same record as
+`meta.alpha_session`.
+
+**Data retention:** alpha data dir only; extracted text and verdicts kept 14 days; uploads never kept; purge with
+`--purge-older-than-days 14` and `--purge-expired-pages` at the end.
 
 ## 6. Authorized inputs
 
-* Allowed: the public R1–R8 development cases (regression use only), the synthetic offline corpus claims, claims
-  Nancy writes herself, and public web pages, PDFs and articles she chooses for a single check.
+* Allowed: the 3 public smoke claims (Phase 1), the public R1–R8 development cases (regression use only), the
+  synthetic offline corpus claims, claims Nancy writes herself, and public web pages, PDFs and articles she
+  chooses for a single check.
 * Not allowed: sensitive or personal documents (her own or anyone else's), private or paywalled full texts, the
   frozen and held-out evaluation material (G5, `FROZEN.json`, `FROZEN_P4.json`, gold labels, fresh sets), files
   moved out by the content audit, and anything from `data/runs`.
@@ -118,7 +167,9 @@ then authorizes the next phase, or not.
 * A separate checkout of the tagged alpha commit (for example `~/FactThread-alpha`), with its own `data/web/`
   (jobs, articles, uploads, `factthread.db`), its own scheduler state dir and its own tokens file. It shares no
   data with production (`~/FactThread`, ports 8124/8000) or with the offline dev data.
-* Bound to `127.0.0.1` on a port that isn't 8124 or 8000 (proposed: 8220). No tunnel.
+* Bound to `127.0.0.1:8220` (the guard refuses any other port, and 8000/8124 always). No tunnel.
+* Two ledgers: the real ledger (`FACTTHREAD_SCHED_STATE_DIR`, must read 0 requests before Phase 1) and the
+  dry-run ledger (`FACTTHREAD_DRY_RUN_SCHED_STATE_DIR`) for offline rehearsals.
 
 ## 8. Logging and reporting
 
@@ -131,15 +182,12 @@ then authorizes the next phase, or not.
 
 ## 9. Readiness checklist
 
-- [ ] Nancy approves this plan, the 100-request cap, the phase budgets and the input rules.
-- [ ] Release Readiness commits reviewed; full suite and the offline network guard pass on the alpha commit (0 outbound attempts).
-- [ ] Fresh-clone test run passes without private data.
-- [ ] Cancellation semantics verified offline (cancel → `cancelled`, provider status kept, no late verdict).
-- [ ] Cloud Console checked: Free Trial tier, credit balance, grant/expiry date ≥ 7 days away, Limits page matches §3. No purchase made.
-- [ ] Alpha checkout and data dir created; env as in §2; `FACTTHREAD_OPENROUTER_FALLBACK=0`, `FACTTHREAD_ALLOW_PAID` unset; experimental flags off.
-- [ ] `scheduler_admin.py list` shows no unknown requests, and the request counter is 0 before Phase 1.
-- [ ] Offline dry run in the alpha environment (`FACTTHREAD_OFFLINE=1`) passes, including the scheduler and cancel scenarios.
-- [ ] Rollback rehearsed once offline (unified off → 404; scheduler off → unscheduled path).
-- [ ] Failure log file created; stop conditions printed next to the run.
-- [ ] Content audit follow-ups decided, or explicitly deferred (they are not alpha blockers).
-- [ ] Nancy's written authorization for Phase 1, which covers real model calls and real web retrieval.
+- [x] Nancy approved the configuration (1 tester, 7 days, ≤ 100 requests, $0, Cerebras trial only, separate checkout, 8220, no sensitive documents).
+- [x] OpenRouter fallback default off; paid off; tests added.
+- [x] Content audit follow-ups: frozen-eval third-party files, the rebuttal example and the session notes moved out of the tree (private copies with SHA-256 manifest). Third-party text remains in git **history** (no rewrite approved).
+- [x] Scheduler fail-fast for oversized requests; alpha startup/runtime guard; separate dry-run ledger (tests).
+- [ ] Full suite, offline network guard and fresh clone pass on the alpha commit (see preflight report).
+- [ ] Offline preflight in the alpha environment: auth, end-to-end dry run, cancel, budgets, failure log, retention, guard refusals, rollback rehearsal; real ledger 0 requests.
+- [ ] Cloud Console checked by Nancy: Free Trial tier, balance, expiry ≥ 7 days away, Limits page matches §3. No purchase.
+- [ ] GitHub visibility decided by Nancy (manual).
+- [ ] Nancy's written authorization for Phase 1 (real model calls and real web retrieval, ≤ 10 requests).
