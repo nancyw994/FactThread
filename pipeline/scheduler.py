@@ -1,0 +1,506 @@
+"""Provider-call scheduler (``call-scheduler-1``). OFFLINE PROTOTYPE (M1): not imported by any shipped module.
+
+Why: the P4 regression run spaced Judge calls by a fixed 6 s and hit the Cerebras free tier's 5 requests/minute
+(429 on call 10). A fixed gap ignores tokens/minute, day quotas, other callers and what the provider reports. This
+module decides WHEN one call to ONE provider/model may start. It never chooses or changes the provider.
+
+Design
+* ``Limits``           config-driven (``limits_for(provider, env)``): requests/minute (rpm), tokens/minute (tpm),
+                       optional requests/day (rpd) and tokens/day (tpd), a safety factor, burst, per-request timeout,
+                       maximum queue wait, and an optional run budget (``max_requests``). Nothing is hard-coded per
+                       call site; ``PROVIDER_DEFAULTS`` only holds values observed so far (Cerebras: 5 rpm).
+* ``TokenBucket``      continuous refill (capacity / period per second). One bucket per enabled limit. A request
+                       needs 1 request-token from every request bucket and ``estimated_tokens`` from every token bucket.
+                       Burst defaults to 1 for request buckets, i.e. evenly spaced calls (5 rpm -> one call per 12 s).
+* pre-call estimate    ``estimate_tokens(prompt_chars, max_completion)`` (chars/4 + completion allowance); after the
+                       call ``settle`` charges the difference between real usage and the estimate (bucket may go
+                       negative, which delays the next call: no budget is invented).
+* provider headers     ``observe_headers`` reads ``x-ratelimit-remaining-*`` / ``x-ratelimit-reset-*`` (OpenAI-style
+                       and Cerebras-style names) and can only make the local buckets MORE conservative.
+* 429 / retry-after    never retried automatically. Policy ``stop`` (default, for experiments: the run stops and
+                       reports) or ``park`` (product: no call starts before ``retry_at``; the caller shows "rate
+                       limited, retry at ..." and resumes explicitly). No paid fallback, no provider switch.
+* timeout              ``send`` gets ``timeout=`` (the HTTP client should honour it) and the scheduler also enforces a
+                       hard deadline in a worker thread; a late answer is discarded. Tokens stay charged.
+* cancellation         ``pipeline/cancellation.Token``: checked before queueing, while waiting (sleeps in slices)
+                       and before sending. A cancelled waiting request returns its reservation; an in-flight request's
+                       answer is discarded (same rule as cancellation.py: a request on the wire is not interrupted).
+* recovery             ``snapshot()`` / ``restore()`` (JSON-able; ``save_state`` writes atomically). The ledger keeps
+                       one entry per request id; ``run_batch`` skips ids already ``ok`` so a resumed run never repeats
+                       a completed call, and restored buckets keep their (time-adjusted) levels so a restart cannot burst.
+
+Statuses returned in ``Outcome.status``: ok, rate_limited, timeout, cancelled, error, stopped, parked,
+budget_exhausted, too_large, max_wait_exceeded, provider_mismatch. Only ``ok`` carries a result.
+
+Pure stdlib; clock and sleep are injectable (tests use a fake clock). It makes no network or model call itself:
+``send`` is always supplied by the caller.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import threading
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Iterable, Mapping
+
+import cancellation
+
+VERSION = "call-scheduler-1"
+_EPS = 1e-9          # bucket units treated as equal
+_MIN_WAIT = 1e-3     # seconds; smallest wait ever requested (keeps a float clock moving)
+ENV_PREFIX = "FACTTHREAD_SCHED_"
+STATUSES = ("ok", "rate_limited", "timeout", "cancelled", "error", "stopped", "parked", "budget_exhausted",
+            "too_large", "max_wait_exceeded", "provider_mismatch")
+
+# Observed values only. Cerebras gpt-oss-120b free tier: 429 at 5 requests/minute in the P4 run (2026-12-01).
+# Its token and day limits were not measured; set them through FACTTHREAD_SCHED_* or learn them from headers.
+PROVIDER_DEFAULTS: dict[str, dict[str, Any]] = {
+    "cerebras": {"rpm": 5},
+}
+
+
+@dataclass(frozen=True)
+class Limits:
+    rpm: float | None = None              # requests per minute
+    tpm: float | None = None              # tokens per minute (prompt + completion)
+    rpd: float | None = None              # requests per day
+    tpd: float | None = None              # tokens per day
+    safety: float = 0.9                   # use this share of each published limit
+    burst: float = 1.0                    # request-bucket capacity (1 = evenly spaced)
+    request_timeout_s: float = 120.0
+    max_wait_s: float = 900.0             # longest a request may wait in the queue
+    max_requests: int | None = None       # run budget, counts every attempt sent (a 429 counts)
+    on_rate_limit: str = "stop"           # stop | park
+    default_park_s: float = 60.0          # park time when a 429 carries no retry-after
+
+    def __post_init__(self) -> None:
+        for name in ("rpm", "tpm", "rpd", "tpd"):
+            value = getattr(self, name)
+            if value is not None and not (isinstance(value, (int, float)) and value > 0):
+                raise ValueError(f"{name} must be a positive number or None")
+        if not 0 < self.safety <= 1:
+            raise ValueError("safety must be in (0, 1]")
+        if self.burst < 1:
+            raise ValueError("burst must be >= 1")
+        if self.request_timeout_s <= 0 or self.max_wait_s < 0 or self.default_park_s <= 0:
+            raise ValueError("timeouts must be positive")
+        if self.max_requests is not None and self.max_requests < 0:
+            raise ValueError("max_requests must be >= 0")
+        if self.on_rate_limit not in ("stop", "park"):
+            raise ValueError("on_rate_limit must be 'stop' or 'park'")
+
+
+_ENV_FIELDS = {"RPM": ("rpm", float), "TPM": ("tpm", float), "RPD": ("rpd", float), "TPD": ("tpd", float),
+               "SAFETY": ("safety", float), "BURST": ("burst", float), "TIMEOUT_S": ("request_timeout_s", float),
+               "MAX_WAIT_S": ("max_wait_s", float), "MAX_REQUESTS": ("max_requests", int),
+               "ON_RATE_LIMIT": ("on_rate_limit", str), "DEFAULT_PARK_S": ("default_park_s", float)}
+
+
+def limits_for(provider: str, env: Mapping[str, str] | None = None, **overrides: Any) -> Limits:
+    """Provider defaults, then ``FACTTHREAD_SCHED_<FIELD>`` from ``env``, then explicit overrides."""
+    env = os.environ if env is None else env
+    values: dict[str, Any] = dict(PROVIDER_DEFAULTS.get(str(provider or "").lower(), {}))
+    for suffix, (name, cast) in _ENV_FIELDS.items():
+        raw = str(env.get(ENV_PREFIX + suffix) or "").strip()
+        if not raw:
+            continue
+        if raw.lower() in ("off", "none", "0") and name in ("rpm", "tpm", "rpd", "tpd", "max_requests"):
+            values[name] = None
+            continue
+        values[name] = cast(raw.lower()) if cast is str else cast(raw)
+    values.update(overrides)
+    return Limits(**values)
+
+
+def estimate_tokens(prompt_chars: int, max_completion: int = 0) -> int:
+    """Conservative pre-call estimate: about 4 characters per token for the prompt, plus the completion allowance."""
+    return int(math.ceil(max(0, int(prompt_chars)) / 4.0)) + max(0, int(max_completion))
+
+
+class TokenBucket:
+    """Continuous-refill bucket. ``level`` may go negative after ``charge`` (real usage above the estimate)."""
+
+    def __init__(self, name: str, capacity: float, period_s: float, now: float, level: float | None = None):
+        if capacity <= 0 or period_s <= 0:
+            raise ValueError("bucket capacity and period must be positive")
+        self.name = name
+        self.capacity = float(capacity)
+        self.rate = self.capacity / float(period_s)   # units per second
+        self.period_s = float(period_s)
+        self.level = self.capacity if level is None else float(level)
+        self.updated = float(now)
+
+    def refill(self, now: float) -> None:
+        if now > self.updated:
+            self.level = min(self.capacity, self.level + (now - self.updated) * self.rate)
+        self.updated = max(self.updated, now)   # a clock that goes back never adds budget
+
+    def wait_for(self, amount: float, now: float) -> float:
+        self.refill(now)
+        if self.level >= amount - _EPS:   # float refill must not leave a 1e-15 s wait that never ends
+            return 0.0
+        return max(_MIN_WAIT, (amount - self.level) / self.rate)
+
+    def take(self, amount: float, now: float) -> None:
+        self.refill(now)
+        self.level -= amount
+
+    def charge(self, amount: float) -> None:
+        self.level -= amount
+
+    def clamp(self, remaining: float, now: float, reset_s: float | None = None) -> None:
+        """Provider says only ``remaining`` units are left: never hold more than that (more conservative only)."""
+        self.refill(now)
+        if remaining < self.level:
+            self.level = float(remaining)
+        if reset_s is not None and remaining <= 0 and reset_s > 0:
+            # nothing left until reset: make the bucket need reset_s to reach one unit
+            self.level = min(self.level, 1.0 - reset_s * self.rate)
+
+    def state(self) -> dict[str, float]:
+        return {"capacity": self.capacity, "period_s": self.period_s, "level": self.level, "updated": self.updated}
+
+
+@dataclass
+class Request:
+    request_id: str
+    provider: str
+    model: str
+    estimated_tokens: int
+    payload: Any = None
+
+
+@dataclass
+class Outcome:
+    request_id: str
+    status: str
+    result: Any = None
+    waited_s: float = 0.0
+    latency_s: float | None = None
+    tokens_charged: int = 0
+    retry_at: float | None = None
+    detail: str = ""
+
+    def public(self) -> dict[str, Any]:
+        out = asdict(self)
+        out.pop("result", None)
+        return out
+
+
+def _parse_duration(raw: Any) -> float | None:
+    """'12', '12.5', '120ms', '1s', '6m0s', '1h2m3.5s' -> seconds."""
+    if raw is None:
+        return None
+    text = str(raw).strip().lower()
+    if not text:
+        return None
+    try:
+        return max(0.0, float(text))
+    except ValueError:
+        pass
+    total, matched = 0.0, False
+    for value, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", text):
+        matched = True
+        total += float(value) * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
+    return total if matched else None
+
+
+def _rate_limit_error(exc: BaseException) -> tuple[bool, float | None]:
+    """(is a 429, retry-after seconds). Same tests as scripts/llm_client.is_rate_limit, without importing it."""
+    status = getattr(exc, "status_code", None)
+    is_429 = status == 429 or type(exc).__name__ in ("RateLimited", "RateLimitError")
+    retry = _parse_duration(getattr(exc, "retry_after", None))
+    headers = getattr(getattr(exc, "response", None), "headers", None)
+    if retry is None and headers is not None and hasattr(headers, "get"):
+        retry = _parse_duration(headers.get("retry-after"))
+    return is_429, retry
+
+
+class Scheduler:
+    """One scheduler per (provider, model). ``submit`` blocks until the call may start, runs ``send`` and returns
+    an ``Outcome``; it never raises for provider errors (``cancellation.Cancelled`` is turned into a status too)."""
+
+    def __init__(self, provider: str, model: str, limits: Limits, send: Callable[..., Any], *,
+                 clock: Callable[[], float] = time.time, sleep: Callable[[float], None] | None = None,
+                 usage_of: Callable[[Any], int | None] | None = None, wait_slice_s: float = 1.0):
+        self.provider, self.model, self.limits = str(provider), str(model), limits
+        self._send, self._clock = send, clock
+        self._sleep = sleep or time.sleep
+        self._usage_of = usage_of or _default_usage
+        self._slice = max(0.001, float(wait_slice_s))
+        self._lock = threading.RLock()
+        now = clock()
+        s = limits.safety
+        self.request_buckets: list[TokenBucket] = []
+        self.token_buckets: list[TokenBucket] = []
+        if limits.rpm:
+            # capacity = burst, refill = rpm*safety per minute
+            cap = limits.burst
+            self.request_buckets.append(TokenBucket("rpm", cap, 60.0 * cap / (limits.rpm * s), now))
+        if limits.rpd:
+            self.request_buckets.append(TokenBucket("rpd", limits.rpd * s, 86400.0, now))
+        if limits.tpm:
+            self.token_buckets.append(TokenBucket("tpm", limits.tpm * s, 60.0, now))
+        if limits.tpd:
+            self.token_buckets.append(TokenBucket("tpd", limits.tpd * s, 86400.0, now))
+        self.parked_until: float | None = None
+        self.stopped: str | None = None
+        self.requests_sent = 0
+        self.tokens_charged = 0
+        self.ledger: dict[str, dict[str, Any]] = {}
+
+    # ------------------------------------------------------------------ admission
+    def _blocked(self, now: float) -> tuple[str, float | None] | None:
+        if self.stopped:
+            return "stopped", None
+        if self.limits.max_requests is not None and self.requests_sent >= self.limits.max_requests:
+            return "budget_exhausted", None
+        if self.parked_until is not None and now < self.parked_until:
+            return "parked", self.parked_until
+        return None
+
+    def _wait_needed(self, tokens: int, now: float) -> float:
+        wait = 0.0
+        for b in self.request_buckets:
+            wait = max(wait, b.wait_for(1.0, now))
+        for b in self.token_buckets:
+            wait = max(wait, b.wait_for(float(tokens), now))
+        return wait
+
+    def _too_large(self, tokens: int) -> bool:
+        return any(tokens > b.capacity for b in self.token_buckets)
+
+    def _record(self, out: Outcome) -> Outcome:
+        self.ledger[out.request_id] = out.public()
+        return out
+
+    # ------------------------------------------------------------------ public
+    def submit(self, request: Request, token: cancellation.Token | None = None) -> Outcome:
+        start = self._clock()
+        rid = request.request_id
+        if request.provider != self.provider or request.model != self.model:
+            return self._record(Outcome(rid, "provider_mismatch",
+                                        detail=f"scheduler is bound to {self.provider}/{self.model}"))
+        tokens = max(0, int(request.estimated_tokens))
+        if self._too_large(tokens):
+            return self._record(Outcome(rid, "too_large", detail="estimate exceeds a token bucket's capacity"))
+        while True:
+            if token is not None and token.is_set():
+                return self._record(Outcome(rid, "cancelled", waited_s=self._clock() - start, detail="before send"))
+            with self._lock:
+                now = self._clock()
+                blocked = self._blocked(now)
+                if blocked:
+                    status, retry_at = blocked
+                    return self._record(Outcome(rid, status, waited_s=now - start, retry_at=retry_at))
+                wait = self._wait_needed(tokens, now)
+                if wait <= 0:
+                    for b in self.request_buckets:
+                        b.take(1.0, now)
+                    for b in self.token_buckets:
+                        b.take(float(tokens), now)
+                    self.requests_sent += 1
+                    self.tokens_charged += tokens
+                    break
+            if (now - start) + wait > self.limits.max_wait_s:
+                return self._record(Outcome(rid, "max_wait_exceeded", waited_s=now - start,
+                                            retry_at=now + wait))
+            pause = min(wait, self._slice)
+            if token is not None and self._sleep is time.sleep:
+                token.wait(pause)
+            else:
+                self._sleep(pause)
+        waited = self._clock() - start
+        if token is not None and token.is_set():   # cancelled in the instant after admission: give it back
+            self._refund(tokens)
+            return self._record(Outcome(rid, "cancelled", waited_s=waited, detail="before send"))
+        return self._record(self._run(request, tokens, waited, token))
+
+    def _refund(self, tokens: int) -> None:
+        with self._lock:
+            for b in self.request_buckets:
+                b.charge(-1.0)
+            for b in self.token_buckets:
+                b.charge(-float(tokens))
+            self.requests_sent -= 1
+            self.tokens_charged -= tokens
+
+    def _run(self, request: Request, tokens: int, waited: float, token: cancellation.Token | None) -> Outcome:
+        rid = request.request_id
+        box: dict[str, Any] = {}
+        done = threading.Event()
+        timeout = self.limits.request_timeout_s
+
+        def work() -> None:
+            try:
+                with cancellation.scope(token):
+                    box["result"] = self._send(request.payload, timeout=timeout)
+            except BaseException as exc:   # noqa: BLE001 - reported as a status, never re-raised
+                box["error"] = exc
+            finally:
+                done.set()
+
+        sent_at = self._clock()
+        worker = threading.Thread(target=work, name=f"sched-{rid}", daemon=True)
+        worker.start()
+        finished = done.wait(timeout)
+        latency = self._clock() - sent_at
+        if not finished:
+            return Outcome(rid, "timeout", waited_s=waited, latency_s=latency, tokens_charged=tokens,
+                           detail=f"no answer within {timeout:g}s; a late answer is discarded")
+        if token is not None and token.is_set():
+            return Outcome(rid, "cancelled", waited_s=waited, latency_s=latency, tokens_charged=tokens,
+                           detail="cancelled while in flight; answer discarded")
+        if "error" in box:
+            exc = box["error"]
+            if isinstance(exc, cancellation.Cancelled):
+                return Outcome(rid, "cancelled", waited_s=waited, latency_s=latency, tokens_charged=tokens)
+            is_429, retry = _rate_limit_error(exc)
+            if is_429:
+                return self._on_429(rid, waited, latency, tokens, retry)
+            return Outcome(rid, "error", waited_s=waited, latency_s=latency, tokens_charged=tokens,
+                           detail=type(exc).__name__)
+        result = box.get("result")
+        used = self._usage_of(result)
+        charged = tokens
+        if used is not None and used != tokens:
+            with self._lock:
+                for b in self.token_buckets:
+                    b.charge(float(used - tokens))
+                self.tokens_charged += used - tokens
+            charged = used
+        return Outcome(rid, "ok", result=result, waited_s=waited, latency_s=latency, tokens_charged=charged)
+
+    def _on_429(self, rid: str, waited: float, latency: float, tokens: int, retry: float | None) -> Outcome:
+        with self._lock:
+            now = self._clock()
+            retry_at = now + (retry if retry is not None else self.limits.default_park_s)
+            self.parked_until = max(self.parked_until or 0.0, retry_at)
+            for b in self.request_buckets:   # the provider's window is full: start ours empty too
+                b.level = min(b.level, 0.0)
+            if self.limits.on_rate_limit == "stop":
+                self.stopped = f"rate_limited:{rid}"
+        return Outcome(rid, "rate_limited", waited_s=waited, latency_s=latency, tokens_charged=tokens,
+                       retry_at=retry_at, detail="429: not retried (policy " + self.limits.on_rate_limit + ")")
+
+    def observe_headers(self, headers: Mapping[str, Any] | None) -> None:
+        """Make local buckets more conservative from x-ratelimit-* response headers. Unknown names are ignored."""
+        if not headers:
+            return
+        h = {str(k).lower(): v for k, v in headers.items()}
+        with self._lock:
+            now = self._clock()
+            for bucket in self.request_buckets + self.token_buckets:
+                kind = "requests" if bucket.name in ("rpm", "rpd") else "tokens"
+                window = "day" if bucket.name.endswith("d") else "minute"
+                names = [f"x-ratelimit-remaining-{kind}-{window}"]
+                if window == "minute":
+                    names.append(f"x-ratelimit-remaining-{kind}")
+                for name in names:
+                    if name in h:
+                        try:
+                            remaining = float(h[name])
+                        except (TypeError, ValueError):
+                            continue
+                        reset = _parse_duration(h.get(name.replace("remaining", "reset")))
+                        bucket.clamp(remaining, now, reset)
+                        break
+            retry = _parse_duration(h.get("retry-after"))
+            if retry:
+                self.parked_until = max(self.parked_until or 0.0, now + retry)
+
+    def resume(self) -> None:
+        """Explicit human/caller decision after a stop. Does not clear a park that has not expired."""
+        with self._lock:
+            self.stopped = None
+
+    def run_batch(self, requests: Iterable[Request], token: cancellation.Token | None = None,
+                  on_outcome: Callable[[Outcome], None] | None = None) -> dict[str, Any]:
+        """Submit in order; skip ids already ``ok`` in the ledger (resume); stop at the first non-ok status that
+        blocks the run (stopped, parked, rate_limited, budget_exhausted, cancelled, max_wait_exceeded)."""
+        sent, skipped, outcomes = 0, 0, []
+        halt = None
+        for req in requests:
+            if self.ledger.get(req.request_id, {}).get("status") == "ok":
+                skipped += 1
+                continue
+            out = self.submit(req, token)
+            outcomes.append(out)
+            if on_outcome:
+                on_outcome(out)
+            if out.latency_s is not None:   # the request actually reached ``send``
+                sent += 1
+            if out.status in ("stopped", "parked", "rate_limited", "budget_exhausted", "cancelled",
+                              "max_wait_exceeded"):
+                halt = out.status
+                break
+        return {"sent": sent, "skipped_completed": skipped, "halted": halt,
+                "outcomes": [o.public() for o in outcomes]}
+
+    # ------------------------------------------------------------------ recovery
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            now = self._clock()
+            for b in self.request_buckets + self.token_buckets:
+                b.refill(now)
+            return {"version": VERSION, "provider": self.provider, "model": self.model,
+                    "limits": asdict(self.limits), "saved_at": now,
+                    "buckets": {b.name: b.state() for b in self.request_buckets + self.token_buckets},
+                    "parked_until": self.parked_until, "stopped": self.stopped,
+                    "requests_sent": self.requests_sent, "tokens_charged": self.tokens_charged,
+                    "ledger": dict(self.ledger)}
+
+    def restore(self, state: Mapping[str, Any]) -> None:
+        """Load a snapshot of the SAME provider/model. Bucket levels refill only for real elapsed time; a clock
+        that went backwards keeps the saved (lower) level. Limits come from the current config, not the file."""
+        if state.get("version") != VERSION:
+            raise ValueError("scheduler state version mismatch")
+        if state.get("provider") != self.provider or state.get("model") != self.model:
+            raise ValueError("scheduler state belongs to another provider/model")
+        with self._lock:
+            now = self._clock()
+            saved = state.get("buckets") or {}
+            for b in self.request_buckets + self.token_buckets:
+                st = saved.get(b.name)
+                if not st:
+                    continue
+                b.level = min(b.capacity, float(st.get("level", b.capacity)))
+                b.updated = float(st.get("updated", now))
+                b.refill(now)
+                if now < b.updated:
+                    b.updated = now
+            self.parked_until = state.get("parked_until")
+            self.stopped = state.get("stopped")
+            self.requests_sent = int(state.get("requests_sent") or 0)
+            self.tokens_charged = int(state.get("tokens_charged") or 0)
+            self.ledger = dict(state.get("ledger") or {})
+
+
+def save_state(path: Path | str, state: Mapping[str, Any]) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def load_state(path: Path | str) -> dict[str, Any] | None:
+    path = Path(path)
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _default_usage(result: Any) -> int | None:
+    """Real total tokens from a result shaped like scripts/llm_client.ask_llm_usage's (``usage.total_tokens``)."""
+    usage = result.get("usage") if isinstance(result, Mapping) else getattr(result, "usage", None)
+    if isinstance(usage, Mapping):
+        total = usage.get("total_tokens")
+    else:
+        total = getattr(usage, "total_tokens", None)
+    return int(total) if isinstance(total, (int, float)) and not isinstance(total, bool) else None
