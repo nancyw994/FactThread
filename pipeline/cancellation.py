@@ -31,6 +31,7 @@ class Token:
     def __init__(self) -> None:
         self._event = threading.Event()
         self.reason: str | None = None
+        self.labels: dict = {}   # request-accounting labels for this run (e.g. run_id); never secrets
 
     def cancel(self, reason: str = "user") -> None:
         self.reason = reason
@@ -58,6 +59,31 @@ def scope(token: Token | None) -> Iterator[Token | None]:
         yield token
     finally:
         _local.token = previous
+
+
+_labels = threading.local()
+
+
+def current_labels() -> dict:
+    """Accounting labels for a model request made now: the run's token labels plus any ``labels()`` in effect."""
+    token = current()
+    out = dict(getattr(token, "labels", None) or {})
+    for layer in getattr(_labels, "stack", []):
+        out.update(layer)
+    return out
+
+
+@contextmanager
+def labels(**values) -> Iterator[None]:
+    """Name what the next model requests are for (purpose=initial/repair, round=2); read by the scheduler ledger."""
+    stack = getattr(_labels, "stack", None)
+    if stack is None:
+        stack = _labels.stack = []
+    stack.append({k: v for k, v in values.items() if v is not None})
+    try:
+        yield
+    finally:
+        stack.pop()
 
 
 def cancelled_with(provider: str | None, reason: str = "user") -> Cancelled:

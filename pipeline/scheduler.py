@@ -423,6 +423,7 @@ class Scheduler:
         self.requests_sent = 0
         self.tokens_charged = 0
         self.ledger: dict[str, dict[str, Any]] = {}
+        self._extra: dict[str, dict[str, Any]] = {}   # accounting labels of requests being decided (not persisted)
 
     # ------------------------------------------------------------------ admission
     def _blocked(self, now: float, tokens: int = 0) -> tuple[str, float | None] | None:
@@ -472,7 +473,13 @@ class Scheduler:
 
     def _record(self, out: Outcome) -> Outcome:
         with self._lock:
-            self.ledger[out.request_id] = out.public()
+            entry = out.public()
+            extra = self._extra.pop(out.request_id, None)
+            if extra:   # request accounting (Phase 1 remediation P1): which run/purpose, reservation vs actual usage
+                entry.update(extra)
+                entry["charge_basis"] = ("actual_usage" if out.status == "ok" and extra.get("usage_reported") is not None
+                                         else "none" if not out.tokens_charged else "reservation")
+            self.ledger[out.request_id] = entry
             self._persist()
         return out
 
@@ -484,6 +491,11 @@ class Scheduler:
     def submit(self, request: Request, token: cancellation.Token | None = None) -> Outcome:
         start = self._clock()
         rid = request.request_id
+        labels = cancellation.current_labels()
+        if labels:
+            with self._lock:
+                self._extra[rid] = {**{k: labels[k] for k in sorted(labels)},
+                                    "reserved_tokens": max(0, int(request.estimated_tokens)), "usage_reported": None}
         if request.provider != self.provider or request.model != self.model:
             return self._record(Outcome(rid, "provider_mismatch",
                                         detail=f"scheduler is bound to {self.provider}/{self.model}"))
@@ -588,7 +600,8 @@ class Scheduler:
         sent_at = self._clock()
         with self._lock:   # written (and persisted) BEFORE sending: a crash leaves an "in_flight" entry
             self.ledger[rid] = {"request_id": rid, "status": "in_flight", "dispatched_at": sent_at,
-                                "tokens_charged": tokens}
+                                "tokens_charged": tokens, **{k: v for k, v in (self._extra.get(rid) or {}).items()
+                                                             if k != "usage_reported"}}
             self._persist()
         worker = threading.Thread(target=work, name=f"sched-{rid}", daemon=True)
         worker.start()
@@ -616,6 +629,8 @@ class Scheduler:
                            detail=type(exc).__name__, error=exc)
         result = box.get("result")
         used = self._usage_of(result)
+        if rid in self._extra:
+            self._extra[rid]["usage_reported"] = used
         charged = tokens
         if used is not None and used != tokens:
             with self._lock:

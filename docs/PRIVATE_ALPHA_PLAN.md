@@ -44,6 +44,9 @@ FACTTHREAD_AUTH=token  FACTTHREAD_AUTH_TOKENS_FILE=<alpha dir>/tokens.json   FAC
 FACTTHREAD_ALPHA=1     FACTTHREAD_ALPHA_PHASE=<1|2|3, the authorized phase>    FACTTHREAD_ALPHA_PORT=8220
 FACTTHREAD_ALPHA_FORBIDDEN_ROOTS=/Users/nancywu/FactThread   (the prod checkout)
 FACTTHREAD_ALPHA_SESSION_LOG=<alpha dir>/logs/sessions.jsonl
+FACTTHREAD_EVIDENCE_MODE=live           (real runs only; offline runs may not set it)
+FACTTHREAD_PAGE_CACHE_DIR=<alpha dir>/evidence_cache_live   (absolute, outside every checkout, not an offline cache)
+FACTTHREAD_RUN_ANNOTATIONS=<alpha dir>/annotations/phase1_annotations.json   (optional sidecar run markers)
 offline preflight only: FACTTHREAD_OFFLINE=1  FACTTHREAD_DRY_RUN_SCHED_STATE_DIR=<alpha dir>/dryrun_ledger
 unadopted experiments unset (defaults off; the guard refuses them): FACTTHREAD_PASSAGE_FALLBACK,
   FACTTHREAD_CITATION_SUBSPAN, FACTTHREAD_CLAIM_EVIDENCE_MAP (CEM), FACTTHREAD_CITATION_PROMPT_EXPERIMENT (P4),
@@ -211,6 +214,16 @@ flags with key/secret/password names removed); each run's metadata carries the s
 * Bound to `127.0.0.1:8220` (the guard refuses any other port, and 8000/8124 always). No tunnel.
 * Two ledgers: the real ledger (`FACTTHREAD_SCHED_STATE_DIR`, must read 0 requests before Phase 1) and the
   dry-run ledger (`FACTTHREAD_DRY_RUN_SCHED_STATE_DIR`) for offline rehearsals.
+
+* **Evidence cache isolation (Phase 1 remediation, 2026-12-02).** Phase 1 claim 1 reused two synthetic test pages:
+  `tests/test_search_evidence.py` called `investigate()` without `cache_dir`, so the suite wrote fixture pages into
+  the repository default cache `data/dev/url/cache`, which the real alpha server also read (24 h TTL). Now:
+  the tests use a temporary cache; real alpha reads only `FACTTHREAD_PAGE_CACHE_DIR` (the guard refuses a path
+  inside the repository, the prod checkout or an offline directory, a cache marked for another mode, or unmarked
+  page copies); with `FACTTHREAD_EVIDENCE_MODE=live` every saved page carries an acquisition record (mode, URL,
+  fetch time, content hash) and every cache read re-checks it, so synthetic/injected copies and legacy copies of
+  unknown provenance are never reused (they are moved to `rejected/`, never deleted). Without these variables
+  (dev, tests, frozen evals) behaviour is unchanged.
 
 ## 8. Logging and reporting
 

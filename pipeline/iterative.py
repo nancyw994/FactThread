@@ -268,32 +268,37 @@ def run_round2(
     merged["selected"] = [{"url": f["url"], "title": f.get("title") or "", "query": "round2"} for f in combined]
     merged["search_status"] = "ok"
     merged["fetch_status"] = "ok"
-    se._judge_record(merged, getter=getter, judge="llm", model=model, allow_openrouter_fallback=allow_openrouter_fallback,
-                     allow_paid=allow_paid, cache_dir=cache_dir, complete=complete, sleeper=sleeper, rng=rng,
-                     input_source_url=record.get("article_source_url"))
+    import cancellation
+
+    with cancellation.labels(round=2):   # ledger: this request is the iterative-retrieval judge
+        se._judge_record(merged, getter=getter, judge="llm", model=model, allow_openrouter_fallback=allow_openrouter_fallback,
+                         allow_paid=allow_paid, cache_dir=cache_dir, complete=complete, sleeper=sleeper, rng=rng,
+                         input_source_url=record.get("article_source_url"))
     out["judge_calls"] = 1
     out["tokens"] = _tokens(merged)
     if merged.get("judge_status") == "rate_limited":
-        return {**out, "status": "judge_rate_limited", "_new": new}
+        return {**out, "status": "judge_rate_limited", "_new": new, "_judged": merged}
     done = merged.get("judge_status") == "completed" and merged.get("verdict") in acquire_url.VERDICTS
     out["verdict"] = merged.get("verdict") if done else None
     out["citation_passed"] = merged.get("citation_passed") if done else None
     if not done or merged.get("citation_passed") is not True:
-        return {**out, "status": "judge_failed", "judge_status": merged.get("judge_status"), "_new": new}
-    return {**out, "status": "judged", "_merged": merged, "_new": new}
+        return {**out, "status": "judge_failed", "judge_status": merged.get("judge_status"), "_new": new, "_judged": merged}
+    return {**out, "status": "judged", "_merged": merged, "_new": new, "_judged": merged}
 
 
 def _snapshot(record: dict[str, Any]) -> dict[str, Any]:
     keep = ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "judge_status",
-            "search_status", "fetch_status", "sufficient_evidence_found", "compound")
+            "search_status", "fetch_status", "sufficient_evidence_found", "compound",
+            "limitations", "attribution_check", "content_check", "document_scope")
     return copy.deepcopy({k: record.get(k) for k in keep})
 
 
 def _adopt(record: dict[str, Any], merged: dict[str, Any], new: list[dict[str, Any]]) -> None:
     for key in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "judge_status",
-                "passages", "sources", "document_scope", "provider", "model"):
-        if key in merged:
-            record[key] = copy.deepcopy(merged[key])
+                "passages", "sources", "document_scope", "provider", "model",
+                "limitations", "attribution_check", "content_check"):
+        if key in merged:   # Phase 1 remediation: the current conclusion is the adopted assessment only;
+            record[key] = copy.deepcopy(merged[key])   # round 1 stays in retrieval_rounds.round1 (history)
     have = {f.get("url") for f in record.get("fetches") or []}
     for fetched in merged.get("fetches") or []:
         if fetched.get("url") not in have:
@@ -309,6 +314,36 @@ def _adopt(record: dict[str, Any], merged: dict[str, Any], new: list[dict[str, A
     record["sufficient_evidence_found"] = record.get("verdict") in {"supported", "refuted"}
     record["limitations"] = [x for x in record.get("limitations") or [] if "does not visibly cover every part" not in str(x)]
     record.pop("compound", None)
+
+
+def _merge_usage(first: dict[str, Any] | None, second: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Sum two CallMeter summaries (round 1 + round 2). An unknown cost stays unknown."""
+    if not second:
+        return first
+    if not first:
+        return copy.deepcopy(second)
+    out = copy.deepcopy(first)
+    for key in ("calls", "prompt_tokens", "completion_tokens", "cost_reported_calls", "request_attempts",
+                "successful_calls", "cache_hits", "failed_attempts"):
+        if key in first or key in second:
+            out[key] = int(first.get(key) or 0) + int(second.get(key) or 0)
+    out["elapsed_s"] = round(float(first.get("elapsed_s") or 0) + float(second.get("elapsed_s") or 0), 3)
+    a, b = first.get("cost_usd"), second.get("cost_usd")
+    out["cost_usd"] = round(a + b, 8) if isinstance(a, int | float) and isinstance(b, int | float) else "unknown"
+    out["served_models"] = list(dict.fromkeys(list(first.get("served_models") or []) + list(second.get("served_models") or [])))
+    out["requests"] = list(first.get("requests") or []) + [{**r, "round": 2} for r in second.get("requests") or []]
+    return out
+
+
+def _account_round2(record: dict[str, Any], judged: dict[str, Any] | None) -> None:
+    """Every round-2 judge request is part of this run's record (adopted or not): judge_requests and call_usage."""
+    if not judged:
+        return
+    extra = [{**row, "round": 2} for row in judged.get("judge_requests") or []]
+    if extra:
+        record["judge_requests"] = list(record.get("judge_requests") or []) + extra
+    if judged.get("call_usage"):
+        record["call_usage"] = _merge_usage(record.get("call_usage"), judged.get("call_usage"))
 
 
 def _keep_new_fetches(record: dict[str, Any], new: list[dict[str, Any]]) -> None:
@@ -357,17 +392,22 @@ def apply(
         result = run_round2(record, reason, search=search, getter=getter, complete=complete, model=model, cache_dir=cache_dir,
                             sleeper=sleeper, rng=rng, allow_openrouter_fallback=allow_openrouter_fallback, allow_paid=allow_paid)
         merged, new = result.pop("_merged", None), result.pop("_new", None)
+        judged = result.pop("_judged", None)
         status = result["status"]
+        round1_requests = copy.deepcopy(record.get("judge_requests") or [])
+        round1_usage = copy.deepcopy(record.get("call_usage"))
         if status in {"search_unavailable", "judge_rate_limited"}:
             final = "pending"  # infrastructure: retried on resume, never recorded as an outcome
         elif status == "judged":
             _adopt(record, merged, new or [])
+            record["judge_requests"], record["call_usage"] = round1_requests, round1_usage
             if compound_policy:
                 compound.apply(record)
             final = "adopted"
         else:
             _keep_new_fetches(record, new or [])
             final = status if status in FINAL else "kept_round1"
+        _account_round2(record, judged)
         record["retrieval_rounds"] = {"version": VERSION, "rounds_run": 2 if final != "pending" else 1, "status": final,
                                       "trigger": reason, "caps": caps(), "round1": round1, "round2": result}
         se._report(progress, "judge", record)

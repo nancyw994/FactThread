@@ -9,6 +9,11 @@ Offline (``FACTTHREAD_OFFLINE=1``) alpha runs (preflight, rehearsal) need their 
 Real runs need: scheduler on, provider ``cerebras`` only, no OpenRouter or paid fallback, a persistent real ledger,
 request/token budgets with a total cap of at most 100 requests, an explicit output cap per request, an explicit phase (1-3), unadopted experiments off
 (adaptive only in phase 2 with its own authorization flag), and token auth.
+
+Evidence isolation (Phase 1 remediation P0): real runs also need ``FACTTHREAD_EVIDENCE_MODE=live`` and their own page
+cache ``FACTTHREAD_PAGE_CACHE_DIR`` (absolute, outside the repository, outside production, not an offline cache, and
+either new or already marked ``live``), so the real alpha can never read the repository's dev/test/offline copies.
+Offline runs may not claim live evidence.
 """
 
 from __future__ import annotations
@@ -30,6 +35,9 @@ ADAPTIVE_AUTH = "FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED"
 BUDGET_KEYS = ("RPM", "TPM", "RPD", "TPD", "MAX_REQUESTS", "MAX_TOKENS")
 # cumulative token admission limit per phase (reservation-based, not an absolute cap) (MAX_TOKENS is persisted in the ledger; TPD is only a refilling bucket)
 PHASE_MAX_TOKENS = {"1": 100_000}
+EVIDENCE_MODE_ENV = "FACTTHREAD_EVIDENCE_MODE"
+PAGE_CACHE_DIR_ENV = "FACTTHREAD_PAGE_CACHE_DIR"
+CACHE_MARKER = "EVIDENCE_CACHE.json"   # same name as pipeline/acquire_url.CACHE_MARKER
 
 
 def _on(env: Mapping[str, str], name: str) -> bool:
@@ -45,6 +53,49 @@ def _same_dir(a: str, b: str) -> bool:
         return Path(a).expanduser().resolve() == Path(b).expanduser().resolve()
     except OSError:
         return a == b
+
+
+def _inside(path: Path, parent: Path) -> bool:
+    try:
+        path.resolve().relative_to(parent.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def cache_errors(env: Mapping[str, str], root: Path | None = None) -> list[str]:
+    """Real alpha evidence cache rules (startup guard; acquire_url re-checks every read)."""
+    import json
+
+    out: list[str] = []
+    if str(env.get(EVIDENCE_MODE_ENV) or "").strip().lower() != "live":
+        out.append(f"{EVIDENCE_MODE_ENV} must be live (only confirmed live evidence may be reused)")
+    raw = str(env.get(PAGE_CACHE_DIR_ENV) or "").strip()
+    if not raw:
+        out.append(f"{PAGE_CACHE_DIR_ENV} (the real alpha page cache, outside the repository) must be set")
+        return out
+    cache = Path(raw).expanduser()
+    if not cache.is_absolute():
+        out.append(f"{PAGE_CACHE_DIR_ENV} must be an absolute path")
+        return out
+    if root is not None and _inside(cache, Path(root)):
+        out.append(f"{PAGE_CACHE_DIR_ENV} may not be inside the repository {root} (shared with tests, offline and dev runs)")
+    for forbidden in [p for p in str(env.get("FACTTHREAD_ALPHA_FORBIDDEN_ROOTS") or "").split(os.pathsep) if p]:
+        if _inside(cache, Path(forbidden)):
+            out.append(f"{PAGE_CACHE_DIR_ENV} may not be inside {forbidden} (production)")
+    if "offline" in {part.lower() for part in cache.parts}:
+        out.append(f"{PAGE_CACHE_DIR_ENV} may not be an offline cache")
+    marker = cache / CACHE_MARKER
+    if marker.is_file():
+        try:
+            mode = json.loads(marker.read_text(encoding="utf-8")).get("evidence_mode")
+        except (OSError, ValueError, AttributeError):
+            mode = None
+        if mode != "live":
+            out.append(f"{PAGE_CACHE_DIR_ENV} is marked for evidence mode {mode!r}, not live")
+    elif (cache / "pages").is_dir() and any((cache / "pages").glob("*.json")):
+        out.append(f"{PAGE_CACHE_DIR_ENV} holds unmarked page copies of unknown provenance; use a new directory")
+    return out
 
 
 def errors(env: Mapping[str, str] | None = None, *, port: int | None = None, root: Path | None = None) -> list[str]:
@@ -65,6 +116,8 @@ def errors(env: Mapping[str, str] | None = None, *, port: int | None = None, roo
             out.append(f"{name} is an unadopted experiment and must be off in the alpha")
     real_ledger = str(env.get("FACTTHREAD_SCHED_STATE_DIR") or "").strip()
     if _on(env, "FACTTHREAD_OFFLINE"):
+        if str(env.get(EVIDENCE_MODE_ENV) or "").strip().lower() == "live":
+            out.append(f"offline alpha runs may not set {EVIDENCE_MODE_ENV}=live (offline evidence is synthetic)")
         dry = str(env.get("FACTTHREAD_DRY_RUN_SCHED_STATE_DIR") or "").strip()
         if not dry:
             out.append("offline alpha runs need FACTTHREAD_DRY_RUN_SCHED_STATE_DIR (a dry-run ledger)")
@@ -82,6 +135,7 @@ def errors(env: Mapping[str, str] | None = None, *, port: int | None = None, roo
         out.append("FACTTHREAD_ALLOW_PAID must be off ($0 paid spend)")
     if not real_ledger:
         out.append("FACTTHREAD_SCHED_STATE_DIR (the persistent real ledger) must be set")
+    out += cache_errors(env, root)
     for key in BUDGET_KEYS:
         raw = str(env.get(f"FACTTHREAD_SCHED_CEREBRAS_{key}") or "").strip()
         try:

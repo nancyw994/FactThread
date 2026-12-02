@@ -868,6 +868,8 @@ def _fetch_view(record: dict[str, Any], item: dict[str, str], page: dict[str, An
         "error": page.get("error"),
         "passage": None,
     }
+    if isinstance(page.get("acquisition"), dict):   # evidence provenance (mode, URL, fetch time, content hash)
+        fetched["acquisition"] = dict(page["acquisition"])
     if page.get("injection"):
         fetched["injection"] = page["injection"]
     else:

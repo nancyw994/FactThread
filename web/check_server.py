@@ -50,6 +50,7 @@ import security  # noqa: E402
 import articles as article_mode  # noqa: E402
 import article_report  # noqa: E402
 import claim_card  # noqa: E402
+import run_accounting  # noqa: E402
 import search_evidence  # noqa: E402
 import verdicts as verdict_rules  # noqa: E402
 
@@ -228,6 +229,25 @@ def _retry_at(record: dict[str, Any]) -> datetime | None:
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
     return moment
+
+
+STAGE_DONE = {"ok", "completed", "source_not_found", "passage_not_found", "fetch_failed", "search_unavailable",
+              "failed", "validation_failed", "model_error"}
+
+
+def _cancelled_stages(stages: dict[str, Any] | None, active: str | None) -> dict[str, dict[str, str]]:
+    """Stages after a cancel: what finished keeps its status, the running stage shows cancelled, the rest not started."""
+    out: dict[str, dict[str, str]] = {}
+    for name in ("search", "fetch", "judge"):
+        current = dict((stages or {}).get(name) or {})
+        status = str(current.get("status") or "not_run")
+        if status == "running" or (name == active and status not in STAGE_DONE):
+            out[name] = {"status": "cancelled", "label": "已取消"}
+        elif status == "not_run":
+            out[name] = {"status": "not_run", "label": "未开始"}
+        else:
+            out[name] = {"status": status, "label": str(current.get("label") or status)}
+    return out
 
 
 def _stage(status: Any, labels: dict[str, str], active: bool) -> dict[str, str]:
@@ -646,10 +666,18 @@ class App:
             view["created_at"] = job.get("created_at")
             view["mode"] = _job_mode(job)
             meta = job.get("meta") or {}
-            for field in ("answer", "reuse", "as_of", "notices", "cancel"):
+            for field in ("answer", "reuse", "as_of", "notices", "cancel", "request_accounting"):
                 if meta.get(field) is not None:
                     view[field] = meta[field]
             upload_id = job.get("upload_id")
+            status = job["status"]
+        note = self._annotations().get(job_id)
+        if note:   # a historical run marked outside its record (e.g. retrieval_contaminated); the record is unchanged
+            view["annotations"] = run_accounting.public_annotation(note)
+            if "request_accounting" not in view and status not in ACTIVE:
+                accounting = self._accounting(job_id, record, note)
+                if accounting:
+                    view["request_accounting"] = accounting
         if upload_id and job["status"] == "done":
             _mark_upload_evidence(view, self.get_document(upload_id), upload_id)
         return view
@@ -657,6 +685,7 @@ class App:
     def _spawn(self, job: dict[str, Any], previous: dict[str, Any] | None, **plan: Any) -> None:
         with self.lock:
             job["token"] = cancellation.Token()
+            job["token"].labels = {"run_id": job["id"]}   # ledger entries name the run that sent them
             job["status"] = "running"
             job["error"] = None
             job["_last_stage"] = None
@@ -728,7 +757,10 @@ class App:
             if cancelled:
                 self._finish_cancelled(job, previous, {"status": _provider_status_of(exc), "error": error})
                 return
-            self.store.update_run(job["id"], status="error", error=job["error"])
+            if self._store_accounting(job, None):
+                self.store.update_run(job["id"], status="error", error=job["error"], meta=job.get("meta"))
+            else:
+                self.store.update_run(job["id"], status="error", error=job["error"])
             self._emit(job, "status", {"status": "error", "error": job["error"]})
             return
         with self.lock:
@@ -748,9 +780,45 @@ class App:
                 after(job, result)
             except Exception:  # noqa: BLE001 — a reuse report must not hide the verdict
                 security.log_exception()
+        self._store_accounting(job, (result.get("claims") or [None])[0])
         self.store.update_run(job["id"], status="done", pipeline=_storable(result), view=job["view"], meta=job.get("meta"))
         self._emit(job, "result", {"view": self._safe_snapshot(job["id"])})
         self._emit(job, "status", {"status": "done"})
+
+    # ------------------------------------------------------------------ request accounting (ledger is the authority)
+    def _annotations(self) -> dict[str, dict[str, Any]]:
+        return run_accounting.load_annotations()
+
+    def _schedulers(self) -> list[Any]:
+        out = []
+        client = sys.modules.get("llm_client")
+        if client is not None:
+            out += list(getattr(client, "_SCHEDULERS", {}).values())
+        dry = getattr(getattr(self, "offline_adapters", None), "_scheduler", None)
+        if dry is not None:
+            out.append(dry)
+        return out
+
+    def _accounting(self, job_id: str, record: dict[str, Any] | None,
+                    note: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        try:
+            entries = run_accounting.ledger_entries(self._schedulers())
+            return run_accounting.summarize(job_id, entries, record, extra_ids=(note or {}).get("ledger_request_ids") or (),
+                                            source_note=(note or {}).get("accounting_note"))
+        except Exception:  # noqa: BLE001 — accounting is display data; it never decides an outcome
+            security.log_exception(f"accounting {job_id}")
+            return None
+
+    def _store_accounting(self, job: dict[str, Any], record: dict[str, Any] | None) -> bool:
+        """Keep the run's ledger view in its meta (export/view) and in its product record. False when none."""
+        accounting = self._accounting(job["id"], record)
+        if not accounting:
+            return False
+        with self.lock:
+            job.setdefault("meta", {})["request_accounting"] = accounting
+            if record is not None:
+                record["request_accounting"] = accounting
+        return True
 
     def _safe_snapshot(self, job_id: str) -> dict[str, Any] | None:
         try:
@@ -800,9 +868,10 @@ class App:
                 self.store.update_run(row["id"], status=status)
                 self.store.add_event(row["id"], "status", {"status": "interrupted"})
             view = row.get("view") or self._blank_view(row["claim"])
-            if status in {"cancelled", "interrupted"}:
-                view = self._stopped_view(row["claim"], status)
             meta = row.get("meta") or {}
+            if status in {"cancelled", "interrupted"}:
+                view = self._stopped_view(row["claim"], status, (meta.get("cancel") or {}).get("stages")
+                                          if status == "cancelled" else None)
             self.jobs[row["id"]] = {
                 "id": row["id"], "claim": row["claim"], "status": status, "error": row.get("error"),
                 "pipeline": row.get("pipeline"), "view": view, "kind": row.get("kind") or "check",
@@ -811,8 +880,10 @@ class App:
                 "offline": bool(meta.get("offline")), "created_at": row.get("created_at"), "token": None,
             }
 
-    def _stopped_view(self, claim: str, status: str) -> dict[str, Any]:
+    def _stopped_view(self, claim: str, status: str, stages: dict[str, Any] | None = None) -> dict[str, Any]:
         view = self._blank_view(claim)
+        if stages:   # cancelled: finished stages stay finished, the stage that was running shows cancelled
+            view["stages"] = copy.deepcopy(stages)
         view["verdict"] = None
         view["verdict_label"] = None
         view["explanation"] = None
@@ -831,6 +902,7 @@ class App:
         checkpoint = self.jobs_dir / f"{job['id']}.json"
         provider = dict(provider or {"status": "stopped_before_next_request", "error": None})
         with self.lock:
+            stages = _cancelled_stages((job.get("view") or {}).get("stages"), (job.get("_last_stage") or (None,))[0])
             job["status"] = "cancelled"
             job["error"] = None
             job.setdefault("meta", {})["cancel"] = {
@@ -838,9 +910,11 @@ class App:
                 "provider_error": provider.get("error"),
                 "verdict_discarded": provider.get("status") == "completed",
                 "note": "Requests already sent were not interrupted and still count against quota; "
-                        "nothing is resent automatically."}
+                        "nothing is resent automatically.",
+                "stages": stages}
             job["pipeline"] = previous  # the last saved state, not the stopped run's partial work
-            job["view"] = self._stopped_view(job["claim"], "cancelled")
+            job["view"] = self._stopped_view(job["claim"], "cancelled", stages)
+        self._store_accounting(job, None)
         try:
             if previous:
                 checkpoint.write_text(json.dumps(previous, ensure_ascii=False), encoding="utf-8")
@@ -1119,7 +1193,18 @@ class App:
             return _markdown(view, events), "text/markdown; charset=utf-8"
         payload = {"export_version": 1, "exported_at": run_store.now(), "run": view, "events": events,
                    "feedback": self.store.feedback(job_id)}
+        if view.get("request_accounting"):   # product record side, to check against the ledger view
+            payload["record_requests"] = self._record_requests(job_id)
         return json.dumps(payload, ensure_ascii=False, indent=2), "application/json; charset=utf-8"
+
+    def _record_requests(self, job_id: str) -> list[dict[str, Any]]:
+        with self.lock:
+            job = self.jobs.get(job_id) or {}
+            record = ((job.get("pipeline") or {}).get("claims") or [None])[0] or {}
+        return [{"purpose": r.get("purpose"), "round": r.get("round", 1), "provider": r.get("provider"),
+                 "model": r.get("model"), "scheduler_request_ids": r.get("scheduler_request_ids") or [],
+                 "usage": {k: (r.get("usage") or {}).get(k) for k in ("prompt_tokens", "completion_tokens", "total_tokens")},
+                 "elapsed_s": r.get("elapsed_s")} for r in record.get("judge_requests") or []]
 
     # ------------------------------------------------------------------ follow-ups
     def followup(
@@ -1770,7 +1855,10 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             if path in {"/unified", "/api/unified/state"} and _unified_on():
                 if path == "/unified":
                     return self._send(200, UNIFIED_PAGE.read_bytes(), "text/html; charset=utf-8")
-                return self._send_json(200, app.unified().state((query.get("conversation_id") or [None])[0]))
+                state = app.unified().state((query.get("conversation_id") or [None])[0])
+                if _env_flag("FACTTHREAD_ALPHA"):   # the page names the Private Alpha instead of "dev"
+                    state["alpha"] = True
+                return self._send_json(200, state)
             if path == "/article":
                 body = ARTICLE_PAGE.read_bytes()
                 return self._send(200, body, "text/html; charset=utf-8")

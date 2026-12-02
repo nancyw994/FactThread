@@ -39,7 +39,18 @@ import safe_fetch
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "dev" / "url" / "last_url.json"
-CACHE = ROOT / "data" / "dev" / "url" / "cache"
+LEGACY_CACHE = ROOT / "data" / "dev" / "url" / "cache"   # dev/eval default; tests and offline fixtures may have written here
+# Evidence cache isolation (Phase 1 remediation P0). FACTTHREAD_PAGE_CACHE_DIR moves the default page cache (the real
+# Private Alpha sets its own directory outside the repository). FACTTHREAD_EVIDENCE_MODE=live makes every read check
+# the copy's acquisition record: only a page this mode fetched live over the network, for this URL and with a matching
+# content hash, is reused; synthetic, injected, legacy or unconfirmable copies are never used (the page is read again).
+PAGE_CACHE_DIR_ENV = "FACTTHREAD_PAGE_CACHE_DIR"
+EVIDENCE_MODE_ENV = "FACTTHREAD_EVIDENCE_MODE"
+EVIDENCE_MODES = frozenset({"live"})
+ACQUISITION_VERSION = "acquisition-1"
+CACHE_MARKER = "EVIDENCE_CACHE.json"
+_cache_env = os.environ.get(PAGE_CACHE_DIR_ENV, "").strip()
+CACHE = Path(_cache_env).expanduser() if _cache_env else LEGACY_CACHE
 CONTEXT_LIMIT = 12000
 TIMEOUT = 30
 VERDICTS = frozenset({"supported", "refuted", "insufficient_evidence"})
@@ -467,6 +478,68 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def evidence_mode(env: dict[str, str] | None = None) -> str | None:
+    """``live`` when the real alpha requires confirmed live evidence; None (legacy behaviour) otherwise."""
+    raw = str((os.environ if env is None else env).get(EVIDENCE_MODE_ENV) or "").strip().lower()
+    return raw or None
+
+
+def _acquisition(page: dict[str, Any], url: str, getter: Callable[[str], dict[str, Any]] | None) -> dict[str, Any]:
+    """How this copy was obtained: ``live`` (this process read it over the network) or ``injected`` (a caller-supplied
+    getter: tests, offline fixtures, synthetic corpora). Kept with the copy; never inferred later."""
+    return {"version": ACQUISITION_VERSION, "mode": "live" if getter is None else "injected",
+            "evidence_mode": evidence_mode(), "url": url, "fetched_at": page.get("fetched_at"),
+            "content_sha256": page.get("content_sha256")}
+
+
+def acquisition_problem(page: Any, url: str, mode: str | None) -> str | None:
+    """Why a saved copy may not be used under ``mode`` (None: usable). Without a mode nothing is checked."""
+    if not mode:
+        return None
+    if not isinstance(page, dict):
+        return "unreadable copy"
+    acq = page.get("acquisition")
+    if not isinstance(acq, dict):
+        return "no acquisition record: provenance cannot be confirmed (legacy or synthetic copy)"
+    if acq.get("mode") != "live":
+        return f"acquired as {acq.get('mode')!r}, not live"
+    if acq.get("evidence_mode") != mode:
+        return f"written under evidence mode {acq.get('evidence_mode')!r}, not {mode!r}"
+    if acq.get("url") != url:
+        return "acquisition URL does not match"
+    body_hash = hashlib.sha256(str(page.get("body") or "").encode("utf-8")).hexdigest()
+    if acq.get("content_sha256") != page.get("content_sha256") or body_hash != page.get("content_sha256"):
+        return "content hash does not match the acquisition record"
+    if not acq.get("fetched_at") or acq.get("fetched_at") != page.get("fetched_at"):
+        return "fetch time does not match the acquisition record"
+    return None
+
+
+def cache_dir_problem(cache_dir: Path, mode: str | None) -> str | None:
+    """The cache directory's own marker must name the same evidence mode (a startup / first-write check)."""
+    if not mode:
+        return None
+    marker = Path(cache_dir) / CACHE_MARKER
+    if not marker.is_file():
+        return None
+    try:
+        saved = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return f"unreadable cache marker {marker}"
+    if not isinstance(saved, dict) or saved.get("evidence_mode") != mode:
+        return f"cache {cache_dir} is marked for evidence mode {saved.get('evidence_mode') if isinstance(saved, dict) else None!r}, not {mode!r}"
+    return None
+
+
+def _mark_cache_dir(cache_dir: Path, mode: str) -> None:
+    marker = Path(cache_dir) / CACHE_MARKER
+    if marker.exists():
+        return
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"evidence_mode": mode, "version": ACQUISITION_VERSION,
+                                  "created_at": _now().strftime("%Y-%m-%dT%H:%M:%SZ")}) + "\n", encoding="utf-8")
+
+
 def page_age_seconds(page: Any, now: datetime | None = None) -> float | None:
     """Seconds since the copy was read (its own ``fetched_at``); None when that is missing or unreadable."""
     raw = page.get("fetched_at") if isinstance(page, dict) else None
@@ -512,6 +585,11 @@ def _cached_page(
     cache_dir: Path,
 ) -> tuple[dict[str, Any], str]:
     path = _page_cache_path(cache_dir, url)
+    mode = evidence_mode()
+    if mode:
+        problem = cache_dir_problem(cache_dir, mode)
+        if problem:
+            raise RuntimeError(f"Evidence cache refused: {problem}")
     # Slice 13: claims fetched in parallel share the page cache. One lock per cache file makes a
     # second claim wait for the first read of the same URL and then use it ("hit"), instead of
     # fetching the page twice; the write is atomic so a reader never sees half a file.
@@ -524,15 +602,28 @@ def _cached_page(
                 page = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 page = None  # unreadable copy: read the page again
-            if isinstance(page, dict):
+            rejected = acquisition_problem(page, url, mode) if isinstance(page, dict) else None
+            if isinstance(page, dict) and rejected is None:
                 if not page_expired(page, page_ttl_seconds()):
                     return page, "hit"
                 replaced = page.get("fetched_at") if isinstance(page.get("fetched_at"), str) else None
+        else:
+            rejected = None
         page = fetch_page(url, getter=getter)
         page["source_id"] = _source_id(page)
+        if mode:   # provenance is recorded with every copy written under an evidence mode
+            page["acquisition"] = _acquisition(page, url, getter)
+            if rejected:   # the saved copy did not satisfy this evidence mode: not used, and kept aside (never deleted)
+                page["acquisition"]["rejected_cached_copy"] = rejected
         if page.get("fetch_status") in {"ok", "truncated"}:
             if replaced:
                 page["replaced_fetched_at"] = replaced
+            if mode:
+                _mark_cache_dir(cache_dir, mode)
+                if rejected and path.is_file():
+                    aside = Path(cache_dir) / "rejected" / f"{path.stem}.{_now().strftime('%Y%m%dT%H%M%SZ')}.json"
+                    aside.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(path, aside)
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps(page, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

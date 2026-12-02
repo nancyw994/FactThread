@@ -93,6 +93,9 @@
   .step { font-size:12px; padding:3px 9px; border-radius:999px; background:var(--soft); color:var(--muted); display:inline-flex; gap:5px; align-items:center; }
   .step.active { background:var(--accent-soft); color:var(--accent); } .step.done { background:#e7f5ec; color:var(--ok); }
   .step.fail { background:#fdecec; color:var(--bad); }
+  .step.cancelled { background:#f1f1f1; color:var(--muted); text-decoration:line-through; }
+  .contam { border:1px solid #e0b04a; background:#fff8e6; color:#6b4b00; border-radius:8px; padding:8px 10px; font-size:13px; margin:8px 0; }
+  .acct { font-size:12px; color:var(--muted); margin-top:8px; } .acct table { border-collapse:collapse; margin-top:4px; } .acct td { padding:1px 8px 1px 0; }
   .dot { width:7px; height:7px; border-radius:50%; background:currentColor; }
   .step.active .dot { animation:pulse 1s infinite ease-in-out; }
   @keyframes pulse { 50% { opacity:.25; } }
@@ -155,7 +158,7 @@
 <body>
 <div class="app" id="app">
   <aside aria-label="Conversations">
-    <div class="brand"><span class="logo">F</span>FactThread <span class="pill">dev</span></div>
+    <div class="brand"><span class="logo">F</span>FactThread <span class="pill" id="brand-pill">dev</span></div>
     <button class="newchat" id="new-chat" type="button">＋ New check</button>
     <nav class="convs" id="convs"></nav>
     <div class="side-foot" id="side-foot">Unified input · behind FACTTHREAD_UNIFIED_INPUT</div>
@@ -346,20 +349,34 @@
     return `<div class="row">${verdictPill(v)}${sim ? `<span class="simtag" title="Offline dev mode: synthetic corpus and dry-run judge">SIMULATED</span>` : ""}<span class="spacer"></span>
         ${v.mode ? `<span class="tiny muted">${esc(v.mode)}</span>` : ""}</div>
       ${opts.claim === false ? "" : `<div class="claim">${esc(v.claim || "")}</div>`}
+      ${annotationHtml(v)}
       <p class="explain">${esc(v.explanation || "")}</p>
       ${warns.length ? `<div class="warnbox"><b>Citation quality warning${warns.length > 1 ? "s" : ""}:</b> ${warns.map((w) => esc(w.message)).join(" ")}</div>` : ""}
       ${key ? `<div class="section-h">Key evidence</div>${key}` : `<div class="section-h">Key evidence</div><div class="muted small">No passage was cited.</div>`}
-      ${six}${explorer}${chips}`;
+      ${six}${explorer}${accountingHtml(v)}${chips}`;
   }
   function evidenceHtml(c) {
     const u = safeUrl(c.url);
     return `<div class="ev">“${esc(c.quote || c.excerpt || "")}”<span class="src">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(c.title || host(u))}</a> · ${esc(host(u))}` : esc(c.title || "")}${c.role_label ? " · " + esc(c.role_label) : ""}</span></div>`;
   }
-  function stepsHtml(stages) {
+  function stepsHtml(stages, withStatus) {
     const names = [["search", "Searching"], ["fetch", "Reading pages"], ["judge", "Weighing evidence"]];
     return `<div class="steps">${names.map(([k, l]) => { const s = (stages || {})[k] || {}; const st = s.status;
-      const cls = st === "ok" || st === "completed" ? "done" : st === "running" ? "active" : st === "error" || st === "failed" ? "fail" : "";
-      return `<span class="step ${cls}"><span class="dot"></span>${l}</span>`; }).join("")}</div>`;
+      const cls = st === "ok" || st === "completed" ? "done" : st === "running" ? "active" : st === "error" || st === "failed" ? "fail" : st === "cancelled" ? "cancelled" : "";
+      const word = !withStatus ? "" : st === "cancelled" ? " · cancelled" : (!st || st === "not_run") ? " · not started" : cls === "done" ? " · done" : " · " + st;
+      return `<span class="step ${cls}" data-stage="${k}" data-status="${esc(st || "not_run")}"><span class="dot"></span>${l}${esc(word)}</span>`; }).join("")}</div>`;
+  }
+  // Phase 1 remediation: a historical run marked outside its record (verdict and citations unchanged)
+  function annotationHtml(v) {
+    const a = (v && v.annotations) || {};
+    if (!a.retrieval_contaminated) return "";
+    return `<div class="contam" data-annotation="retrieval_contaminated"><b>${esc(a.label || "Retrieval contaminated")}</b> — ${esc(a.summary || "")}${(a.contaminated_urls || []).length ? `<div class="tiny">Synthetic copies read: ${(a.contaminated_urls || []).map(esc).join(" · ")}</div>` : ""}</div>`;
+  }
+  // request accounting: the scheduler ledger is the authority; actual usage and reservations are shown apart
+  function accountingHtml(v) {
+    const r = v && v.request_accounting; if (!r) return "";
+    const rows = (r.requests || []).map((q) => `<tr><td>${esc((q.request_id || "").slice(0, 8))}</td><td>${esc(q.purpose || "–")}${q.round ? " · round " + esc(q.round) : ""}</td><td>${esc(q.status)}${q.sent ? "" : " (not sent)"}</td><td>${esc(q.tokens_charged)} tok · ${esc(q.charge_basis === "actual_usage" ? "actual usage" : q.charge_basis === "reservation" ? "reservation" : q.charge_basis || "–")}</td></tr>`).join("");
+    return `<details class="acct" data-accounting="ledger"><summary>Requests (scheduler ledger): ${esc(r.requests_sent)} sent · ${esc(r.tokens_charged)} tokens charged (${esc(r.tokens_actual_usage)} actual usage, ${esc(r.tokens_reservation_only)} reservation)${r.reconciled === true ? " · matches the record" : r.reconciled === false ? " · does not match the record" : ""}</summary><table>${rows}</table>${r.note ? `<div class="tiny">${esc(r.note)}</div>` : ""}</details>`;
   }
 
   // ------------------------------------------------------------------ run items
@@ -374,7 +391,8 @@
     } else if (v.status === "done" && (v.verdict || ((v.stages || {}).judge || {}).status === "completed")) {
       inner = `<div class="card">${label}${verdictCard(v)}</div>`;
     } else if (v.status === "cancelled") {
-      inner = `<div class="card">${label}<div class="err-title" style="color:var(--muted)">Cancelled</div><div class="claim">${esc(v.claim || "")}</div><div class="small muted">Nothing more will be sent for this check.</div>${providerNote(v.cancel)}<div class="opts"><button class="btn" data-act="retry">Retry</button></div></div>`;
+      // no automatic retry prompt: checking again is an explicit new task with its own budget
+      inner = `<div class="card">${label}<div class="err-title" style="color:var(--muted)">Cancelled</div><div class="claim">${esc(v.claim || "")}</div><div class="small muted">Nothing more will be sent for this check.</div>${stepsHtml(v.stages, true)}${providerNote(v.cancel)}${annotationHtml(v)}${accountingHtml(v)}<div class="tiny muted" style="margin-top:6px">To check this claim again, send it again: that starts a new task and its requests count against the budget again.</div></div>`;
     } else {
       const judge = ((v.stages || {}).judge || {}).status;
       const limited = v.status === "rate_limited" || judge === "rate_limited";
@@ -657,7 +675,9 @@
     const { data } = await api("/api/unified/state").catch(() => ({ data: {} }));
     state.offline = !!(data && data.offline);
     $("offline-banner").hidden = !state.offline;
-    $("env-pill").textContent = state.offline ? "Offline · simulated" : "Dev"; $("env-pill").className = "pill" + (state.offline ? " sim" : "");
+    state.alpha = !!(data && data.alpha);
+    $("env-pill").textContent = state.alpha ? (state.offline ? "Private Alpha · offline · simulated" : "Private Alpha") : state.offline ? "Offline · simulated" : "Dev"; $("env-pill").className = "pill" + (state.offline ? " sim" : "");
+    if (state.alpha) { $("brand-pill").textContent = "Private Alpha"; $("side-foot").textContent = "Private Alpha · invited testers · results can be wrong"; }
     state.current = (state.convs[0] || {}).key || null;
     renderAll();
     const c = conv(); if (c) for (const it of c.items) { if (it.kind === "run") pollRun(it); if (it.kind === "article") pollArticle(it); }

@@ -738,6 +738,8 @@ def call_with_fallback(model: str, send, estimate: int | None = None):
                 _fail(message, exc, attempts)
             continue
         attempt["ok"] = True
+        if scheduled and target.get("scheduler"):   # the ledger entry behind this successful attempt
+            attempt["scheduler"] = target["scheduler"]
         attempts.append(attempt)
         target["attempts"] = attempts
         return result, target
