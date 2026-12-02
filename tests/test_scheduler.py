@@ -416,11 +416,14 @@ class Isolation(unittest.TestCase):
         top_level = re.compile(r"^(?:import scheduler|from scheduler import)", re.M)
         any_level = re.compile(r"^\s*(?:import scheduler|from scheduler import)", re.M)
         gated = {"offline_adapters.py"}
+        admin = {"scheduler_admin.py"}   # stand-alone admin CLI (scripts/); never imported by the product
         for folder in ("pipeline", "web", "scripts"):
             for path in (ROOT / folder).glob("*.py"):
                 if path.name == "scheduler.py":
                     continue
                 text = path.read_text(encoding="utf-8")
+                if path.name in admin:
+                    continue
                 with self.subTest(path=path.name):
                     self.assertIsNone(top_level.search(text))
                     if path.name not in gated:

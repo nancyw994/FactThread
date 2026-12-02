@@ -1967,6 +1967,8 @@ def _unified_on() -> bool:
 
 def _starts_work(path: str) -> bool:
     """POSTs that can start searches, fetches, parsing or model calls (rate limited)."""
+    if path == "/api/unified" and not _unified_on():
+        return False   # flag off: the route does not exist (404) and must not spend a rate-limit slot
     if path in _WORK:
         return True
     return path.endswith(("/messages", "/followup", "/continue", "/check"))

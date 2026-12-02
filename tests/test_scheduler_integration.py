@@ -283,6 +283,7 @@ class LlmClientIntegrationTests(NoNetworkTestCase):
             if name.startswith("FACTTHREAD_SCHED") or name == "FACTTHREAD_OFFLINE":
                 os.environ.pop(name)
         llm_client._SCHEDULERS.clear()
+        llm_client._POOLS.clear()
         self.providers = {"cerebras": dry.DryRunProvider(content="{\"ok\": true}"),
                           "groq": dry.DryRunProvider(content="{\"ok\": true}")}
         self.client_calls = []
@@ -302,6 +303,7 @@ class LlmClientIntegrationTests(NoNetworkTestCase):
             p.stop()
         self.env.stop()
         llm_client._SCHEDULERS.clear()
+        llm_client._POOLS.clear()
 
     def _call(self):
         return llm_client._complete([{"role": "user", "content": "hello"}], "m", 0.0, False)
@@ -341,6 +343,7 @@ class LlmClientIntegrationTests(NoNetworkTestCase):
         for flag in ("off", "on"):
             os.environ["FACTTHREAD_SCHEDULER"] = flag
             llm_client._SCHEDULERS.clear()
+            llm_client._POOLS.clear()
             self.providers = {"cerebras": dry.DryRunProvider(script=["error"]), "groq": dry.DryRunProvider(content="{}")}
             try:
                 _, target = self._call()

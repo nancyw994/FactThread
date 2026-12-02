@@ -1,4 +1,5 @@
-"""Provider-call scheduler (``call-scheduler-1``). OFFLINE PROTOTYPE (M1): not imported by any shipped module.
+"""Provider-call scheduler (``call-scheduler-1``). Reached only behind FACTTHREAD_SCHEDULER (default off) via
+scripts/llm_client.py, or in FACTTHREAD_OFFLINE dev mode; no module imports it at import time.
 
 Why: the P4 regression run spaced Judge calls by a fixed 6 s and hit the Cerebras free tier's 5 requests/minute
 (429 on call 10). A fixed gap ignores tokens/minute, day quotas, other callers and what the provider reports. This
@@ -35,6 +36,16 @@ Design
                        After a restart ``restore`` marks it ``unknown``: the provider may or may not have processed
                        (and billed) it. Such an id is NEVER resent automatically; ``submit`` returns
                        ``unknown_needs_resolution`` until ``resolve(id, "completed" | "abandon" | "resend")``.
+
+* shared quota         ``SharedQuota``: provider/account-level limits shared by several (provider, model) schedulers,
+                       e.g. every model behind one API key. Quotas are NOT assumed to be independent per model: a
+                       request needs budget from its own buckets AND every attached pool (reserved atomically), real
+                       usage is reconciled in both, and by default a 429 on one model parks every scheduler on the
+                       same pool (the provider rarely says whether the limit hit was per model or per account).
+                       ``llm_client`` attaches one pool per provider + key name; its limits come from
+                       ``FACTTHREAD_SCHED_<PROVIDER>_SHARED_<RPM|TPM|RPD|TPD>`` (none set = 429 sharing only).
+                       FIFO holds within one scheduler; across schedulers of a pool, order is first-come at
+                       admission, not a global queue.
 
 Scope limit (important): limits are enforced per process. Several processes (two servers, a server plus an eval
 script, two machines) sharing one API key each believe they own the whole quota, so the provider can still return
@@ -184,6 +195,138 @@ class TokenBucket:
         return {"capacity": self.capacity, "period_s": self.period_s, "level": self.level, "updated": self.updated}
 
 
+def _make_buckets(limits: "Limits", now: float) -> tuple[list[TokenBucket], list[TokenBucket]]:
+    s = limits.safety
+    requests: list[TokenBucket] = []
+    tokens: list[TokenBucket] = []
+    if limits.rpm:
+        cap = limits.burst   # capacity = burst, refill = rpm*safety per minute
+        requests.append(TokenBucket("rpm", cap, 60.0 * cap / (limits.rpm * s), now))
+    if limits.rpd:
+        requests.append(TokenBucket("rpd", limits.rpd * s, 86400.0, now))
+    if limits.tpm:
+        tokens.append(TokenBucket("tpm", limits.tpm * s, 60.0, now))
+    if limits.tpd:
+        tokens.append(TokenBucket("tpd", limits.tpd * s, 86400.0, now))
+    return requests, tokens
+
+
+def _restore_buckets(buckets: list[TokenBucket], saved: Mapping[str, Any], now: float) -> None:
+    for b in buckets:
+        st = saved.get(b.name)
+        if not st:
+            continue
+        b.level = min(b.capacity, float(st.get("level", b.capacity)))
+        b.updated = float(st.get("updated", now))
+        b.refill(now)
+        if now < b.updated:
+            b.updated = now
+
+
+class SharedQuota:
+    """Provider/account-level quota shared by several ``Scheduler`` instances (see module docstring).
+
+    Lock order: a scheduler takes its own lock, then pool locks sorted by name; a pool never takes a scheduler lock.
+    """
+
+    def __init__(self, name: str, limits: "Limits", *, clock: Callable[[], float] = time.time,
+                 park_members_on_429: bool = True, state_path: Path | str | None = None):
+        self.name, self.limits, self._clock = str(name), limits, clock
+        self.park_members_on_429 = park_members_on_429
+        self.lock = threading.RLock()
+        self.request_buckets, self.token_buckets = _make_buckets(limits, clock())
+        self.parked_until: float | None = None
+        self.parked_by: str | None = None
+        self.requests_sent = 0
+        self.tokens_charged = 0
+        self.state_path = Path(state_path) if state_path else None
+
+    def blocked(self, now: float) -> float | None:
+        return self.parked_until if self.parked_until is not None and now < self.parked_until else None
+
+    def wait_needed(self, tokens: int, now: float) -> float:
+        wait = 0.0
+        for b in self.request_buckets:
+            wait = max(wait, b.wait_for(1.0, now))
+        for b in self.token_buckets:
+            wait = max(wait, b.wait_for(float(tokens), now))
+        return wait
+
+    def too_large(self, tokens: int) -> bool:
+        return any(tokens > b.capacity for b in self.token_buckets)
+
+    def take(self, tokens: int, now: float) -> None:
+        for b in self.request_buckets:
+            b.take(1.0, now)
+        for b in self.token_buckets:
+            b.take(float(tokens), now)
+        self.requests_sent += 1
+        self.tokens_charged += tokens
+
+    def refund(self, tokens: int) -> None:
+        with self.lock:
+            for b in self.request_buckets:
+                b.charge(-1.0)
+            for b in self.token_buckets:
+                b.charge(-float(tokens))
+            self.requests_sent -= 1
+            self.tokens_charged -= tokens
+            self.persist()
+
+    def settle(self, delta: int) -> None:
+        with self.lock:
+            for b in self.token_buckets:
+                b.charge(float(delta))
+            self.tokens_charged += delta
+            self.persist()
+
+    def park(self, until: float, by: str) -> None:
+        with self.lock:
+            if self.parked_until is None or until > self.parked_until:
+                self.parked_until, self.parked_by = until, by
+            for b in self.request_buckets:
+                b.level = min(b.level, 0.0)
+            self.persist()
+
+    def snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            now = self._clock()
+            for b in self.request_buckets + self.token_buckets:
+                b.refill(now)
+            return {"version": VERSION, "pool": self.name, "limits": asdict(self.limits), "saved_at": now,
+                    "buckets": {b.name: b.state() for b in self.request_buckets + self.token_buckets},
+                    "parked_until": self.parked_until, "parked_by": self.parked_by,
+                    "requests_sent": self.requests_sent, "tokens_charged": self.tokens_charged}
+
+    def restore(self, state: Mapping[str, Any]) -> None:
+        if state.get("version") != VERSION or state.get("pool") != self.name:
+            raise ValueError("shared quota state belongs to another pool or version")
+        with self.lock:
+            _restore_buckets(self.request_buckets + self.token_buckets, state.get("buckets") or {}, self._clock())
+            self.parked_until, self.parked_by = state.get("parked_until"), state.get("parked_by")
+            self.requests_sent = int(state.get("requests_sent") or 0)
+            self.tokens_charged = int(state.get("tokens_charged") or 0)
+
+    def persist(self) -> None:
+        if self.state_path is not None:
+            save_state(self.state_path, self.snapshot())
+
+
+def shared_limits_for(provider: str, env: Mapping[str, str] | None = None) -> "Limits":
+    """Account-level limits: ``FACTTHREAD_SCHED_<PROVIDER>_SHARED_<RPM|TPM|RPD|TPD>`` (unset = no shared bucket)."""
+    env = os.environ if env is None else env
+    pname = re.sub(r"[^A-Z0-9]", "_", str(provider or "").upper())
+    values: dict[str, Any] = {}
+    for suffix in ("RPM", "TPM", "RPD", "TPD"):
+        raw = str(env.get(f"{ENV_PREFIX}{pname}_SHARED_{suffix}") or "").strip()
+        if raw and raw.lower() not in ("off", "none", "0"):
+            values[suffix.lower()] = float(raw)
+    safety = str(env.get(f"{ENV_PREFIX}{pname}_SHARED_SAFETY") or "").strip()
+    if safety:
+        values["safety"] = float(safety)
+    return Limits(**values)
+
+
 @dataclass
 class Request:
     request_id: str
@@ -245,8 +388,9 @@ class Scheduler:
     def __init__(self, provider: str, model: str, limits: Limits, send: Callable[..., Any], *,
                  clock: Callable[[], float] = time.time, sleep: Callable[[float], None] | None = None,
                  usage_of: Callable[[Any], int | None] | None = None, wait_slice_s: float = 1.0,
-                 state_path: Path | str | None = None):
+                 state_path: Path | str | None = None, shared: Iterable[SharedQuota] = ()):
         self.provider, self.model, self.limits = str(provider), str(model), limits
+        self.shared: list[SharedQuota] = sorted(shared, key=lambda q: q.name)
         self._send, self._clock = send, clock
         self._sleep = sleep or time.sleep
         self._usage_of = usage_of or _default_usage
@@ -256,20 +400,7 @@ class Scheduler:
         self._queue: deque[int] = deque()
         self._tickets_issued = 0
         self.state_path = Path(state_path) if state_path else None
-        now = clock()
-        s = limits.safety
-        self.request_buckets: list[TokenBucket] = []
-        self.token_buckets: list[TokenBucket] = []
-        if limits.rpm:
-            # capacity = burst, refill = rpm*safety per minute
-            cap = limits.burst
-            self.request_buckets.append(TokenBucket("rpm", cap, 60.0 * cap / (limits.rpm * s), now))
-        if limits.rpd:
-            self.request_buckets.append(TokenBucket("rpd", limits.rpd * s, 86400.0, now))
-        if limits.tpm:
-            self.token_buckets.append(TokenBucket("tpm", limits.tpm * s, 60.0, now))
-        if limits.tpd:
-            self.token_buckets.append(TokenBucket("tpd", limits.tpd * s, 86400.0, now))
+        self.request_buckets, self.token_buckets = _make_buckets(limits, clock())
         self.parked_until: float | None = None
         self.stopped: str | None = None
         self.requests_sent = 0
@@ -284,6 +415,10 @@ class Scheduler:
             return "budget_exhausted", None
         if self.parked_until is not None and now < self.parked_until:
             return "parked", self.parked_until
+        for pool in self.shared:
+            until = pool.blocked(now)
+            if until is not None:
+                return "parked", until
         return None
 
     def _wait_needed(self, tokens: int, now: float) -> float:
@@ -292,10 +427,12 @@ class Scheduler:
             wait = max(wait, b.wait_for(1.0, now))
         for b in self.token_buckets:
             wait = max(wait, b.wait_for(float(tokens), now))
+        for pool in self.shared:
+            wait = max(wait, pool.wait_needed(tokens, now))
         return wait
 
     def _too_large(self, tokens: int) -> bool:
-        return any(tokens > b.capacity for b in self.token_buckets)
+        return any(tokens > b.capacity for b in self.token_buckets) or any(p.too_large(tokens) for p in self.shared)
 
     def _record(self, out: Outcome) -> Outcome:
         with self._lock:
@@ -338,19 +475,29 @@ class Scheduler:
                     if self._queue[0] != ticket:            # strict FIFO: wait behind the head
                         self._cond.wait(0.01)
                         continue
-                    now = self._clock()
-                    blocked = self._blocked(now)
+                    for pool in self.shared:                # sorted by name: fixed lock order
+                        pool.lock.acquire()
+                    try:
+                        now = self._clock()
+                        blocked = self._blocked(now)
+                        wait = 0.0 if blocked else self._wait_needed(tokens, now)
+                        if not blocked and wait <= 0:
+                            for b in self.request_buckets:
+                                b.take(1.0, now)
+                            for b in self.token_buckets:
+                                b.take(float(tokens), now)
+                            self.requests_sent += 1
+                            self.tokens_charged += tokens
+                            for pool in self.shared:
+                                pool.take(tokens, now)
+                                pool.persist()
+                    finally:
+                        for pool in reversed(self.shared):
+                            pool.lock.release()
                     if blocked:
                         status, retry_at = blocked
                         return self._record(Outcome(rid, status, waited_s=now - start, retry_at=retry_at))
-                    wait = self._wait_needed(tokens, now)
                     if wait <= 0:
-                        for b in self.request_buckets:
-                            b.take(1.0, now)
-                        for b in self.token_buckets:
-                            b.take(float(tokens), now)
-                        self.requests_sent += 1
-                        self.tokens_charged += tokens
                         break
                 if (now - start) + wait > self.limits.max_wait_s:
                     return self._record(Outcome(rid, "max_wait_exceeded", waited_s=now - start,
@@ -379,6 +526,8 @@ class Scheduler:
                 b.charge(-float(tokens))
             self.requests_sent -= 1
             self.tokens_charged -= tokens
+        for pool in self.shared:
+            pool.refund(tokens)
 
     def _run(self, request: Request, tokens: int, waited: float, token: cancellation.Token | None) -> Outcome:
         rid = request.request_id
@@ -431,6 +580,8 @@ class Scheduler:
                     b.charge(float(used - tokens))
                 self.tokens_charged += used - tokens
             charged = used
+            for pool in self.shared:
+                pool.settle(used - tokens)
         return Outcome(rid, "ok", result=result, waited_s=waited, latency_s=latency, tokens_charged=charged)
 
     def _on_429(self, rid: str, waited: float, latency: float, tokens: int, retry: float | None) -> Outcome:
@@ -442,6 +593,9 @@ class Scheduler:
                 b.level = min(b.level, 0.0)
             if self.limits.on_rate_limit == "stop":
                 self.stopped = f"rate_limited:{rid}"
+        for pool in self.shared:
+            if pool.park_members_on_429:   # not assumed to be a per-model limit
+                pool.park(retry_at, f"{self.provider}/{self.model}:{rid}")
         return Outcome(rid, "rate_limited", waited_s=waited, latency_s=latency, tokens_charged=tokens,
                        retry_at=retry_at, detail="429: not retried (policy " + self.limits.on_rate_limit + ")")
 
@@ -534,6 +688,7 @@ class Scheduler:
                     "buckets": {b.name: b.state() for b in self.request_buckets + self.token_buckets},
                     "parked_until": self.parked_until, "stopped": self.stopped,
                     "requests_sent": self.requests_sent, "tokens_charged": self.tokens_charged,
+                    "shared_pools": [q.name for q in self.shared],
                     "ledger": dict(self.ledger)}
 
     def restore(self, state: Mapping[str, Any]) -> None:

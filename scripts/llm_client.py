@@ -543,6 +543,7 @@ SCHEDULER_ENV = "FACTTHREAD_SCHEDULER"
 SCHEDULER_STATE_DIR_ENV = "FACTTHREAD_SCHED_STATE_DIR"
 SCHEDULER_COMPLETION_ALLOWANCE = 2048  # tokens assumed for the reply when the caller sets no max_completion_tokens
 _SCHEDULERS: dict = {}
+_POOLS: dict = {}  # (provider, key_name) -> SharedQuota: models behind one key are NOT assumed independent
 _SCHEDULERS_LOCK = None
 
 
@@ -570,8 +571,25 @@ def scheduler_enabled() -> bool:
     return _flag(SCHEDULER_ENV)
 
 
-def scheduler_for(provider: str, model: str):
-    """The process-wide scheduler for one provider/model (created on first use from FACTTHREAD_SCHED_*)."""
+def shared_pool_for(provider: str, key_name: str | None = None):
+    """The process-wide account-level quota for one provider + API key name (never the key value)."""
+    scheduler = _pipeline_module("scheduler")
+    key = (provider, key_name or provider)
+    if key not in _POOLS:
+        state_dir = (os.environ.get(SCHEDULER_STATE_DIR_ENV) or "").strip()
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", f"pool__{provider}__{key_name or provider}")
+        state_path = Path(state_dir) / f"{name}.json" if state_dir else None
+        pool = scheduler.SharedQuota(name, scheduler.shared_limits_for(provider), state_path=state_path)
+        saved = scheduler.load_state(state_path) if state_path else None
+        if saved:
+            pool.restore(saved)
+        _POOLS[key] = pool
+    return _POOLS[key]
+
+
+def scheduler_for(provider: str, model: str, key_name: str | None = None):
+    """The process-wide scheduler for one provider/model (created on first use from FACTTHREAD_SCHED_*), attached to
+    the shared account-level pool of its provider + key name."""
     global _SCHEDULERS_LOCK
     import dataclasses
     import threading
@@ -591,7 +609,7 @@ def scheduler_for(provider: str, model: str):
             if state_dir:
                 state_path = Path(state_dir) / (re.sub(r"[^A-Za-z0-9._-]", "_", f"{provider}__{model}") + ".json")
             sched = scheduler.Scheduler(provider, model, limits, lambda payload, timeout: payload(),
-                                        state_path=state_path)
+                                        state_path=state_path, shared=[shared_pool_for(provider, key_name)])
             saved = scheduler.load_state(state_path) if state_path else None
             if saved:
                 sched.restore(saved)  # in-flight entries from a previous process become "unknown", never resent
@@ -605,7 +623,7 @@ def _scheduled_send(target: dict, send, estimate: int | None):
 
     scheduler = _pipeline_module("scheduler")
     cancellation = _pipeline_module("cancellation")
-    sched = scheduler_for(target["provider"], target["model"])
+    sched = scheduler_for(target["provider"], target["model"], target.get("key_name"))
     client = _client(target, timeout=sched.limits.request_timeout_s)
     request = scheduler.Request(uuid.uuid4().hex, target["provider"], target["model"],
                                 int(estimate or SCHEDULER_COMPLETION_ALLOWANCE),
