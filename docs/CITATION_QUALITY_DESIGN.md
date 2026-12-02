@@ -110,3 +110,7 @@ no tuning on v5.
 * Separate columns: verdict_sufficiency, per-subclaim coverage, relevance, hygiene note, IE reason_faithful.
 * Gate on verdict_sufficiency (threshold and baseline comparison set before the run); coverage gate or report-only
   decided in advance; rater declared in advance.
+
+See docs/CLAIM_EVIDENCE_MAPPING_DESIGN.md (revision 2, 2026-12-01) for the full CEM design: atomic subclaims,
+evidence-level edges (many-to-many), a ten-type mismatch taxonomy incl. the Semantic Relation Mismatch family,
+coverage integrity, logical structure, schema integrity, deterministic validators and a pre-frozen evaluation plan.
