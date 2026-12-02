@@ -36,3 +36,26 @@ RC id / tag: ______  Commit: ______  Code hash (pipeline/ web/ scripts/ config/)
 - [ ] Rollback = flags off (display-only features) or redeploy previous tag; tested in dev.
 - [ ] Restarting a production service only with Nancy's explicit approval (PID, port and cwd re-confirmed).
 - [ ] Post-release: feedback review view checked; incidents logged.
+
+## G. Change classification for RC evaluation (added Sprint 1, 2026-12-01)
+This section decides which evaluation an RC needs. It adds a rule for FUTURE RCs only; it does not change any existing
+frozen protocol (FROZEN.json, FROZEN_P4.json, the v4/v5 pre-registrations and their gates stay exactly as written).
+
+- **Verification-behaviour change**: anything that can change what a user-visible record says about a claim, with the
+  RC's flag set: retrieval (queries, search, fetch, page cache, passage selection, adaptive reading), the evidence
+  packet, prompts or model/provider/parameters, the judge's parsing/validation, verdict rules, coverage gates,
+  citation selection, recovery/retry logic that changes which evidence a run ends with, claim extraction and the
+  router when it changes which claim text is checked. Requires a NEW pre-registered evaluation on THIS code hash
+  (claim set, labels, gates frozen before any run); old results cannot be carried over.
+- **Display-only change**: changes only how existing record fields are shown, ordered, explained or exported, or
+  how a request is routed to an existing, unchanged pipeline (layout, chips, warnings that do not alter the verdict,
+  the unified-input page with the same dispatch targets). Requires: flag-off golden parity byte-identical, the full
+  suite, UI smoke/a11y, and a written diff review showing no verification code path changed. No new verdict
+  evaluation is required, and no verdict-quality claim may be made from it.
+- **Infrastructure without verdict effect** (e.g. the call scheduler, offline/dry-run mode): treated as display-only
+  only if, with the RC flag set, the same inputs produce the same records (flag-off parity + a dry-run comparison);
+  otherwise it is a verification-behaviour change.
+- [ ] Every change in the RC listed with its class and the reason (reviewer: ____).
+- [ ] Unsure → classify as verification-behaviour.
+- [ ] Public development cases (e.g. `tests/fixtures/p4_regression_cases.json` R1-R8, marked
+      `eligible_for_future_blind_tests: false`) are never part of the RC's blind evaluation set.

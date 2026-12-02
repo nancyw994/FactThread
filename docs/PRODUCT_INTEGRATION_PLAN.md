@@ -30,8 +30,8 @@ Formal release still needs the frozen protocol's human review (G5) and adoption 
 | # | Milestone | Scope | Status |
 |---|---|---|---|
 | M0 | Independent dev environment + release checklist | separate clone, own data, 127.0.0.1:8210, no provider keys, dry-run; `docs/RELEASE_CHECKLIST.md` | **done this round** (§2) |
-| M1 | Scheduler, rate limits, timeout, cancellation, recovery | `pipeline/scheduler.py` offline prototype + tests; wiring later behind a flag | **offline prototype done** (§3) |
-| M2 | Unified multimodal composer + lightweight intent routing | modality ≠ intent; deterministic router over existing endpoints | planned (§4) |
+| M1 | Scheduler, rate limits, timeout, cancellation, recovery | `pipeline/scheduler.py` + tests; wired into `scripts/llm_client.py` behind `FACTTHREAD_SCHEDULER` (default off); dry-run provider | **Sprint 1: wired behind a default-off flag** (§3, §4.1) |
+| M2 | Unified multimodal composer + lightweight intent routing | modality ≠ intent; deterministic router over existing endpoints | **Sprint 1: router + dispatch + dev UI behind `FACTTHREAD_UNIFIED_INPUT` (default off)** (§4.1) |
 | M3 | Verdict cards, evidence explorer, citation quality warnings | display existing fields; concise default, expandable detail | planned (§5) |
 | M4 | Conversational verification + contextual follow-ups | follow-ups from record data; Quick/Deep/Research kept | planned (§6) |
 | M5 | Feedback, release candidate, rollback | reason codes, review view, RC = tag + flag set, flag-off rollback | planned (§7) |
@@ -132,6 +132,30 @@ First Intent Router (deterministic rules + existing conversation context, **no d
 * Server: one `POST /api/conversations/<id>/messages` payload `{text?, url?, upload_id?, intent?}` dispatching to the
   existing job/article/upload code; reuse `upload-info` limits and the OCR authenticity notice. No new pipeline.
 
+### 4.1 Sprint 1 implementation (dev clone, flags default off)
+
+* **Offline mode** `FACTTHREAD_OFFLINE=1` (`web/offline_adapters.py`): `check_server.main` builds the App with fake
+  search (synthetic corpus `tests/fixtures/offline_corpus.json`, example.com URLs, invented entities), fake fetch (only
+  corpus pages; anything else is an error, nothing is fetched), dry-run judge (`pipeline/dry_run_provider.py`; always
+  `insufficient_evidence` with a "DRY RUN" explanation; scenarios via `FACTTHREAD_DRY_RUN_SCENARIO`), fake claim
+  extraction, and its own `data/offline/` (db, jobs, uploads, cache). `scripts/llm_client.call_with_fallback` refuses
+  every model call before any key lookup. Explicitly authorised local caches are not wired (corpus only).
+* **No-network tests**: `tests/network_guard.py` blocks non-loopback sockets/DNS and curl/wget subprocesses;
+  `scripts/run_tests_offline.py` runs the whole suite under it (0 outbound attempts required).
+* **Scheduler wiring** (`FACTTHREAD_SCHEDULER=1`): each provider attempt in `call_with_fallback` runs through one
+  process-wide `Scheduler` per (provider, model) with `FACTTHREAD_SCHED_[<PROVIDER>_]<FIELD>` limits, policy `park`
+  by default for the server, optional state file (`FACTTHREAD_SCHED_STATE_DIR`). A scheduler stop/park/budget/
+  timeout/429 never falls through to another provider; other errors keep the existing fallback rules.
+* **Router** `web/intent_router.py` (`intent-router-1`): `UnifiedRequest {text, urls, attachments, mode, intent,
+  followup_type, conversation_id, target_run_id}` → `Decision {state: ready|needs_clarification|unsupported|invalid,
+  intent, modality, target, mode, rule, reason, options, capability}`. Rules R0-R13 + explicit X-* (table-tested).
+* **Dispatch + state** `web/unified_input.py` (`unified-input-1`): per-conversation active run/article, pending
+  clarification (answered by `{choice, pending_id}`), history. Endpoint `POST /api/unified` (+ `GET
+  /api/unified/state`, page `/unified`), all 404 with the flag off. Sprint 1 uses this endpoint instead of extending
+  `/api/conversations/<id>/messages`; with `conversation_id` it calls `post_message`, so messages are recorded.
+* **Unsupported (named, never faked)**: several URLs/files in one message; one claim checked against only a supplied
+  source; inspecting pasted text; free-text "why/explain" follow-ups; recheck while a run is running.
+
 ## 5. M3 — verdict cards, evidence explorer, citation quality warnings
 
 * **Default (concise)**: verdict label (or workflow state), one-sentence core reason, the key evidence excerpt(s) with
@@ -172,10 +196,11 @@ First Intent Router (deterministic rules + existing conversation context, **no d
 
 ## 8. Implementation roadmap
 
-1. (approved, done, uncommitted) M0 env + checklist; M1 scheduler prototype; CEM schema/validator/fixtures; docs.
-2. (needs approval) Commit this round as separate commits: docs; scheduler + tests; CEM + fixtures + tests; launcher.
-3. (needs approval) M1 wiring behind `FACTTHREAD_SCHEDULER` (default off) + optional dry-run stub provider.
-4. M2 router function + table tests, then composer UI in the dev clone only.
+1. (done, committed locally) M0 env + checklist; M1 scheduler prototype; CEM schema/validator/fixtures; docs.
+2. (done) Separate local commits: docs; scheduler + tests; CEM + fixtures + tests; launcher.
+3. (Sprint 1, done in the dev clone) M1 wiring behind `FACTTHREAD_SCHEDULER` (default off) + dry-run provider;
+   `FACTTHREAD_OFFLINE` dev mode; network-guarded tests.
+4. (Sprint 1, done in the dev clone) M2 router + table tests, dispatch adapter, state, dev UI (`/unified`).
 5. M3 display of existing fields (chips, explorer), flag-off view unchanged.
 6. M4 follow-up chips from record data; M5 feedback reasons, review view, RC procedure.
 7. M6 CEM: Judge schema extension (prompt change → needs approval and its own pre-registered held-out evaluation)
@@ -188,11 +213,12 @@ First Intent Router (deterministic rules + existing conversation context, **no d
 | Formal G5 human review | v5 G5 is "REVISE pending human review"; the AI-assisted ratings are not a human review | Nancy |
 | Adoption gates for the adaptive path | `FACTTHREAD_ADAPTIVE_READING` stays off for users until G5 and adoption gates pass | after G5 |
 | No LICENSE file | the public repo is "all rights reserved" by default; contributors/users have no licence | Nancy decides a licence |
-| Gold labels public | `tests/fixtures/p4_regression_cases.json` (pushed) carries 8 v5 gold labels (R1-R8); v5 is spent, but any reuse of those claims for evaluation is contaminated | Nancy decides: keep (document) or move out of the repo in a new commit (history keeps them) |
+| Gold labels public | `tests/fixtures/p4_regression_cases.json` (pushed) carries 8 v5 gold labels (R1-R8) | Sprint 1: kept and marked `public_development_case: true`, `eligible_for_future_blind_tests: false` (fixtures README); never reuse them in a blind test |
 | Refreeze | any RC changes the code hash; old freezes cannot be retrofitted | new pre-registered evaluation per RC |
 | P4 prompt | REVISE (incomplete), not adopted, flag stays off | — |
 | CEM in verdicts | display-only until a separate pre-registered held-out evaluation + approval | later |
-| Scheduler not wired | live runs still rely on per-job cooldown; any new model experiment must use the scheduler | wiring approval |
+| Scheduler off by default | wired behind `FACTTHREAD_SCHEDULER` (off); limits are per process, so two processes sharing a key are not jointly limited; unknown in-flight requests need `Scheduler.resolve()` (no UI yet) | turn on for the next approved model experiment (one process per key) |
+| Unified input dev-only | `/unified` + `/api/unified` behind `FACTTHREAD_UNIFIED_INPUT` (off); several intents marked unsupported (§4.1) | UI review, then M3/M4 |
 | Uncommitted Phase 0.5 doc edits | 4 modified tracked docs + untracked docs pending a decision | Nancy |
 
 Not blocked: dev environment, display of existing fields, router/composer in dev, scheduler wiring behind a flag,
