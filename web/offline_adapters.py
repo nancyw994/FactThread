@@ -143,8 +143,12 @@ class OfflineAdapters:
             raise cancellation.cancelled_with(m.group(1) if m else None)
         if out.error is not None:
             raise out.error
-        raise RuntimeError(f"429 rate limit (scheduler {out.status})" if out.status in
-                           ("parked", "stopped", "budget_exhausted", "max_wait_exceeded") else f"scheduler {out.status}")
+        error = RuntimeError(f"429 rate limit (scheduler {out.status})" if out.status in
+                             ("parked", "stopped", "budget_exhausted", "max_wait_exceeded") else f"scheduler {out.status}")
+        if out.status == "budget_exhausted":   # same marker llm_client sets for a real provider
+            error.factthread_budget_exhausted = {
+                "kind": "tokens" if str(out.detail).startswith("token") else "requests", "detail": str(out.detail or "")}
+        raise error
 
     # ---------------------------------------------------------------- article extraction
     def extract(self, text: str, repair: list[str] | None = None) -> dict[str, Any]:

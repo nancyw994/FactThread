@@ -27,7 +27,9 @@ EXPERIMENTS_OFF = ("FACTTHREAD_PASSAGE_FALLBACK", "FACTTHREAD_CITATION_SUBSPAN",
                    "FACTTHREAD_NO_RELEVANT_PASSAGE", "FACTTHREAD_COMPOUND_POLICY", "FACTTHREAD_PROVENANCE_VERDICTS")
 ADAPTIVE = "FACTTHREAD_ADAPTIVE_READING"
 ADAPTIVE_AUTH = "FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED"
-BUDGET_KEYS = ("RPM", "TPM", "RPD", "TPD", "MAX_REQUESTS")
+BUDGET_KEYS = ("RPM", "TPM", "RPD", "TPD", "MAX_REQUESTS", "MAX_TOKENS")
+# cumulative hard token cap per phase (MAX_TOKENS is persisted in the ledger; TPD is only a refilling bucket)
+PHASE_MAX_TOKENS = {"1": 100_000}
 
 
 def _on(env: Mapping[str, str], name: str) -> bool:
@@ -93,6 +95,12 @@ def errors(env: Mapping[str, str] | None = None, *, port: int | None = None, roo
     phase = str(env.get("FACTTHREAD_ALPHA_PHASE") or "").strip()
     if phase not in {"1", "2", "3"}:
         out.append("FACTTHREAD_ALPHA_PHASE must name the authorized phase (1, 2 or 3)")
+    try:
+        max_tokens = float(str(env.get("FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS") or "").strip())
+    except ValueError:
+        max_tokens = 0.0
+    if max_tokens > 0 and phase in PHASE_MAX_TOKENS and max_tokens > PHASE_MAX_TOKENS[phase]:
+        out.append(f"FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS may not exceed {PHASE_MAX_TOKENS[phase]} in phase {phase}")
     if _on(env, ADAPTIVE) and not (phase == "2" and _on(env, ADAPTIVE_AUTH)):
         out.append("adaptive reading is only allowed in phase 2 with FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED=1")
     return out

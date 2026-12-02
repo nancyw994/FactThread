@@ -36,6 +36,7 @@ FACTTHREAD_SCHED_CEREBRAS_SAFETY=1.0    (the numbers above already include the m
 FACTTHREAD_SCHED_CEREBRAS_SHARED_RPM=4  FACTTHREAD_SCHED_CEREBRAS_SHARED_TPM=24000
 FACTTHREAD_SCHED_CEREBRAS_SHARED_RPD=40 FACTTHREAD_SCHED_CEREBRAS_SHARED_TPD=300000
 FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS=<phase cap, cumulative: 10 → 40 → 100>
+FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS=<cumulative hard token cap: 100000 in Phase 1; persisted in the ledger, never refills>
 FACTTHREAD_SCHED_ON_RATE_LIMIT=stop     FACTTHREAD_JUDGE_CONCURRENCY=1   FACTTHREAD_RETRIEVAL_CONCURRENCY=1
 FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS=4096    FACTTHREAD_RATE_LIMIT_PER_MIN=10
 FACTTHREAD_AUTH=token  FACTTHREAD_AUTH_TOKENS_FILE=<alpha dir>/tokens.json   FACTTHREAD_RETENTION_DAYS=14
@@ -64,6 +65,13 @@ not the real ledger, so simulated requests never count against the real budget.
 **Fail-fast:** a request whose token estimate exceeds the capacity of any bucket (per model or shared pool) is
 refused at once with `too_large` (`RequestTooLarge`), naming the bucket and its capacity; nothing is sent and
 nothing waits (`tests/test_scheduler_fail_fast.py`).
+
+`TPD` is a rolling bucket that refills continuously (capacity per 24 h), so by itself it is **not** a cumulative cap.
+The cumulative hard cap on tokens is `MAX_TOKENS` (checked at admission against the persisted `tokens_charged`: a request
+whose estimate would push the total over the cap is refused with `budget_exhausted`, nothing is sent; the total survives
+restarts and a cancelled request's reservation is returned). The cap is on estimates plus reconciled real usage, so the
+last admitted request can overshoot by at most (real usage − estimate). The guard requires it and refuses more than
+100,000 in Phase 1.
 
 RPM, TPM, RPD and TPD can each be configured (per model and per shared account pool). The configured budget is
 deliberately well below the provider limits. `MAX_REQUESTS` counts every attempt sent, including 429s. With the
@@ -119,7 +127,8 @@ until you choose to purchase additional credits". For Alpha 0 this means:
 |---|---|---|---|
 | Days | day 1 | days 2–3 | days 4–7 |
 | Cumulative request cap (`MAX_REQUESTS`) | **10** | **40** | **100** |
-| Daily token cap (`TPD`, configured) | 100K | 200K | 300K |
+| Cumulative token cap (`MAX_TOKENS`) | **100K** (hard) | set at that phase's authorization (≥ Phase 1 total) | set at that phase's authorization |
+| Daily token bucket (`TPD`, configured) | 100K | 200K | 300K |
 | Configuration | baseline only | baseline; optional adaptive config only with separate authorization (§4) | decided from the Phase 1–2 results, authorized separately |
 | What | the 3 public smoke claims; one cancel during a check; check the ledger and logs | 1 pasted public article (≤ 3 claims), 1 public URL, 1 public PDF; follow-ups that make no model call; no deliberate 429 | Nancy's own normal use on authorized inputs, ≤ 15 requests/day |
 | Exit | Nancy reviews ledger, failure log and results, then authorizes the next phase, or not | same | end of alpha: review and purge |
@@ -130,9 +139,14 @@ until you choose to purchase additional credits". For Alpha 0 this means:
 * *Expiry:* trial credits expire within 24 h, or the expiry date cannot be confirmed.
 * *Purchase prompt:* any prompt to buy credits, add a paid plan or change tier; any tier change. Nothing is bought.
 * *Quota anomaly:* a 429 that does not match the documented limits, ledger counts that disagree with the console,
-  the cumulative cap reached, any `unknown_needs_resolution` entry, any request to a provider other than Cerebras.
+  the cumulative request or token cap reached (`budget_exhausted`), any `unknown_needs_resolution` entry, any request to a provider other than Cerebras.
 * *Safety:* any key or auth token in a log, store or export; a crash that loses a job; a verdict published after
   a cancel; a citation pointing to text that is not in the evidence; any sensitive input submitted by mistake.
+
+**Budget exhausted display:** a run stopped by the local request or token budget ends with the judge stage
+"预算已用尽", the note "…预算已用尽，没有发出模型请求…这不是限流，不会自动重试", no retry button, and `budget_exhausted`
+(kind `requests` or `tokens`) in the run view, export and article report; article reports count it separately from
+pending claims. It is never shown as a verdict or as a temporary rate limit.
 
 **Failure handling:** stop the process; record the entry in the failure log; `scheduler_admin.py list` and
 resolve unknown requests by hand (never resend automatically); fix offline; restart only with Nancy's OK.

@@ -489,7 +489,7 @@ def _adopt(case: dict[str, Any], index: int, old: dict[str, Any] | None) -> dict
     record["fetches"] = list(saved.get("fetches") or [])
     record["passages"] = list(saved.get("passages") or [])
     record["sources"] = list(saved.get("sources") or [])
-    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page", "retrieval_rounds", "compound", "provenance", "injection"):
+    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page", "retrieval_rounds", "compound", "provenance", "injection", "budget_exhausted"):
         if field in saved:
             record[field] = saved[field]
     record["human_label"] = case.get("human_label", saved.get("human_label"))
@@ -1163,6 +1163,10 @@ def _judge_record(
     record["judge_requests"] = list(verdict.get("judge_requests") or [])
     record["verdict"] = verdict.get("verdict")
     record["judge_status"] = "not_run" if verdict.get("judge_status") == "pending" else verdict.get("judge_status")
+    if verdict.get("budget_exhausted"):   # local cumulative budget (Private Alpha): shown as budget exhausted, not as a 429
+        record["budget_exhausted"] = dict(verdict["budget_exhausted"])
+    else:
+        record.pop("budget_exhausted", None)
     _remember_retry(record, verdict)
     _apply_named_attribution(record)
     if record.get("judge_status") != "rate_limited":

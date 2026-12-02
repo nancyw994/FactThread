@@ -668,6 +668,9 @@ def _scheduled_send(target: dict, send, estimate: int | None):
         error = RateLimited(f"Scheduler: {out.status} ({out.detail or 'provider quota'})", retry_after=retry)
         if out.error is not None:
             error.__cause__ = out.error
+        if out.status == "budget_exhausted":   # a local cumulative budget, not a provider limit: shown as such
+            error.factthread_budget_exhausted = {
+                "kind": "tokens" if str(out.detail).startswith("token") else "requests", "detail": str(out.detail or "")}
     elif out.status == "too_large":   # never fits the token budget: fail fast, no fallback, no retry
         error = RequestTooLarge(f"Scheduler: too_large ({out.detail})")
     else:  # timeout, unknown_needs_resolution, abandoned, provider_mismatch

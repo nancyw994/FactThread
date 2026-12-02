@@ -113,6 +113,8 @@ _BOILERPLATE = re.compile(
     r"^(the claim is not treated as false\.?|the provider rate limit|not requested because the provider rate limit|the model was not called because the provider rate limit|saved evidence is kept|the named source )",
     re.IGNORECASE,
 )
+BUDGET_WORKFLOW_ZH = "预算已用尽（未发送请求）"
+BUDGET_NOTE_ZH = "本次 Alpha 的请求或令牌预算已用尽，没有发出模型请求，也没有得出结论。这不是限流，不会自动重试，也不代表该论点为假；证据已保存。"
 MAX_CLAIM = 4_000
 MAX_BODY = 100_000
 EXCERPT = 180
@@ -139,7 +141,10 @@ def public_view(
     if downgraded:
         verdict = "insufficient_evidence"
     pending = judge_status == "rate_limited"
-    retry_at = _retry_at(record) if pending else None
+    budget = record.get("budget_exhausted") if pending and isinstance(record.get("budget_exhausted"), dict) else None
+    if budget:   # a local request/token budget ended the run: not a rate limit, not retryable, not a verdict
+        assessment = {**assessment, "workflow_zh": BUDGET_WORKFLOW_ZH}
+    retry_at = _retry_at(record) if pending and not budget else None
     cooling = bool(retry_at and retry_at > datetime.now(timezone.utc))
     citations = _citations(record, published=bool(verdict))
     citation_pages = {_page_key(item.get("url")) for item in citations if item.get("url")}
@@ -168,7 +173,7 @@ def public_view(
         candidate=candidate,
         explanation=record.get("explanation") if verdict and not downgraded else None,
     )
-    return {
+    view = {
         "claim": record.get("claim") or "",
         "assessment": assessment,
         "card": card,
@@ -176,11 +181,13 @@ def public_view(
         "stages": {
             "search": _stage(record.get("search_status"), SEARCH_LABELS, active == "search"),
             "fetch": _stage(record.get("fetch_status"), FETCH_LABELS, active == "fetch"),
-            "judge": _stage(judge_status, JUDGE_LABELS, active == "judge"),
+            "judge": (_stage(judge_status, JUDGE_LABELS, active == "judge") if not budget
+                      else {"status": "budget_exhausted", "label": "预算已用尽"}),
         },
         "verdict": verdict,
-        "verdict_label": "判断：等待重试" if pending else VERDICT_LABELS.get(verdict or ""),
-        "status_note": "模型服务暂时限流，证据已保存" if pending else None,
+        "verdict_label": ("判断：未完成（预算已用尽）" if budget else "判断：等待重试" if pending
+                          else VERDICT_LABELS.get(verdict or "")),
+        "status_note": (BUDGET_NOTE_ZH if budget else "模型服务暂时限流，证据已保存" if pending else None),
         "explanation": record.get("explanation") if verdict and not downgraded else None,
         "evidence_heading": "引用" if verdict else "已获取的证据",
         "reads": reads,
@@ -196,7 +203,7 @@ def public_view(
         },
         "scope": _scope(record, pending),
         "limitations": limitations,
-        "can_continue": pending and not cooling,
+        "can_continue": pending and not cooling and not budget,
         "retry_at": retry_at.isoformat() if cooling else None,
         "retry_known": retry_at is not None,
         "openrouter_fallback": allow_openrouter,
@@ -204,6 +211,9 @@ def public_view(
         "paid_label": "本次允许付费模型。" if allow_paid else "本次不允许付费模型。",
         "openrouter_label": "本次允许调用 OpenRouter。" if allow_openrouter else "本次不允许调用 OpenRouter。",
     }
+    if budget:
+        view["budget_exhausted"] = {"kind": budget.get("kind"), "detail": budget.get("detail")}
+    return view
 
 
 def _retry_at(record: dict[str, Any]) -> datetime | None:

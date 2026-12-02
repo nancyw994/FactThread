@@ -102,6 +102,7 @@ class Limits:
     request_timeout_s: float = 120.0
     max_wait_s: float = 900.0             # longest a request may wait in the queue
     max_requests: int | None = None       # run budget, counts every attempt sent (a 429 counts)
+    max_tokens: int | None = None         # cumulative token budget (persisted); TPD is a refilling bucket, this is not
     on_rate_limit: str = "stop"           # stop | park
     default_park_s: float = 60.0          # park time when a 429 carries no retry-after
 
@@ -118,13 +119,15 @@ class Limits:
             raise ValueError("timeouts must be positive")
         if self.max_requests is not None and self.max_requests < 0:
             raise ValueError("max_requests must be >= 0")
+        if self.max_tokens is not None and self.max_tokens < 0:
+            raise ValueError("max_tokens must be >= 0")
         if self.on_rate_limit not in ("stop", "park"):
             raise ValueError("on_rate_limit must be 'stop' or 'park'")
 
 
 _ENV_FIELDS = {"RPM": ("rpm", float), "TPM": ("tpm", float), "RPD": ("rpd", float), "TPD": ("tpd", float),
                "SAFETY": ("safety", float), "BURST": ("burst", float), "TIMEOUT_S": ("request_timeout_s", float),
-               "MAX_WAIT_S": ("max_wait_s", float), "MAX_REQUESTS": ("max_requests", int),
+               "MAX_WAIT_S": ("max_wait_s", float), "MAX_REQUESTS": ("max_requests", int), "MAX_TOKENS": ("max_tokens", int),
                "ON_RATE_LIMIT": ("on_rate_limit", str), "DEFAULT_PARK_S": ("default_park_s", float)}
 
 
@@ -138,7 +141,7 @@ def limits_for(provider: str, env: Mapping[str, str] | None = None, **overrides:
         raw = str(env.get(f"{ENV_PREFIX}{pname}_{suffix}") or env.get(ENV_PREFIX + suffix) or "").strip()
         if not raw:
             continue
-        if raw.lower() in ("off", "none", "0") and name in ("rpm", "tpm", "rpd", "tpd", "max_requests"):
+        if raw.lower() in ("off", "none", "0") and name in ("rpm", "tpm", "rpd", "tpd", "max_requests", "max_tokens"):
             values[name] = None
             continue
         values[name] = cast(raw.lower()) if cast is str else cast(raw)
@@ -422,11 +425,13 @@ class Scheduler:
         self.ledger: dict[str, dict[str, Any]] = {}
 
     # ------------------------------------------------------------------ admission
-    def _blocked(self, now: float) -> tuple[str, float | None] | None:
+    def _blocked(self, now: float, tokens: int = 0) -> tuple[str, float | None] | None:
         if self.stopped:
             return "stopped", None
         if self.limits.max_requests is not None and self.requests_sent >= self.limits.max_requests:
             return "budget_exhausted", None
+        if self.limits.max_tokens is not None and self.tokens_charged + tokens > self.limits.max_tokens:
+            return "budget_exhausted", None   # cumulative hard cap: never refills, survives restarts via the ledger
         if self.parked_until is not None and now < self.parked_until:
             return "parked", self.parked_until
         for pool in self.shared:
@@ -456,6 +461,14 @@ class Scheduler:
         name, cap = min(((n, c) for n, c in caps if tokens > c), key=lambda item: item[1], default=("?", 0.0))
         return (f"estimate {tokens} tokens exceeds the {name} bucket capacity {cap:.0f}; refused without sending "
                 f"(it could never be admitted); lower the prompt or max_completion_tokens")
+
+    def _budget_detail(self, tokens: int) -> str:
+        """Which cumulative budget refused the request (kind is the first word: ``request`` or ``token``)."""
+        if self.limits.max_requests is not None and self.requests_sent >= self.limits.max_requests:
+            return (f"request budget exhausted: {self.requests_sent} of {self.limits.max_requests} requests already "
+                    f"sent; nothing was sent")
+        return (f"token budget exhausted: {self.tokens_charged} tokens charged + estimate {tokens} exceeds the "
+                f"cumulative cap {self.limits.max_tokens}; nothing was sent")
 
     def _record(self, out: Outcome) -> Outcome:
         with self._lock:
@@ -502,7 +515,7 @@ class Scheduler:
                         pool.lock.acquire()
                     try:
                         now = self._clock()
-                        blocked = self._blocked(now)
+                        blocked = self._blocked(now, tokens)
                         if not blocked and self._too_large(tokens):   # a capacity shrank while queued
                             blocked = ("too_large", None)
                         wait = 0.0 if blocked else self._wait_needed(tokens, now)
@@ -521,7 +534,8 @@ class Scheduler:
                             pool.lock.release()
                     if blocked:
                         status, retry_at = blocked
-                        detail = self._too_large_detail(tokens) if status == "too_large" else ""
+                        detail = (self._too_large_detail(tokens) if status == "too_large"
+                                  else self._budget_detail(tokens) if status == "budget_exhausted" else "")
                         return self._record(Outcome(rid, status, waited_s=now - start, retry_at=retry_at,
                                                     detail=detail))
                     if wait <= 0:

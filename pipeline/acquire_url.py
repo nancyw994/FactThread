@@ -332,6 +332,15 @@ def judge_acquired(
                     "model_error",
                     f"The model request failed ({type(exc).__name__}). No provider fallback was used. The claim is not treated as false.",
                 )
+            elif getattr(exc, "factthread_budget_exhausted", None):
+                # a local cumulative request/token budget (Private Alpha), not a provider limit: no waiting, no retry
+                stopped = True
+                result = _unfinished(
+                    row,
+                    "rate_limited",
+                    "The run's request or token budget is used up. No model request was sent. The claim is not treated as false.",
+                )
+                result["budget_exhausted"] = dict(exc.factthread_budget_exhausted)
             else:
                 consecutive += 1
                 delay = _wait_for_limit(wait, backoff_step, rng)
