@@ -46,6 +46,17 @@ class Fs37AndRegressionList(unittest.TestCase):
         for case in CASES["cases"]:
             self.assertTrue({"id", "source", "type", "expected_with_p4", "pass_if"} <= set(case), case["id"])
 
+    def test_public_v5_cases_are_marked_not_for_future_blind_tests(self) -> None:
+        for case in CASES["cases"]:
+            with self.subTest(case=case["id"]):
+                if case["source"].startswith("v5 "):
+                    self.assertIs(case["public_development_case"], True)
+                    self.assertIs(case["eligible_for_future_blind_tests"], False)
+                else:
+                    self.assertNotIn("public_development_case", case)
+        self.assertEqual(sum(1 for c in CASES["cases"] if c.get("public_development_case")), 8)
+        self.assertIn("NEVER as items of a future independent blind test", CASES["public_development_cases"])
+
     def test_invented_scope_cases_match_the_deterministic_check(self) -> None:
         by_id = {c["id"]: c for c in CASES["cases"]}
         for cid, fires in (("S3", True), ("S4", False)):
