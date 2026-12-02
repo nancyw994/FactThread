@@ -274,6 +274,15 @@
   }
   function update(item) { save(); const old = document.querySelector(`[data-uid="${item.uid}"]`); if (old) { const n = renderItem(item); old.replaceWith(n); } }
   function scrollEnd(smooth) { const s = $("scroll"); requestAnimationFrame(() => s.scrollTo({ top: s.scrollHeight, behavior: smooth ? "smooth" : "auto" })); }
+  // Release Readiness B: the job shows "Cancelled"; what the provider really did with the request in flight stays visible.
+  function providerNote(c) {
+    if (!c || !c.provider_status) return "";
+    const labels = { completed: "the request in flight completed; its answer was discarded", timeout: "the request in flight timed out",
+      rate_limited: "the request in flight was rate limited", model_error: "the request in flight failed",
+      stopped_before_next_request: "no request was in flight", not_sent: "the request was never sent" };
+    const text = labels[c.provider_status] || ("the request in flight ended: " + c.provider_status);
+    return `<div class="tiny muted" data-provider-status="${esc(c.provider_status)}">Provider status: ${esc(text)}. Requests already sent still count against quota; nothing is resent automatically.</div>`;
+  }
   function botWrap(inner, uid) { const d = document.createElement("div"); d.className = "msg-bot"; d.dataset.uid = uid; d.innerHTML = `<div class="avatar">F</div><div class="bot-body">${inner}</div>`; return d; }
 
   function renderItem(item) {
@@ -365,7 +374,7 @@
     } else if (v.status === "done" && (v.verdict || ((v.stages || {}).judge || {}).status === "completed")) {
       inner = `<div class="card">${label}${verdictCard(v)}</div>`;
     } else if (v.status === "cancelled") {
-      inner = `<div class="card">${label}<div class="err-title" style="color:var(--muted)">Cancelled</div><div class="claim">${esc(v.claim || "")}</div><div class="small muted">Nothing more will be sent for this check.</div><div class="opts"><button class="btn" data-act="retry">Retry</button></div></div>`;
+      inner = `<div class="card">${label}<div class="err-title" style="color:var(--muted)">Cancelled</div><div class="claim">${esc(v.claim || "")}</div><div class="small muted">Nothing more will be sent for this check.</div>${providerNote(v.cancel)}<div class="opts"><button class="btn" data-act="retry">Retry</button></div></div>`;
     } else {
       const judge = ((v.stages || {}).judge || {}).status;
       const limited = v.status === "rate_limited" || judge === "rate_limited";
@@ -423,6 +432,7 @@
               (cls === "" || cls === "error") && !running ? `<div class="row" style="margin-top:6px"><button class="btn" data-act="checkone" data-cid="${esc(c.id)}">Check only this claim</button></div>` : ""}</li>`; }).join("")}</ul>
         <div class="opts">${running ? `<button class="btn danger" data-act="acancel">${a.cancelling ? "Cancelling…" : "Cancel"}</button><span class="small muted">Checking ${esc((item.batch || []).length)} claim(s)${(item.queue || []).length ? `, ${item.queue.length} queued` : ""}…</span>` :
           `<button class="btn primary" data-act="checksel" ${sel.length ? "" : "disabled"}>Check selected (${sel.length})</button><button class="btn" data-act="checkall">Check all</button>`}</div>
+        ${a.cancelled ? `<div class="small muted" data-cancelled="article">Cancelled. Claims finished before the cancel keep their result.</div>${providerNote(a.cancel_record)}` : ""}
         ${a.status === "error" ? `<div class="warnbox">${item.cancelRequested ? "Cancel requested; the claim already in flight ended without a verdict: " : ""}${esc(a.error || "A claim could not be checked.")} <button class="btn" data-act="checkretry">Retry failed (new task)</button></div>` : ""}
         <div class="tiny muted" style="margin-top:8px">At most ${esc(a.max_select || 3)} claims are checked per batch; “Check all” runs the batches one after another.</div></div>`;
     }

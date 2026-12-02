@@ -19,7 +19,12 @@ from typing import Callable, Iterator
 
 
 class Cancelled(BaseException):
-    """The user cancelled this run. Not a failure and never a verdict."""
+    """The user cancelled this run. Not a failure and never a verdict.
+
+    ``provider_status`` (optional): what the provider did with a request that was already on the wire when the
+    cancel arrived (completed / timeout / rate_limited / error:<Type>). Kept for the record, never published."""
+
+    provider_status: str | None = None
 
 
 class Token:
@@ -53,6 +58,12 @@ def scope(token: Token | None) -> Iterator[Token | None]:
         yield token
     finally:
         _local.token = previous
+
+
+def cancelled_with(provider: str | None, reason: str = "user") -> Cancelled:
+    exc = Cancelled(reason)
+    exc.provider_status = provider
+    return exc
 
 
 def check() -> None:

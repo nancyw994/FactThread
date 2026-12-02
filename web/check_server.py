@@ -377,6 +377,24 @@ def _page_key(url: Any) -> str | None:
     return urlunsplit((parsed.scheme.lower(), host + port, path, "", ""))
 
 
+def _provider_status_of(exc: BaseException) -> str:
+    status = getattr(exc, "provider_status", None)
+    if status:
+        return str(status)
+    if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
+        return "timeout"
+    if getattr(exc, "status_code", None) == 429 or "ratelimit" in type(exc).__name__.lower():
+        return "rate_limited"
+    return f"error:{type(exc).__name__}"
+
+
+def _provider_from_result(result: dict[str, Any] | None) -> dict[str, Any]:
+    """The pipeline returned: the judge stage's own status is the provider outcome (completed, rate_limited, ...)."""
+    claims = (result or {}).get("claims") or [{}]
+    status = str(claims[0].get("judge_status") or "unknown")
+    return {"status": status, "error": claims[0].get("judge_error") if status != "completed" else None}
+
+
 def _safe_error(exc: BaseException) -> str:
     text = str(exc)
     if SECRET.search(text):
@@ -618,7 +636,7 @@ class App:
             view["created_at"] = job.get("created_at")
             view["mode"] = _job_mode(job)
             meta = job.get("meta") or {}
-            for field in ("answer", "reuse", "as_of", "notices"):
+            for field in ("answer", "reuse", "as_of", "notices", "cancel"):
                 if meta.get(field) is not None:
                     view[field] = meta[field]
             upload_id = job.get("upload_id")
@@ -653,6 +671,8 @@ class App:
                 self._emit(job, "stage", {"stage": stage, "stages": stages})
 
         flags = orchestrator.mode_options(_job_mode(job), iterative_default=iterative.enabled())
+        # Release Readiness B: the provider's real outcome, kept apart from the user-facing job status
+        provider: dict[str, Any] = {"status": "stopped_before_next_request", "error": None}
         try:
             with cancellation.scope(token):
                 result = search_evidence.investigate(
@@ -673,15 +693,25 @@ class App:
                     compound_policy=compound.enabled(),
                     skeptic=bool(plan.get("skeptic")) or flags["skeptic"],
                 )
+                provider = _provider_from_result(result)
                 cancellation.check()  # cancelled while the last request was on the wire: discard it
-        except cancellation.Cancelled:
-            self._finish_cancelled(job, previous)
+        except cancellation.Cancelled as exc:
+            if getattr(exc, "provider_status", None):
+                provider = {"status": exc.provider_status, "error": None}
+            self._finish_cancelled(job, previous, provider)
             return
         except Exception as exc:  # noqa: BLE001 — the page shows a short failure, not a secret
-            security.log_exception()
+            security.log_exception(f"run {job['id']}")   # the underlying error log is kept in every case
+            error = _safe_error(exc)
             with self.lock:
-                job["status"] = "error"
-                job["error"] = _safe_error(exc)
+                # race rule: the outcome is decided under self.lock; a cancel accepted earlier wins
+                cancelled = token.is_set()
+                if not cancelled:
+                    job["status"] = "error"
+                    job["error"] = error
+            if cancelled:
+                self._finish_cancelled(job, previous, {"status": _provider_status_of(exc), "error": error})
+                return
             self.store.update_run(job["id"], status="error", error=job["error"])
             self._emit(job, "status", {"status": "error", "error": job["error"]})
             return
@@ -694,7 +724,7 @@ class App:
                 job["view"] = self._view(result["claims"][0], result)
                 job["status"] = "done"
         if cancelled:
-            self._finish_cancelled(job, previous)
+            self._finish_cancelled(job, previous, provider)   # a verdict that arrived after the cancel: discarded
             return
         after = plan.get("after")
         if after is not None:
@@ -777,11 +807,22 @@ class App:
         )
         return view
 
-    def _finish_cancelled(self, job: dict[str, Any], previous: dict[str, Any] | None) -> None:
+    def _finish_cancelled(self, job: dict[str, Any], previous: dict[str, Any] | None,
+                          provider: dict[str, Any] | None = None) -> None:
+        """Final job status ``cancelled``. ``meta.cancel`` keeps what the provider really did (completed /
+        timeout / rate_limited / error:<Type> / stopped_before_next_request) and its error text; a verdict that came
+        back after the cancel is never published."""
         checkpoint = self.jobs_dir / f"{job['id']}.json"
+        provider = dict(provider or {"status": "stopped_before_next_request", "error": None})
         with self.lock:
             job["status"] = "cancelled"
             job["error"] = None
+            job.setdefault("meta", {})["cancel"] = {
+                "accepted": True, "job_status": "cancelled", "provider_status": provider.get("status"),
+                "provider_error": provider.get("error"),
+                "verdict_discarded": provider.get("status") == "completed",
+                "note": "Requests already sent were not interrupted and still count against quota; "
+                        "nothing is resent automatically."}
             job["pipeline"] = previous  # the last saved state, not the stopped run's partial work
             job["view"] = self._stopped_view(job["claim"], "cancelled")
         try:
@@ -791,7 +832,8 @@ class App:
                 checkpoint.unlink(missing_ok=True)
         except OSError:
             pass
-        self.store.update_run(job["id"], status="cancelled", pipeline=_storable(previous), view=job["view"])
+        self.store.update_run(job["id"], status="cancelled", pipeline=_storable(previous), view=job["view"],
+                              meta=job.get("meta"))
         self._emit(job, "status", {"status": "cancelled", "view": self._safe_snapshot(job["id"])})
 
     def cancel(self, job_id: str) -> dict[str, Any]:

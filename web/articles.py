@@ -345,6 +345,7 @@ class ArticleBook:
                 "mode": article.get("mode") or ARTICLE_DEFAULT_MODE,
                 "cancelled": bool(article.get("cancelled")),
                 "cancelling": bool(article.get("cancel_requested")) and status == "running",
+                "cancel_record": article.get("cancel_record") if article.get("cancelled") else None,
             }
             article_text_now = article["text"]
             document = article.get("source_document")
@@ -398,6 +399,7 @@ class ArticleBook:
             "mode": shown_article["mode"],
             "cancelled": shown_article["cancelled"],
             "cancelling": shown_article["cancelling"],
+            **({"cancel_record": shown_article["cancel_record"]} if shown_article.get("cancel_record") else {}),
             "can_cancel": status == "running" and shown_article.get("phase") == "check" and not shown_article["cancelling"],
             "claims": claims,
             "can_continue": unfinished and not cooling and status != "running",
@@ -462,6 +464,7 @@ class ArticleBook:
         with self.lock:
             article["cancelled"] = False
             article["cancel_requested"] = False
+            article["cancel_record"] = None
 
         def progress(stage: str, record: dict[str, Any]) -> None:
             with self.lock:
@@ -499,15 +502,26 @@ class ArticleBook:
                     **options,
                 )
                 cancellation.check()  # cancelled while the last request was on the wire: discard it
-        except cancellation.Cancelled:
-            self._finish_cancelled(article)
+        except cancellation.Cancelled as exc:
+            self._finish_cancelled(article, getattr(exc, "provider_status", None) or "stopped_before_next_request")
             return
         except Exception as exc:  # noqa: BLE001
-            security.log_exception()
+            security.log_exception(f"article {article.get('id')}")   # kept whether or not a cancel was accepted
+            error = _safe_error(exc)
             with self.lock:
-                article["status"] = "error"
-                article["error"] = _safe_error(exc)
+                cancelled = token.is_set()   # race rule: decided under self.lock; an accepted cancel wins
+                if not cancelled:
+                    article["status"] = "error"
+                    article["error"] = error
+            if cancelled:
+                self._finish_cancelled(article, _provider_status_of(exc), error)
+                return
             self._save(article)
+            return
+        with self.lock:
+            late = token.is_set()   # cancel accepted after the last check(): results that came back are discarded
+        if late:
+            self._finish_cancelled(article, "completed")
             return
         with self.lock:
             for record in result["claims"]:
@@ -516,9 +530,14 @@ class ArticleBook:
             article["phase"] = None
         self._save(article)
 
-    def _finish_cancelled(self, article: dict[str, Any]) -> None:
-        """Keep claims that finished before the cancel; drop partial work of the others."""
+    def _finish_cancelled(self, article: dict[str, Any], provider_status: str | None = None,
+                          provider_error: str | None = None) -> None:
+        """Keep claims that finished before the cancel; drop partial work of the others. ``cancel_record`` keeps
+        what the provider really did with the request in flight (never published as a result)."""
         with self.lock:
+            article["cancel_record"] = {"provider_status": provider_status or "stopped_before_next_request",
+                                        "provider_error": provider_error,
+                                        "results_discarded": provider_status == "completed"}
             for key, record in list(article["records"].items()):
                 if _unfinished(record):
                     clean = dict(record)
@@ -589,6 +608,7 @@ class ArticleBook:
             "status": article.get("status"),
             "mode": article.get("mode"),
             "cancelled": bool(article.get("cancelled")),
+            **({"cancel_record": article["cancel_record"]} if article.get("cancel_record") else {}),
             "phase": article.get("phase"),
             "error": article.get("error"),
             "extraction_status": article.get("extraction_status"),
@@ -671,6 +691,7 @@ class ArticleBook:
                     "attempt_history": saved.get("attempt_history") if isinstance(saved.get("attempt_history"), dict) else {},
                     "mode": orchestrator.mode(saved.get("mode")) if saved.get("mode") else None,
                     "cancelled": bool(saved.get("cancelled")),
+                    "cancel_record": saved.get("cancel_record") if isinstance(saved.get("cancel_record"), dict) else None,
                 }
                 self.articles[path.stem] = restored
                 if backfilled_ranges:
@@ -794,6 +815,17 @@ def _id() -> str:
     import secrets
 
     return secrets.token_hex(8)
+
+
+def _provider_status_of(exc: BaseException) -> str:
+    status = getattr(exc, "provider_status", None)
+    if status:
+        return str(status)
+    if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
+        return "timeout"
+    if getattr(exc, "status_code", None) == 429 or "ratelimit" in type(exc).__name__.lower():
+        return "rate_limited"
+    return f"error:{type(exc).__name__}"
 
 
 def _safe_error(exc: BaseException) -> str:

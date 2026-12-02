@@ -352,6 +352,20 @@ class Outcome:
         return {k: v for k, v in asdict(self).items() if k not in ("result", "error")}
 
 
+def provider_status(box: Mapping[str, Any]) -> str:
+    """What the provider actually did with a sent request: completed / timeout / rate_limited / error:<Type>."""
+    exc = box.get("error")
+    if exc is None:
+        return "completed"
+    if isinstance(exc, cancellation.Cancelled):
+        return "not_sent"
+    if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
+        return "timeout"
+    if _rate_limit_error(exc)[0]:
+        return "rate_limited"
+    return f"error:{type(exc).__name__}"
+
+
 def _parse_duration(raw: Any) -> float | None:
     """'12', '12.5', '120ms', '1s', '6m0s', '1h2m3.5s' -> seconds."""
     if raw is None:
@@ -558,8 +572,10 @@ class Scheduler:
                            detail=f"no answer within {timeout:g}s; a late answer is discarded",
                            error=TimeoutError(f"no answer within {timeout:g}s"))
         if token is not None and token.is_set():
+            # the request was sent and stays charged; the provider's real outcome is kept in ``detail``
             return Outcome(rid, "cancelled", waited_s=waited, latency_s=latency, tokens_charged=tokens,
-                           detail="cancelled while in flight; answer discarded")
+                           detail=f"cancelled while in flight; provider: {provider_status(box)}; answer discarded",
+                           error=box.get("error"))
         if "error" in box:
             exc = box["error"]
             if isinstance(exc, cancellation.Cancelled):

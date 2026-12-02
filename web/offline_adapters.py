@@ -128,6 +128,12 @@ class OfflineAdapters:
                                                        payload=payload))
         if out.status == "ok":
             return out.result.content
+        if out.status == "cancelled":
+            import cancellation
+            import re as _re
+
+            m = _re.search(r"provider: ([\w:]+)", out.detail or "")
+            raise cancellation.cancelled_with(m.group(1) if m else None)
         if out.error is not None:
             raise out.error
         raise RuntimeError(f"429 rate limit (scheduler {out.status})" if out.status in

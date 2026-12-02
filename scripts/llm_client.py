@@ -571,6 +571,11 @@ def scheduler_enabled() -> bool:
     return _flag(SCHEDULER_ENV)
 
 
+def _provider_from_detail(detail: str | None) -> str | None:
+    match = re.search(r"provider: ([\w:]+)", str(detail or ""))
+    return match.group(1) if match else None
+
+
 def shared_pool_for(provider: str, key_name: str | None = None):
     """The process-wide account-level quota for one provider + API key name (never the key value)."""
     scheduler = _pipeline_module("scheduler")
@@ -634,7 +639,7 @@ def _scheduled_send(target: dict, send, estimate: int | None):
         sched.observe_headers(target.get("rate_limit_headers"))
         return out.result
     if out.status == "cancelled":
-        raise cancellation.Cancelled("user")
+        raise cancellation.cancelled_with(_provider_from_detail(out.detail))
     if out.status == "error" and out.error is not None:
         raise out.error  # existing fallback rules decide what happens next
     if out.status in ("rate_limited", "parked", "stopped", "budget_exhausted", "max_wait_exceeded"):
