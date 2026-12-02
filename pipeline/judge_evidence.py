@@ -1522,7 +1522,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Judge ready local evidence. Does not search or score confidence.")
     parser.add_argument("--judge", choices=("fixed_rules", "llm"), default="fixed_rules")
     parser.add_argument("--model", default=None)
-    parser.add_argument("--no-openrouter-fallback", action="store_true")
+    parser.add_argument("--no-openrouter-fallback", action="store_true", help="default; kept for old commands")
+    parser.add_argument("--openrouter-fallback", action="store_true", help="explicit opt-in to the OpenRouter fallback")
     parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--evidence", type=Path, default=SAMPLE / "last_evidence.json")
     parser.add_argument("--fixtures", type=Path, default=FIXTURES)
@@ -1530,7 +1531,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.judge == "llm":
         _llm_client().configure_providers(
-            allow_openrouter_fallback=not args.no_openrouter_fallback,
+            allow_openrouter_fallback=args.openrouter_fallback and not args.no_openrouter_fallback,
             allow_paid=args.allow_paid,
         )
     if args.out is None:

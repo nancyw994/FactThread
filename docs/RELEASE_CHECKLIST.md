@@ -17,7 +17,7 @@ RC id / tag: ______  Commit: ______  Code hash (pipeline/ web/ scripts/ config/)
 
 ## C. Tests
 - [ ] Full suite green: `env -u FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS .venv/bin/python -m unittest discover -s tests` (count: ____).
-- [ ] Flag-off golden parity byte-identical (`tests/fixtures/adaptive_flag_off_golden.json`).
+- [ ] Flag-off golden parity byte-identical (`tests/fixtures/adaptive_flag_off_golden.json`). Exception, by design: the OpenRouter fallback code default changed from on to off (docs/PROVIDER_SAFETY_DEFAULTS.md); parity is not claimed for a process that relied on the old default.
 - [ ] UI smoke (`scripts/article_ui_smoke.mjs`) and a11y audit (`scripts/a11y_audit.mjs`) on the dev server.
 
 ## D. Security and data

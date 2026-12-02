@@ -250,7 +250,7 @@ def judge_acquired(
     *,
     judge: str,
     model: str | None = None,
-    allow_openrouter_fallback: bool = True,
+    allow_openrouter_fallback: bool = False,   # explicit opt-in only (safety default, Private Alpha preflight)
     allow_paid: bool = False,
     complete: Callable[[str, str], str] | None = None,
     sleeper: Callable[[float], None] = time.sleep,
@@ -559,7 +559,7 @@ def check_urls(
     getter: Callable[[str], dict[str, Any]] | None = None,
     judge: str = "llm",
     model: str | None = None,
-    allow_openrouter_fallback: bool = True,
+    allow_openrouter_fallback: bool = False,   # explicit opt-in only (safety default, Private Alpha preflight)
     allow_paid: bool = False,
     refresh: bool = False,
     rejudge: bool = False,
@@ -1173,7 +1173,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--complete", action="store_true")
     parser.add_argument("--judge", choices=("none", "fixed_rules", "llm"), default="llm")
     parser.add_argument("--model", default=None)
-    parser.add_argument("--no-openrouter-fallback", action="store_true")
+    parser.add_argument("--no-openrouter-fallback", action="store_true", help="default; kept for old commands")
+    parser.add_argument("--openrouter-fallback", action="store_true", help="explicit opt-in to the OpenRouter fallback")
     parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--refresh", action="store_true", help="Refetch pages. Cached verdicts are kept.")
     parser.add_argument("--rejudge", action="store_true", help="Ignore cached verdicts. Cached pages are kept.")
@@ -1196,14 +1197,14 @@ def main(argv: list[str] | None = None) -> None:
             cases,
             judge=args.judge,
             model=args.model,
-            allow_openrouter_fallback=not args.no_openrouter_fallback,
+            allow_openrouter_fallback=args.openrouter_fallback and not args.no_openrouter_fallback,
             allow_paid=args.allow_paid,
             refresh=args.refresh,
             rejudge=args.rejudge,
         )
         acquired = checked["acquired"]
         judged = checked["verdicts"]
-        payload = {**checked, "human_labels": reviews, "input": {"judge": args.judge, "model": args.model, "allow_paid": args.allow_paid, "openrouter_fallback": not args.no_openrouter_fallback, "refresh": args.refresh, "rejudge": args.rejudge}}
+        payload = {**checked, "human_labels": reviews, "input": {"judge": args.judge, "model": args.model, "allow_paid": args.allow_paid, "openrouter_fallback": args.openrouter_fallback and not args.no_openrouter_fallback, "refresh": args.refresh, "rejudge": args.rejudge}}
     payload["evaluation"] = _print_acquired(acquired, judged, reviews)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

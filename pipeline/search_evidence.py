@@ -1486,7 +1486,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cases", type=Path, default=CASES)
     parser.add_argument("--judge", choices=("none", "fixed_rules", "llm"), default="llm")
     parser.add_argument("--model", default=None)
-    parser.add_argument("--no-openrouter-fallback", action="store_true")
+    parser.add_argument("--no-openrouter-fallback", action="store_true", help="default; kept for old commands")
+    parser.add_argument("--openrouter-fallback", action="store_true", help="explicit opt-in to the OpenRouter fallback")
     parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--only", action="append", default=None, help="Resume only these claim ids.")
@@ -1499,7 +1500,7 @@ def main(argv: list[str] | None = None) -> None:
         cases,
         judge=args.judge,
         model=args.model,
-        allow_openrouter_fallback=not args.no_openrouter_fallback,
+        allow_openrouter_fallback=args.openrouter_fallback and not args.no_openrouter_fallback,
         allow_paid=args.allow_paid,
         previous=previous,
         checkpoint=args.out,

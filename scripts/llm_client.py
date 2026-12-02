@@ -63,9 +63,10 @@ def _env_flag(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
-# OpenRouter fallback stays available until a caller disables it.
+# Safety defaults (Private Alpha preflight, intentional behaviour change): every fallback is explicit opt-in.
+# OpenRouter fallback is OFF unless FACTTHREAD_OPENROUTER_FALLBACK is set true (it used to default on).
 # Paid fallback models stay off until a caller sets FACTTHREAD_ALLOW_PAID.
-ALLOW_OPENROUTER_FALLBACK = _env_flag("FACTTHREAD_OPENROUTER_FALLBACK", True)
+ALLOW_OPENROUTER_FALLBACK = _env_flag("FACTTHREAD_OPENROUTER_FALLBACK", False)
 ALLOW_PAID = _env_flag("FACTTHREAD_ALLOW_PAID", False)
 
 
