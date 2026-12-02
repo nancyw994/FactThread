@@ -363,7 +363,7 @@
     const names = [["search", "Searching"], ["fetch", "Reading pages"], ["judge", "Weighing evidence"]];
     return `<div class="steps">${names.map(([k, l]) => { const s = (stages || {})[k] || {}; const st = s.status;
       const cls = st === "ok" || st === "completed" ? "done" : st === "running" ? "active" : st === "error" || st === "failed" ? "fail" : st === "cancelled" ? "cancelled" : "";
-      const word = !withStatus ? "" : st === "cancelled" ? " · cancelled" : (!st || st === "not_run") ? " · not started" : cls === "done" ? " · done" : " · " + st;
+      const word = !withStatus ? "" : st === "cancelled" ? " · cancelled" : st === "unknown" ? " · not recorded" : (!st || st === "not_run") ? " · not started" : cls === "done" ? " · done" : " · " + st;
       return `<span class="step ${cls}" data-stage="${k}" data-status="${esc(st || "not_run")}"><span class="dot"></span>${l}${esc(word)}</span>`; }).join("")}</div>`;
   }
   // Phase 1 remediation: a historical run marked outside its record (verdict and citations unchanged)
@@ -375,8 +375,10 @@
   // request accounting: the scheduler ledger is the authority; actual usage and reservations are shown apart
   function accountingHtml(v) {
     const r = v && v.request_accounting; if (!r) return "";
-    const rows = (r.requests || []).map((q) => `<tr><td>${esc((q.request_id || "").slice(0, 8))}</td><td>${esc(q.purpose || "–")}${q.round ? " · round " + esc(q.round) : ""}</td><td>${esc(q.status)}${q.sent ? "" : " (not sent)"}</td><td>${esc(q.tokens_charged)} tok · ${esc(q.charge_basis === "actual_usage" ? "actual usage" : q.charge_basis === "reservation" ? "reservation" : q.charge_basis || "–")}</td></tr>`).join("");
-    return `<details class="acct" data-accounting="ledger"><summary>Requests (scheduler ledger): ${esc(r.requests_sent)} sent · ${esc(r.tokens_charged)} tokens charged (${esc(r.tokens_actual_usage)} actual usage, ${esc(r.tokens_reservation_only)} reservation)${r.reconciled === true ? " · matches the record" : r.reconciled === false ? " · does not match the record" : ""}</summary><table>${rows}</table>${r.note ? `<div class="tiny">${esc(r.note)}</div>` : ""}</details>`;
+    const rows = (r.requests || []).map((q) => `<tr><td>${esc((q.request_id || "").slice(0, 8))}</td><td>${esc(q.purpose || "–")}${q.round ? " · round " + esc(q.round) : ""}</td><td>${esc(q.status)}${q.sent ? "" : " (not sent)"}</td><td>${esc(q.tokens_charged)} tok · ${esc(q.charge_basis === "actual_usage" ? "actual usage" : q.charge_basis === "reservation" ? "reservation" : q.charge_basis || "–")}${q.charge_basis_inferred ? " (inferred)" : ""}</td></tr>`).join("");
+    const lr = r.legacy_record;
+    const legacy = lr ? `<div class="tiny" data-legacy-record="${lr.matches_ledger ? "match" : "mismatch"}">Pre-remediation record counted ${esc(lr.request_attempts ?? "?")} request(s) / ${esc(lr.tokens ?? "?")} tokens; ledger: ${esc(r.requests_sent)} / ${esc(r.tokens_charged)}${lr.matches_ledger ? " — consistent" : " — the record under-counts; the ledger is authoritative"}.</div>` : "";
+    return `<details class="acct" data-accounting="ledger"><summary>Requests (scheduler ledger): ${esc(r.requests_sent)} sent · ${esc(r.tokens_charged)} tokens charged (${esc(r.tokens_actual_usage)} actual usage, ${esc(r.tokens_reservation_only)} reservation)${r.reconciled === true ? " · matches the record" : r.reconciled === false ? " · does not match the record" : ""}</summary><table>${rows}</table>${legacy}${r.note ? `<div class="tiny">${esc(r.note)}</div>` : ""}</details>`;
   }
 
   // ------------------------------------------------------------------ run items

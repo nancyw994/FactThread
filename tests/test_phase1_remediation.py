@@ -244,6 +244,22 @@ class LedgerAccountingTests(unittest.TestCase):
         self.assertTrue(run_accounting.summarize("r", entries, good)["reconciled"])
         self.assertFalse(run_accounting.summarize("r", entries, {"judge_requests": []})["reconciled"])
 
+    def test_pre_label_ledger_entries_are_marked_inferred_and_compared_with_the_legacy_record(self) -> None:
+        # Phase 1 shape: entries without run ids; the old record counted only the round-1 request
+        entries = {"a": {"request_id": "a", "status": "ok", "tokens_charged": 3088},
+                   "b": {"request_id": "b", "status": "ok", "tokens_charged": 3167},
+                   "c": {"request_id": "c", "status": "cancelled", "tokens_charged": 6196,
+                         "detail": "cancelled while in flight; provider: completed; answer discarded"}}
+        record = {"judge_requests": [{"purpose": "initial"}],
+                  "call_usage": {"request_attempts": 1, "prompt_tokens": 2249, "completion_tokens": 839}}
+        out = run_accounting.summarize("r", entries, record, extra_ids=["a", "b"])
+        self.assertEqual([r["charge_basis"] for r in out["requests"]], ["actual_usage", "actual_usage"])
+        self.assertTrue(all(r["charge_basis_inferred"] for r in out["requests"]))
+        self.assertIsNone(out["reconciled"])
+        self.assertEqual(out["legacy_record"], {"request_attempts": 1, "tokens": 3088, "matches_ledger": False})
+        cancelled = run_accounting.summarize("r3", entries, None, extra_ids=["c"])
+        self.assertEqual((cancelled["requests"][0]["charge_basis"], cancelled["tokens_reservation_only"]), ("reservation", 6196))
+
 
 class FinalAssessmentTests(NoNetworkTestCase):
     def test_insufficient_then_supported_uses_only_the_adopted_assessment(self) -> None:
@@ -324,6 +340,13 @@ class CancelUiTests(NoNetworkTestCase):
                                                 "judge": {"status": "not_run"}}, "search")
         self.assertEqual([early[k]["status"] for k in ("search", "fetch", "judge")], ["cancelled", "not_run", "not_run"])
         self.assertEqual(early["fetch"]["label"], "未开始")
+
+    def test_a_cancelled_record_without_saved_stages_shows_unknown_not_not_started(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = check_server.App(jobs_dir=Path(tmp) / "jobs", cache_dir=Path(tmp) / "pages")
+            view = app._stopped_view("c", "cancelled", None)
+            self.assertEqual({s["status"] for s in view["stages"].values()}, {"unknown"})
+            self.assertEqual({s["status"] for s in app._stopped_view("c", "interrupted", None)["stages"].values()}, {"not_run"})
 
     def test_cancel_during_judge_keeps_search_and_fetch_and_restart_keeps_them(self) -> None:
         import test_cancellation_semantics as tcs

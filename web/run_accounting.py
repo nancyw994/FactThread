@@ -80,13 +80,21 @@ def summarize(run_id: str, entries: dict[str, dict[str, Any]], record: dict[str,
     rows.sort(key=lambda e: (e.get("dispatched_at") or 0, e.get("request_id") or ""))
     requests = []
     for e in rows:
-        requests.append({
+        row = {
             "request_id": e.get("request_id"), "provider": e.get("provider"), "model": e.get("model"),
             "purpose": e.get("purpose"), "round": e.get("round"), "status": e.get("status"), "sent": _sent(e),
             "detail": e.get("detail") or "", "tokens_charged": int(e.get("tokens_charged") or 0),
             "reserved_tokens": e.get("reserved_tokens"), "usage_reported": e.get("usage_reported"),
-            "charge_basis": e.get("charge_basis") or ("labels_missing" if e.get("run_id") is None else None),
-        })
+            "charge_basis": e.get("charge_basis"),
+        }
+        if row["charge_basis"] is None and e.get("run_id") is None:
+            # entry written before ledger labels existed: the basis follows from how the scheduler settles a request
+            # (an answered request is settled on the usage the provider reported; one that never returned an answer
+            # keeps its reservation; one never sent is not charged). Marked as inferred.
+            row["charge_basis"] = ("actual_usage" if row["status"] == "ok" else "reservation" if row["sent"] and row["tokens_charged"]
+                                   else "none")
+            row["charge_basis_inferred"] = True
+        requests.append(row)
     by_status: dict[str, int] = {}
     for r in requests:
         by_status[r["status"]] = by_status.get(r["status"], 0) + 1
@@ -108,6 +116,18 @@ def summarize(run_id: str, entries: dict[str, dict[str, Any]], record: dict[str,
         "reconciled": (set(record_ids) <= set(ledger_ids) and set(sent_ok) <= set(record_ids)) if record is not None
         else None,
     }
+    legacy = all(r.get("charge_basis_inferred") for r in requests)
+    if record is not None and legacy and not record_ids:
+        # a record written before it named its scheduler request ids: no id-level check is possible; show what the
+        # record itself counted next to the ledger instead (the ledger stays the authority)
+        usage = record.get("call_usage") or {}
+        out["reconciled"] = None
+        out["legacy_record"] = {
+            "request_attempts": usage.get("request_attempts"),
+            "tokens": (int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)) if usage else None,
+        }
+        out["legacy_record"]["matches_ledger"] = (out["legacy_record"]["request_attempts"] == out["requests_sent"]
+                                                  and out["legacy_record"]["tokens"] == out["tokens_charged"])
     if source_note:
         out["note"] = source_note
     return out

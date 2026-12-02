@@ -884,6 +884,11 @@ class App:
         view = self._blank_view(claim)
         if stages:   # cancelled: finished stages stay finished, the stage that was running shows cancelled
             view["stages"] = copy.deepcopy(stages)
+        elif status == "cancelled":   # cancelled before stages were saved (pre-remediation record): unknown, not "not started"
+            for stage in (view.get("stages") or {}).values():
+                if isinstance(stage, dict):
+                    stage["status"] = "unknown"
+                    stage["label"] = "未记录"
         view["verdict"] = None
         view["verdict_label"] = None
         view["explanation"] = None
