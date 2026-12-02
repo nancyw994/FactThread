@@ -7,7 +7,7 @@ every provider attempt, so a real model call is impossible when, for example, th
 Offline (``FACTTHREAD_OFFLINE=1``) alpha runs (preflight, rehearsal) need their own dry-run ledger
 (``FACTTHREAD_DRY_RUN_SCHED_STATE_DIR``) that is not the real alpha ledger (``FACTTHREAD_SCHED_STATE_DIR``).
 Real runs need: scheduler on, provider ``cerebras`` only, no OpenRouter or paid fallback, a persistent real ledger,
-request/token budgets with a total cap of at most 100 requests, an explicit phase (1-3), unadopted experiments off
+request/token budgets with a total cap of at most 100 requests, an explicit output cap per request, an explicit phase (1-3), unadopted experiments off
 (adaptive only in phase 2 with its own authorization flag), and token auth.
 """
 
@@ -28,7 +28,7 @@ EXPERIMENTS_OFF = ("FACTTHREAD_PASSAGE_FALLBACK", "FACTTHREAD_CITATION_SUBSPAN",
 ADAPTIVE = "FACTTHREAD_ADAPTIVE_READING"
 ADAPTIVE_AUTH = "FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED"
 BUDGET_KEYS = ("RPM", "TPM", "RPD", "TPD", "MAX_REQUESTS", "MAX_TOKENS")
-# cumulative hard token cap per phase (MAX_TOKENS is persisted in the ledger; TPD is only a refilling bucket)
+# cumulative token admission limit per phase (reservation-based, not an absolute cap) (MAX_TOKENS is persisted in the ledger; TPD is only a refilling bucket)
 PHASE_MAX_TOKENS = {"1": 100_000}
 
 
@@ -92,6 +92,12 @@ def errors(env: Mapping[str, str] | None = None, *, port: int | None = None, roo
             out.append(f"FACTTHREAD_SCHED_CEREBRAS_{key} must be set to a positive budget")
         elif key == "MAX_REQUESTS" and value > MAX_TOTAL_REQUESTS:
             out.append(f"FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS may not exceed {MAX_TOTAL_REQUESTS}")
+    try:
+        cap = int(str(env.get("FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS") or "").strip())
+    except ValueError:
+        cap = 0
+    if cap <= 0:   # the scheduler reserves input estimate + this cap per request; without it output is uncapped
+        out.append("FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS must be set to a positive output cap (the per-request output reservation)")
     phase = str(env.get("FACTTHREAD_ALPHA_PHASE") or "").strip()
     if phase not in {"1", "2", "3"}:
         out.append("FACTTHREAD_ALPHA_PHASE must name the authorized phase (1, 2 or 3)")

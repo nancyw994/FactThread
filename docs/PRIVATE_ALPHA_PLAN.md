@@ -36,7 +36,8 @@ FACTTHREAD_SCHED_CEREBRAS_SAFETY=1.0    (the numbers above already include the m
 FACTTHREAD_SCHED_CEREBRAS_SHARED_RPM=4  FACTTHREAD_SCHED_CEREBRAS_SHARED_TPM=24000
 FACTTHREAD_SCHED_CEREBRAS_SHARED_RPD=40 FACTTHREAD_SCHED_CEREBRAS_SHARED_TPD=300000
 FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS=<phase cap, cumulative: 10 → 40 → 100>
-FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS=<cumulative hard token cap: 100000 in Phase 1; persisted in the ledger, never refills>
+FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS=<cumulative token admission limit: 100000 in Phase 1; persisted, never refills>
+FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS=4096   (output cap sent to the provider AND the per-request output reservation)
 FACTTHREAD_SCHED_ON_RATE_LIMIT=stop     FACTTHREAD_JUDGE_CONCURRENCY=1   FACTTHREAD_RETRIEVAL_CONCURRENCY=1
 FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS=4096    FACTTHREAD_RATE_LIMIT_PER_MIN=10
 FACTTHREAD_AUTH=token  FACTTHREAD_AUTH_TOKENS_FILE=<alpha dir>/tokens.json   FACTTHREAD_RETENTION_DAYS=14
@@ -67,11 +68,37 @@ refused at once with `too_large` (`RequestTooLarge`), naming the bucket and its 
 nothing waits (`tests/test_scheduler_fail_fast.py`).
 
 `TPD` is a rolling bucket that refills continuously (capacity per 24 h), so by itself it is **not** a cumulative cap.
-The cumulative hard cap on tokens is `MAX_TOKENS` (checked at admission against the persisted `tokens_charged`: a request
-whose estimate would push the total over the cap is refused with `budget_exhausted`, nothing is sent; the total survives
-restarts and a cancelled request's reservation is returned). The cap is on estimates plus reconciled real usage, so the
-last admitted request can overshoot by at most (real usage − estimate). The guard requires it and refuses more than
-100,000 in Phase 1.
+The cumulative token budget is `MAX_TOKENS`. It is an **admission limit based on conservative reservations, not an
+absolute hard cap on provider usage.**
+
+* *What is counted.* At admission the scheduler (under its lock, one request at a time, FIFO) refuses a request when
+  `tokens_charged + new reservation > MAX_TOKENS`. `tokens_charged` = real usage of settled requests (the provider's
+  reported total replaces the reservation when the answer arrives) + the full reservation of every request still in
+  flight + the reservation kept for timed-out or errored requests (their real usage is unknown). It is persisted in
+  the ledger, never refills, and survives restarts. A request cancelled before it is sent gets its reservation back.
+* *Reservation = input estimate + maximum output.* Input estimate = ⌈characters / 4⌉ of the system + user messages;
+  maximum output = `FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS` (4,096 in the alpha), which is also sent to the provider
+  as `max_completion_tokens` so output is really capped. Without it a judge call is sent uncapped while only 2,048
+  tokens are reserved; the guard therefore refuses to start a real alpha without it (default behaviour of the
+  product, with the variable unset, is unchanged).
+* *After the budget is reached* every further request is refused as `budget_exhausted`, nothing is sent, and the run
+  shows "预算已用尽" (below).
+* *Limits of the guarantee.* The total can still exceed `MAX_TOKENS`, by at most the excess of one request's real usage
+  over its reservation (judge concurrency 1 and RPM 4 keep at most one request in flight; the excess is reconciled at
+  settlement, so it does not accumulate). Causes: (a) input under-count: ⌈chars/4⌉ is right for English prose but
+  non-English or symbol-heavy text can reach about 1 token per character, up to ~4× the input estimate (for a
+  maximum-size packet of ~20K characters, up to ~15K tokens above the reservation; for the typical ~8K-character
+  prompt, up to ~6K); (b) a provider that ignores `max_completion_tokens` (up to the 32K free-tier maximum output,
+  i.e. up to ~28K above the reservation); (c) a timed-out or cancelled-in-flight request whose real usage is never
+  reported. Worst case for Phase 1 is therefore about 100,000 + ~15K (input under-count, no ignored output cap), or
+  + ~28K if the output cap were ignored. English public inputs are expected to stay below the reservation.
+* *Realistic admission.* Typical deep-baseline judge request: ~8.2K characters of prompt ≈ 2.0K input tokens + 4,096
+  output = **≈ 6.1K reserved**; a maximum-size packet (12,000 characters of passages) ≈ 5.0K + 4,096 = **≈ 9.1K**.
+  The 100K limit admits about 16 reservations of the first kind or 11 of the second even if none settled to a lower
+  real usage, so the 10-request cap, not the token budget, is expected to bind first (10 × 9.1K = 91K < 100K). A
+  32K output cap would not work: 100K / (2K + 32K) admits only 2–3 requests.
+* *Truncation risk of the 4,096 cap.* gpt-oss reasoning tokens count toward the output cap; a reply cut off at the cap
+  fails validation and triggers a repair request (which also counts toward the 10).
 
 RPM, TPM, RPD and TPD can each be configured (per model and per shared account pool). The configured budget is
 deliberately well below the provider limits. `MAX_REQUESTS` counts every attempt sent, including 429s. With the
@@ -127,7 +154,7 @@ until you choose to purchase additional credits". For Alpha 0 this means:
 |---|---|---|---|
 | Days | day 1 | days 2–3 | days 4–7 |
 | Cumulative request cap (`MAX_REQUESTS`) | **10** | **40** | **100** |
-| Cumulative token cap (`MAX_TOKENS`) | **100K** (hard) | set at that phase's authorization (≥ Phase 1 total) | set at that phase's authorization |
+| Cumulative token admission limit (`MAX_TOKENS`) | **100K** (reservation-based, see §2; not an absolute cap) | set at that phase's authorization (≥ Phase 1 total) | set at that phase's authorization |
 | Daily token bucket (`TPD`, configured) | 100K | 200K | 300K |
 | Configuration | baseline only | baseline; optional adaptive config only with separate authorization (§4) | decided from the Phase 1–2 results, authorized separately |
 | What | the 3 public smoke claims; one cancel during a check; check the ledger and logs | 1 pasted public article (≤ 3 claims), 1 public URL, 1 public PDF; follow-ups that make no model call; no deliberate 429 | Nancy's own normal use on authorized inputs, ≤ 15 requests/day |

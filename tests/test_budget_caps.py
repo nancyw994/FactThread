@@ -1,4 +1,4 @@
-"""Private Alpha final preflight: the phase token limit is a CUMULATIVE hard cap, and a run it stops is shown as
+"""Private Alpha final preflight: the phase token limit is a CUMULATIVE admission limit on reservations (not an absolute cap), and a run it stops is shown as
 "budget exhausted", never as "done" or as a temporary rate limit.
 
 * scheduler: ``Limits.max_tokens`` (``FACTTHREAD_SCHED_<PROVIDER>_MAX_TOKENS``) is checked at admission against the
@@ -9,10 +9,14 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for sub in ("pipeline", "scripts", "web", "tests"):
@@ -21,6 +25,8 @@ for sub in ("pipeline", "scripts", "web", "tests"):
 import alpha_guard as ag  # noqa: E402
 import article_report  # noqa: E402
 import check_server  # noqa: E402
+import llm_client  # noqa: E402
+import search_evidence  # noqa: E402
 import offline_adapters  # noqa: E402
 import scheduler as sch  # noqa: E402
 from network_guard import NoNetworkTestCase  # noqa: E402
@@ -90,6 +96,10 @@ class CumulativeTokenCapTests(unittest.TestCase):
 class GuardTests(unittest.TestCase):
     ENV = {**REAL, "FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS": "100000"}
 
+    def test_real_config_needs_an_output_cap_per_request(self) -> None:
+        without = {k: v for k, v in self.ENV.items() if k != "FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS"}
+        self.assertTrue(any("DEFAULT_MAX_COMPLETION_TOKENS must be set" in p for p in ag.errors(without, port=8220)))
+
     def test_real_config_needs_a_cumulative_token_cap(self) -> None:
         self.assertEqual(ag.errors(self.ENV, port=8220), [])
         without = {k: v for k, v in self.ENV.items() if k != "FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS"}
@@ -104,6 +114,87 @@ class GuardTests(unittest.TestCase):
 
     def test_session_record_carries_the_cap(self) -> None:
         self.assertEqual(ag.session_record(self.ENV)["budget"]["MAX_TOKENS"], "100000")
+
+
+class ReservationTests(unittest.TestCase):
+    """The cap check counts settled + in-flight reservations + the new reservation (input estimate + max output)."""
+
+    def test_an_in_flight_request_counts_against_the_cap(self) -> None:
+        release, started = threading.Event(), threading.Event()
+
+        def send(payload, timeout):
+            if payload == "A":
+                started.set()
+                release.wait(5)
+            return {"text": "ok", "usage": {"total_tokens": 1000}}
+
+        s = sch.Scheduler("cerebras", "gpt-oss-120b", sch.Limits(max_tokens=100000, safety=1.0), send)
+        first = {}
+        t = threading.Thread(target=lambda: first.setdefault("out", s.submit(sch.Request("a", "cerebras", "gpt-oss-120b", 60000, payload="A"))))
+        t.start()
+        self.assertTrue(started.wait(5))
+        self.assertEqual(s.tokens_charged, 60000)                       # reserved, not yet settled
+        blocked = s.submit(sch.Request("b", "cerebras", "gpt-oss-120b", 50000, payload="B"))
+        self.assertEqual(blocked.status, "budget_exhausted")            # 60,000 in flight + 50,000 > 100,000
+        release.set(); t.join(5)
+        self.assertEqual(first["out"].status, "ok")
+        self.assertEqual(s.tokens_charged, 1000)                        # settled to the provider's real usage
+        self.assertEqual(s.submit(sch.Request("c", "cerebras", "gpt-oss-120b", 50000, payload="C")).status, "ok")
+
+    def test_reservation_is_input_estimate_plus_the_output_cap_and_the_cap_is_sent(self) -> None:
+        seen = {}
+
+        class Completions:
+            def create(self, **kwargs):
+                seen["kwargs"] = kwargs
+                return SimpleNamespace(choices=[], usage=None, model="m")
+
+        client = SimpleNamespace(chat=SimpleNamespace(completions=Completions()))
+
+        def fake_call(model, send, estimate=None):
+            seen["estimate"] = estimate
+            return send(client, {"provider": "cerebras", "model": "gpt-oss-120b"}), {}
+
+        messages = [{"role": "system", "content": "x" * 4000}, {"role": "user", "content": "y" * 4000}]
+        env = {"FACTTHREAD_SCHEDULER": "1", "FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS": "4096"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(llm_client, "call_with_fallback", fake_call):
+            llm_client._complete(messages, model="m", temperature=0.0, include_usage=False)
+        self.assertEqual(seen["estimate"], 8000 // 4 + 4096)            # input estimate + max output
+        self.assertEqual(seen["kwargs"]["max_completion_tokens"], 4096)  # and the provider is told to stop there
+        seen.clear()
+        with mock.patch.dict(os.environ, {"FACTTHREAD_SCHEDULER": "1"}), mock.patch.object(llm_client, "call_with_fallback", fake_call):
+            llm_client._complete(messages, model="m", temperature=0.0, include_usage=False)
+        self.assertEqual(seen["estimate"], 8000 // 4 + llm_client.SCHEDULER_COMPLETION_ALLOWANCE)   # unchanged default
+        self.assertNotIn("max_completion_tokens", seen["kwargs"])
+
+    def test_a_callers_own_output_cap_wins_and_a_bad_value_is_refused(self) -> None:
+        with mock.patch.dict(os.environ, {"FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS": "4096"}):
+            self.assertEqual(llm_client._effective_max_completion(512), 512)
+        with mock.patch.dict(os.environ, {"FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS": "abc"}):
+            with self.assertRaises(RuntimeError):
+                llm_client._effective_max_completion(None)
+
+
+class ProviderProvenanceTests(unittest.TestCase):
+    def test_label_follows_the_dispatch_router_not_a_constant(self) -> None:
+        with mock.patch.dict(os.environ, {"FACTTHREAD_PROVIDER": "cerebras"}):
+            self.assertEqual(search_evidence._model_identity(None), ("cerebras", "gpt-oss-120b"))
+        env = {k: v for k, v in os.environ.items() if k != "FACTTHREAD_PROVIDER"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(search_evidence._model_identity(None), ("groq", "openai/gpt-oss-120b"))   # default path unchanged
+
+    def test_actual_dispatch_replaces_the_planned_label(self) -> None:
+        record = {"provider": "groq", "model": "openai/gpt-oss-120b",
+                  "judge_requests": [{"provider": "cerebras", "model": "gpt-oss-120b"}]}
+        search_evidence._actual_identity(record)
+        self.assertEqual((record["provider"], record["model"]), ("cerebras", "gpt-oss-120b"))
+        same = {"provider": "groq", "model": "openai/gpt-oss-120b",
+                "judge_requests": [{"provider": "groq", "model": "served-variant"}]}
+        search_evidence._actual_identity(same)
+        self.assertEqual((same["provider"], same["model"]), ("groq", "openai/gpt-oss-120b"))   # no change when it matches
+        none = {"provider": "groq", "model": "m", "judge_requests": [{"provider": None}]}
+        search_evidence._actual_identity(none)                                               # offline / injected judge
+        self.assertEqual(none["provider"], "groq")
 
 
 def _record(budget=None):

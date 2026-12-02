@@ -431,7 +431,7 @@ class Scheduler:
         if self.limits.max_requests is not None and self.requests_sent >= self.limits.max_requests:
             return "budget_exhausted", None
         if self.limits.max_tokens is not None and self.tokens_charged + tokens > self.limits.max_tokens:
-            return "budget_exhausted", None   # cumulative hard cap: never refills, survives restarts via the ledger
+            return "budget_exhausted", None   # cumulative admission limit (settled + in-flight reservations + this request): never refills, survives restarts via the ledger
         if self.parked_until is not None and now < self.parked_until:
             return "parked", self.parked_until
         for pool in self.shared:

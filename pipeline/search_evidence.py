@@ -377,6 +377,7 @@ def investigate(
             rng=rng,
             input_source_url=record.get("article_source_url"),
         )
+        _actual_identity(record)
         _mark_evidence(record)
         if record.get("judge_status") == "rate_limited" and record.get("retry_at"):
             kept = remember_shared_retry(store, provider, model_name, str(record["retry_at"]))
@@ -1267,8 +1268,32 @@ def _bind_citations(refs: list[dict[str, Any]], pages: list[dict[str, Any]]) -> 
 
 
 def _model_identity(model: str | None) -> tuple[str, str]:
-    """The judge uses Groq unless a caller names another model. OpenRouter stays off."""
-    return DEFAULT_PROVIDER, model or DEFAULT_MODEL
+    """The provider and model the request will be dispatched to: the first target of ``llm_client.provider_chain``
+    (the router the call itself uses; no key lookup, no network). It is Groq by default and Cerebras with
+    FACTTHREAD_PROVIDER=cerebras. Without a usable chain (offline, injected ``complete``, unknown route) the old
+    default label is kept. After the call ``_actual_identity`` replaces it with what was really used."""
+    name = model or DEFAULT_MODEL
+    try:
+        import judge_evidence
+
+        chain = judge_evidence._llm_client().provider_chain(name)
+    except Exception:  # noqa: BLE001 — an unreadable route must never stop a check
+        chain = []
+    if chain and chain[0].get("provider") and chain[0].get("model"):
+        return str(chain[0]["provider"]), str(chain[0]["model"])
+    return DEFAULT_PROVIDER, name
+
+
+def _actual_identity(record: dict[str, Any]) -> None:
+    """Provenance of a NEW judge call: the provider (and model) the last recorded request was really sent to."""
+    for row in reversed(record.get("judge_requests") or []):
+        provider = row.get("provider")
+        if provider:
+            if str(provider) != str(record.get("provider")):
+                record["provider"] = str(provider)
+                if row.get("model"):
+                    record["model"] = str(row["model"])
+            return
 
 
 def _cooldown_path(cache_dir: Path) -> Path:

@@ -305,6 +305,7 @@ def ask_llm_usage(
     else:
         yaml.safe_load(yaml_spec)
 
+    max_completion_tokens = _effective_max_completion(max_completion_tokens)
     started = time.perf_counter()
     response, target = _complete(
         _messages(yaml_spec, text), model=model, temperature=temperature,
@@ -543,6 +544,25 @@ OFFLINE_ENV = "FACTTHREAD_OFFLINE"
 SCHEDULER_ENV = "FACTTHREAD_SCHEDULER"
 SCHEDULER_STATE_DIR_ENV = "FACTTHREAD_SCHED_STATE_DIR"
 SCHEDULER_COMPLETION_ALLOWANCE = 2048  # tokens assumed for the reply when the caller sets no max_completion_tokens
+DEFAULT_MAX_COMPLETION_ENV = "FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS"   # unset (default): behaviour unchanged
+
+
+def _effective_max_completion(value: int | None) -> int | None:
+    """A caller's own ``max_completion_tokens`` wins. Otherwise ``FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS`` (Private
+    Alpha) both caps the provider's output AND is the scheduler's output reservation (input estimate + this cap), so
+    the reservation is a real maximum instead of the 2,048-token allowance assumed for an uncapped reply."""
+    if value is not None:
+        return value
+    raw = (os.environ.get(DEFAULT_MAX_COMPLETION_ENV) or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = int(raw)
+    except ValueError:
+        parsed = 0
+    if parsed <= 0:
+        raise RuntimeError(f"{DEFAULT_MAX_COMPLETION_ENV} must be a positive integer")
+    return parsed
 _SCHEDULERS: dict = {}
 _POOLS: dict = {}  # (provider, key_name) -> SharedQuota: models behind one key are NOT assumed independent
 _SCHEDULERS_LOCK = None
@@ -729,6 +749,8 @@ def _complete(
     response_format: dict | None = None,
     max_completion_tokens: int | None = None,
 ):
+    max_completion_tokens = _effective_max_completion(max_completion_tokens)
+
     def send(client, target):
         kwargs = {
             "model": target["model"],
