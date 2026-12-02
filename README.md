@@ -108,4 +108,8 @@ The original pipeline (extract → classify → search → compare → annotate)
 .venv/bin/python3 web/server.py                                               # needs OPENROUTER_API_KEY; port 8000
 ```
 
+The essay texts themselves are third-party articles and are no longer in the repository (Release Readiness Sprint,
+content audit): pass your own copy with `--essay` (the default path `data/essays/shumer_2026-02-09.md` is git-ignored).
+Other early legacy runs that copied full third-party texts were moved out as well; the documented run below is kept.
+
 Open `data/runs/2026-09-18-qwen25-3b/annotated.html`; the human catch is in [`verify/error_log.md`](verify/error_log.md). Notes: [`docs/pipeline.md`](docs/pipeline.md), [`docs/judges_summary.md`](docs/judges_summary.md), [`docs/design.md`](docs/design.md). Optional Gemini extractor: add `GEMINI_API_KEY` to `.env`, set `FACTTHREAD_ARTICLE_MODEL=gemini-3.8-flash`, and confirm your Google project is on the free tier first.

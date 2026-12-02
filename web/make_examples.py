@@ -21,6 +21,7 @@ import server  # noqa: E402  (also puts pipeline/ on sys.path)
 import steps  # noqa: E402
 from lib import ROOT, write_json  # noqa: E402
 
+# Third-party essays are not in the repository (content audit); missing ones are skipped by main().
 ESSAYS = [ROOT / "data" / "essays" / "shumer_2026-02-09.md", ROOT / "data" / "essays" / "rebuttal_marcus.md"]
 
 
@@ -59,5 +60,5 @@ def make(essay: Path) -> None:
 
 
 if __name__ == "__main__":
-    for path in [Path(a) for a in sys.argv[1:]] or ESSAYS:
+    for path in [Path(a) for a in sys.argv[1:]] or [e for e in ESSAYS if e.is_file()]:
         make(path)

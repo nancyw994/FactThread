@@ -23,6 +23,8 @@ Preferred command:
 python3 pipeline/run.py --essay data/essays/shumer_2026-02-09.md
 ```
 
+(The essay is a third-party text and is not in the repository; put your own copy at that path.)
+
 Then stop. Humans fill `verify/manual_review.md`. Do not rewrite
 verdicts after a human disagrees.
 
