@@ -26,3 +26,6 @@ data/uploads/
 data/runs/
 data/essays/*
 !data/essays/self-found/
+
+# old legacy source ledgers (third-party snippets): local only (Private Alpha preflight)
+data/notes/

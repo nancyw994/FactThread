@@ -1,0 +1,115 @@
+{
+  "about": "Frozen evaluation artifacts that contain third-party full text (Smithsonian, NPR). They were moved out of the public working tree (Private Alpha preflight B). The originals are unchanged and kept privately; these SHA-256 values identify them. Code loads them only with an explicit private opt-in (FACTTHREAD_PRIVATE_ARTIFACTS=1 or FACTTHREAD_PRIVATE_TESTS=1) from FACTTHREAD_PRIVATE_CONTENT_DIR (default ~/.factthread_local/private_content), and only if the SHA-256 matches. Nothing here is a placeholder for the original file.",
+  "artifacts": [
+    {
+      "path": "data/dev/article_generalization/articles.json",
+      "sha256": "604b9c64825dcbccf0c10374175f1e22a835e1d02179c1164c05cd1e7349b200",
+      "bytes": 15312
+    },
+    {
+      "path": "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/manifest.json",
+      "sha256": "ce22c3623cfceba7b80e22d5669789eb05e0dc287a8f697efbbfe734c4bf82b1",
+      "bytes": 191645
+    },
+    {
+      "path": "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/nar_buyers.json",
+      "sha256": "abb78c3f51be5666a38055f989e9a2d0fd261fff3865f42782dd219e009be885",
+      "bytes": 73418
+    },
+    {
+      "path": "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/raw/nar_buyers-attempt-2.txt",
+      "sha256": "2782d5a4b8774671a89c1b36d3a5c55761ba02622c0933b80eed2a5491630e0c",
+      "bytes": 13537
+    },
+    {
+      "path": "data/dev/article_generalization/runs/prompt-v2-16384/20261119T093811.469020Z/rubio_outages.json",
+      "sha256": "9a4828e9a31c5cad9778724b739274263b56df87f9b33edc5b73ca7a10505f70",
+      "bytes": 67629
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/chan-16384-once/20261119T061032.258640Z/raw_reply.txt",
+      "sha256": "54fd09515c22c15cd8efd1daab43771e23c47669d6200cfce0110a46bb1841c8",
+      "bytes": 12883
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/chan-16384-once/20261119T061032.258640Z/result.json",
+      "sha256": "efaf9fc0ae3250a2a6e74b1ac10deae951d8634cdefc855c42afedd6fdddc1c7",
+      "bytes": 34098
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/chan-full-extract/20261118T193651.305074Z/raw/reply-01-cap-8192.txt",
+      "sha256": "61f709aeee896945a100c34e77d5d4570d7e3103fcf33f1824794985b3f687eb",
+      "bytes": 11095
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/chan-full-extract/20261118T193651.305074Z/result.json",
+      "sha256": "480d48adb4e63db77df749617d221c052f7429450ae1e1d1232695110bc60af0",
+      "bytes": 36000
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/groq_validation_sequenced_extractions.json",
+      "sha256": "c88d92987aeaec59c861b17fcf3e3272e27768c05ebecab575c086e4dd6e9fcc",
+      "bytes": 32966
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/prompt-revision/20261118T194855.244118Z/chan_chan.json",
+      "sha256": "7a25adb7334119f67ff3ac20bafc310526be76b0e7d1f42700295dc5c0a6bfe9",
+      "bytes": 35417
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/prompt-revision/20261118T194855.244118Z/raw/chan_chan-attempt-1.txt",
+      "sha256": "7c8cef369ef0ca5ff2ee2c36b4b4318ee9d02c7172bee9fe5df47c5d939059f7",
+      "bytes": 11222
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/prompt-v2-16384/20261119T084848.429760Z/chan_chan.json",
+      "sha256": "83628998ed75f788fae59f3643f27730188647ceb9a9f462c81bfaf6faeb7ef7",
+      "bytes": 40403
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/prompt-v2-16384/20261119T084848.429760Z/manifest.json",
+      "sha256": "a299069d5cfe6ac62ba99a693d5a2f3a09cc5c037956716b710c4fc1a70bed7c",
+      "bytes": 125263
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/prompt-v2-16384/20261119T084848.429760Z/raw/chan_chan-attempt-1.txt",
+      "sha256": "2810c0a05882e0b9dffb88566c9731f1370b3c93684f37eb0c710c437e616a4b",
+      "bytes": 12996
+    },
+    {
+      "path": "data/dev/article_mvp_regression/after/sequenced_extractions.json",
+      "sha256": "45bcd75f7545015ce96f7c2eaeb201e1c8802b002226ae55a88740c5c1770578",
+      "bytes": 33457
+    },
+    {
+      "path": "data/dev/article_mvp_regression/articles.json",
+      "sha256": "813658b5c1f0f0d96f79af1084dd2448b805f403a6a4a61f1d9632225fb08d29",
+      "bytes": 31813
+    },
+    {
+      "path": "data/dev/article_mvp_regression/baselines/chan_chan_groq_gpt-oss-120b_8192.json",
+      "sha256": "480d48adb4e63db77df749617d221c052f7429450ae1e1d1232695110bc60af0",
+      "bytes": 36000
+    },
+    {
+      "path": "data/dev/article_mvp_regression/diagnostics/attempt1_request_comparison.json",
+      "sha256": "41a9e86896e81c6b4f7d113eeddaa2d85400dd331cd0764b3251b7109189367f",
+      "bytes": 19725
+    },
+    {
+      "path": "data/dev/article_mvp_regression/diagnostics/raw/before/chan_chan-unstructured-response.txt",
+      "sha256": "15dc4d7c32e54925584dde87ef30480242e4dc478a656d745b3aa604c48f02b8",
+      "bytes": 14871
+    },
+    {
+      "path": "data/dev/article_mvp_regression/diagnostics/raw/reply-01.txt",
+      "sha256": "15dc4d7c32e54925584dde87ef30480242e4dc478a656d745b3aa604c48f02b8",
+      "bytes": 14871
+    },
+    {
+      "path": "data/dev/article_mvp_regression/diagnostics/request_success_failure_comparison.json",
+      "sha256": "f2d732fc9d35b0726bb2cf3c6d8f1646b36217764c552fe87266473c423724a7",
+      "bytes": 31742
+    }
+  ]
+}

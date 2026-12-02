@@ -101,15 +101,19 @@ A short dated record of what was built and measured. Numbers are copied from `do
 
 ## First-generation essay demo (legacy)
 
-The original pipeline (extract → classify → search → compare → annotate) and its human-review artifacts are kept as they were:
+The original pipeline (extract → classify → search → compare → annotate) is kept. Demo it on the **synthetic**
+Harbor Lab sample (fictional entities, written for this project):
 
 ```bash
-.venv/bin/python3 pipeline/run.py --essay data/essays/shumer_2026-02-09.md     # local Ollama
-.venv/bin/python3 web/server.py                                               # needs OPENROUTER_API_KEY; port 8000
+.venv/bin/python3 pipeline/run.py --essay data/dev/extract/harbor.txt --run-id harbor-demo   # local Ollama
+.venv/bin/python3 web/server.py                       # configured provider (Groq by default); port 8000
 ```
 
-The essay texts themselves are third-party articles and are no longer in the repository (Release Readiness Sprint,
-content audit): pass your own copy with `--essay` (the default path `data/essays/shumer_2026-02-09.md` is git-ignored).
-Other early legacy runs that copied full third-party texts were moved out as well; the documented run below is kept.
+For a demo with no model and no network at all, use the offline dev mode of the current app
+(`FACTTHREAD_OFFLINE=1 FACTTHREAD_UNIFIED_INPUT=1`, synthetic corpus, simulated judge).
 
-Open `data/runs/2026-09-18-qwen25-3b/annotated.html`; the human catch is in [`verify/error_log.md`](verify/error_log.md). Notes: [`docs/pipeline.md`](docs/pipeline.md), [`docs/judges_summary.md`](docs/judges_summary.md), [`docs/design.md`](docs/design.md). Optional Gemini extractor: add `GEMINI_API_KEY` to `.env`, set `FACTTHREAD_ARTICLE_MODEL=gemini-3.8-flash`, and confirm your Google project is on the free tier first.
+Third-party texts are not in the repository (content audit, Release Readiness and Private Alpha preflight): the
+essays the legacy demo was first run on, their annotated outputs and source logs are kept privately. The documented
+human-gold run keeps its claims and verdicts (`data/runs/2026-09-18-qwen25-3b/`, scored against
+[`verify/human_gold.json`](verify/human_gold.json)); the human catch is in [`verify/error_log.md`](verify/error_log.md).
+Notes: [`docs/pipeline.md`](docs/pipeline.md), [`docs/judges_summary.md`](docs/judges_summary.md), [`docs/design.md`](docs/design.md). Optional Gemini extractor: add `GEMINI_API_KEY` to `.env`, set `FACTTHREAD_ARTICLE_MODEL=gemini-3.8-flash`, and confirm your Google project is on the free tier first.
