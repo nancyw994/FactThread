@@ -45,7 +45,17 @@ TABLE = [
     ({"text": "recheck"}, RUNNING, "unsupported", "recheck", "R2-recheck-running"),
     ({"text": "compare the evidence"}, DONE, "ready", "followup", "R3-followup"),
     ({"text": "find the primary source"}, DONE, "ready", "followup", "R3-followup"),
-    ({"text": "why?"}, DONE, "unsupported", "followup", "R3-explain"),
+    # Sprint 2: questions about the saved record are answered from it (no model, no new task)
+    ({"text": "why?"}, DONE, "ready", "record_answer", "R2a-record-answer"),
+    ({"text": "Show evidence"}, DONE, "ready", "record_answer", "R2a-record-answer"),
+    ({"text": "show sources"}, DONE, "ready", "record_answer", "R2a-record-answer"),
+    ({"text": "What is uncertain?"}, DONE, "ready", "record_answer", "R2a-record-answer"),
+    ({"text": "Explain the warning"}, DONE, "ready", "record_answer", "R2a-record-answer"),
+    ({"text": "Show original excerpt"}, DONE, "ready", "record_answer", "R2a-record-answer"),
+    ({"text": "why?"}, RUNNING, "unsupported", "record_answer", "R2a-record-running"),
+    ({"text": "Why do you think the Civic Party result of 169 seats in the Norland Assembly is not established by "
+              "the cited passages at all?"}, DONE, "unsupported", "followup", "R3-explain"),
+    ({"text": "show evidence"}, None, "needs_clarification", "ambiguous", "R4-followup-without-record"),
     ({"text": "why?"}, None, "needs_clarification", "ambiguous", "R4-followup-without-record"),
     ({"text": "recheck it"}, None, "needs_clarification", "ambiguous", "R4-followup-without-record"),
     ({"urls": [URL, URL + "-2"]}, None, "unsupported", "unknown", "R0-multi-material"),
@@ -57,7 +67,54 @@ TABLE = [
     ({"urls": [URL], "intent": "check_document"}, None, "ready", "check_document", "X-check-document"),
     ({"text": "again", "intent": "recheck"}, DONE, "ready", "recheck", "X-recheck"),
     ({"text": "again", "intent": "recheck"}, None, "invalid", "recheck", "X-no-record"),
+    ({"intent": "record_answer", "answer_type": "sources"}, DONE, "ready", "record_answer", "X-record-answer"),
+    ({"intent": "record_answer", "answer_type": "sources"}, None, "invalid", "record_answer", "X-no-record"),
+    ({"intent": "record_answer", "text": "hmm"}, DONE, "invalid", "record_answer", "X-answer-type"),
 ]
+
+
+class Sprint2RouterTests(NoNetworkTestCase):
+    def test_answer_types(self) -> None:
+        cases = {"why?": "why", "Show evidence": "evidence", "Show sources": "sources",
+                 "What is uncertain?": "uncertain", "Explain the warning": "warning",
+                 "Show original excerpt": "excerpt", "为什么": "why", "显示来源": "sources"}
+        for text, kind in cases.items():
+            with self.subTest(text=text):
+                d = r.route(r.parse_request({"text": text}), DONE)
+                self.assertEqual((d.intent, d.target["answer"], d.target["run_id"]), ("record_answer", kind, "run1"))
+                # a record answer offers, but never starts, the tasks that need new evidence
+                self.assertEqual([o["target"]["followup_type"] for o in d.options], ["recheck", "challenge"])
+
+    def test_followup_cues_still_create_tasks(self) -> None:
+        for text, ftype in (("compare the evidence", "compare_evidence"), ("find the primary source", "find_primary_source"),
+                            ("are you sure?", "challenge")):
+            d = r.route(r.parse_request({"text": text}), DONE)
+            self.assertEqual((d.intent, d.target["followup_type"]), ("followup", ftype), text)
+
+    def test_url_only_gets_check_this_article_as_the_default_suggestion(self) -> None:
+        d = r.route(r.parse_request({"text": URL}))
+        self.assertEqual(d.state, "needs_clarification")       # suggested, never auto-started
+        self.assertEqual([(o["label"], o["default"]) for o in d.options],
+                         [("Check this article", True), ("Only inspect the source", False)])
+        d = r.route(r.parse_request({"attachments": [PDF]}))
+        self.assertEqual(d.options[0]["label"], "Check this document")
+        self.assertTrue(d.options[0]["default"])
+        d = r.route(r.parse_request({"text": "hmm " + URL}))
+        self.assertFalse(any(o["default"] for o in d.options))
+
+    def test_document_claim_targets(self) -> None:
+        payload = {"text": "show sources", "target_article_id": "b1639de1bb874098", "target_candidate_id": "c2"}
+        d = r.route(r.parse_request(payload), RUNNING)       # the article claim, not the running run
+        self.assertEqual(d.target, {"kind": "record", "article_id": "b1639de1bb874098", "candidate_id": "c2",
+                                    "answer": "sources"})
+        d = r.route(r.parse_request(dict(payload, text="recheck")), None)
+        self.assertEqual((d.intent, d.target.get("article_id"), d.target["followup_type"]),
+                         ("recheck", "b1639de1bb874098", "recheck"))
+        for bad in ({"target_article_id": "../x", "target_candidate_id": "c1"},
+                    {"target_article_id": "b1639de1bb874098", "target_candidate_id": "x"},
+                    {"answer_type": "vibes"}):
+            with self.assertRaises(ValueError):
+                r.parse_request(dict({"text": "why"}, **bad))
 
 
 class RouterTableTests(NoNetworkTestCase):

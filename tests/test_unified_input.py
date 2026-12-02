@@ -197,12 +197,20 @@ class UnifiedHttpTests(NoNetworkTestCase):
         status, rc = self.send(text="recheck")
         self.assertEqual((rc["state"], rc["action"]), ("dispatched", "followup:recheck"))
         self.wait_run(rc["result"]["run_id"])
+        # Sprint 2: "why?" is answered from the saved record: no model call, no retrieval, no new run
+        calls, searches, fetches = len(ad.provider.calls), len(ad.searches), len(ad.fetches)
         status, why = self.send(text="why?")
-        self.assertEqual((why["state"], why["decision"]["capability"]), ("unsupported", "free_text_explanation_followup"))
-        self.assertTrue(why["pending_id"])
+        self.assertEqual((why["state"], why["action"]), ("dispatched", "record_answer:why"))
+        self.assertFalse(why["result"]["new_task"])
+        self.assertNotIn("run_id", why["result"])
+        answer = why["result"]["answer"]
+        self.assertEqual((answer["model_called"], answer["new_retrieval"]), (False, False))
+        self.assertIn("DRY RUN", answer["text"])
+        self.assertEqual((len(ad.provider.calls), len(ad.searches), len(ad.fetches)), (calls, searches, fetches))
         _, state = self.call("GET", "/api/unified/state")
         self.assertEqual(state["active_run_id"], rc["result"]["run_id"])
-        self.assertEqual([h["intent"] for h in state["history"]], ["check_claim", "followup", "recheck", "followup"])
+        self.assertEqual([h["intent"] for h in state["history"]],
+                         ["check_claim", "followup", "recheck", "record_answer"])
 
     def test_clarification_starts_nothing_until_the_user_chooses(self) -> None:
         status, r = self.send(urls=[BASE + "norland-assembly-election"])
@@ -232,6 +240,61 @@ class UnifiedHttpTests(NoNetworkTestCase):
                 self.assertEqual((status, r["state"]), (200, state))
         self.assertEqual(self.app.jobs, {})
         self.assertEqual(self.app.offline_adapters.fetches, [])
+
+    def test_sprint2_document_loop_in_one_conversation(self) -> None:
+        """URL only -> suggested "Check this article" -> extract -> check one claim, then all -> record answers on a
+        document claim (no model call) -> a recheck on that claim explicitly starts a new task. No /article page."""
+        ad = self.app.offline_adapters
+        _, conv = self.call("POST", "/api/conversations", {"title": "doc demo"})
+        url = BASE + "norland-week-in-review"
+        status, r = self.send(text=url, conversation_id=conv["id"])
+        self.assertEqual(r["state"], "needs_clarification")
+        self.assertEqual(r["decision"]["options"][0]["label"], "Check this article")
+        self.assertTrue(r["decision"]["options"][0]["default"])
+        status, r = self.send(text=url, conversation_id=conv["id"], choice=0, pending_id=r["pending_id"])
+        self.assertEqual((r["state"], r["action"], r["result"]["new_task"]), ("dispatched", "extract_claims", True))
+        aid = r["result"]["article_id"]
+        article = self.wait_article(aid)
+        ids = [c["id"] for c in article["candidates"]]
+        self.assertGreaterEqual(len(ids), 2)
+        self.call("POST", f"/api/articles/{aid}/check", {"ids": ids[:1]})            # one claim
+        article = self.wait_article(aid, done=("done", "error"))
+        self.assertEqual([c["candidate_id"] for c in article["claims"] if c.get("verdict")], ids[:1])
+        rest, size = ids[1:], article["max_select"]        # "all": the UI sends batches of max_select
+        for i in range(0, len(rest), size):
+            status, _ = self.call("POST", f"/api/articles/{aid}/check", {"ids": rest[i:i + size]})
+            self.assertEqual(status, 202)
+            article = self.wait_article(aid, done=("done", "error"))
+        self.assertEqual(sorted(c["candidate_id"] for c in article["claims"] if c.get("verdict")), sorted(ids))
+        calls, fetches = len(ad.provider.calls), len(ad.fetches)
+        for text, kind in (("why?", "why"), ("show sources", "sources"), ("show original excerpt", "excerpt"),
+                           ("what is uncertain?", "uncertain"), ("explain the warning", "warning"),
+                           ("show evidence", "evidence")):
+            status, a = self.send(text=text, conversation_id=conv["id"], target_article_id=aid,
+                                  target_candidate_id=ids[0])
+            with self.subTest(text=text):
+                self.assertEqual((a["state"], a["action"]), ("dispatched", f"record_answer:{kind}"))
+                self.assertEqual(a["result"]["answer"]["record"], {"article_id": aid, "candidate_id": ids[0]})
+                self.assertFalse(a["result"]["new_task"])
+        warning = self.send(text="explain the warning", conversation_id=conv["id"], target_article_id=aid,
+                            target_candidate_id=ids[0])[1]["result"]["answer"]
+        self.assertEqual(warning["items"][0]["code"], "input_article_only")   # only the article itself was cited
+        self.assertEqual((len(ad.provider.calls), len(ad.fetches)), (calls, fetches))
+        status, rc = self.send(text="recheck", conversation_id=conv["id"], target_article_id=aid,
+                               target_candidate_id=ids[0])
+        self.assertEqual((rc["state"], rc["action"], rc["result"]["new_task"]), ("dispatched", "followup:recheck", True))
+        view = self.wait_run(rc["result"]["run_id"])
+        self.assertEqual(view["followup_type"], "recheck")
+        self.assertGreater(len(ad.provider.calls), calls)
+        self.assertEqual(self.net.attempts, [])
+
+    def test_record_answer_on_an_unfinished_document_claim_is_refused(self) -> None:
+        status, r = self.send(text="check this article " + BASE + "norland-week-in-review")
+        aid = r["result"]["article_id"]
+        article = self.wait_article(aid)
+        status, a = self.send(text="why?", target_article_id=aid, target_candidate_id=article["candidates"][0]["id"])
+        self.assertEqual(a["state"], "error")
+        self.assertIn("no finished result", a["result"]["error"])
 
     def test_document_url_extracts_claims_then_the_existing_article_flow_checks_them(self) -> None:
         status, r = self.send(text="fact-check this article", urls=[BASE + "norland-week-in-review"])
