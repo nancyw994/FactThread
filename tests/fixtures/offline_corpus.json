@@ -1,0 +1,51 @@
+{
+ "_note": "SYNTHETIC offline corpus for FACTTHREAD_OFFLINE dev mode and offline tests. Every name, place, date and number is invented; no third-party text. URLs are example.com paths and are never fetched.",
+ "base_url": "https://example.com/offline/",
+ "pages": [
+  {
+   "slug": "varnholt-prize-2031",
+   "title": "Varnholt Prize 2031 announced",
+   "paragraphs": [
+    "Harbor Gazette. Science desk.",
+    "In 2031 Mira Selt won the Varnholt Prize in Geology for mapping the Ostrava Rift.",
+    "The award ceremony was held in Linden. Selt is a field geologist born in Kessau."
+   ]
+  },
+  {
+   "slug": "norland-assembly-election",
+   "title": "Norland Assembly election result",
+   "paragraphs": [
+    "Election desk.",
+    "The Civic Party won 169 seats in the Assembly of Norland.",
+    "172 seats were required for a majority, so the Civic Party fell three seats short."
+   ]
+  },
+  {
+   "slug": "tallis-rovers-cup-tie",
+   "title": "Tallis Rovers cup tie report",
+   "paragraphs": [
+    "Match report.",
+    "Forward Tomas Reyke last played on 4 July 2030, in the cup tie against Brenn.",
+    "Brenn won the tie 2-1 after extra time."
+   ]
+  },
+  {
+   "slug": "norland-referendum-turnout",
+   "title": "Norland referendum turnout",
+   "paragraphs": [
+    "Turnout bulletin.",
+    "Turnout in the Norland referendum was the highest since the Accord of 2001, at 71 percent."
+   ]
+  },
+  {
+   "slug": "norland-week-in-review",
+   "title": "Norland week in review",
+   "paragraphs": [
+    "The Civic Party won 169 seats in the Assembly of Norland, the election desk reported on Monday.",
+    "Mira Selt won the Varnholt Prize in Geology in 2031 for her work on the Ostrava Rift.",
+    "Turnout in the Norland referendum was the highest in history, officials in Linden said.",
+    "Tomas Reyke scored twice against Brenn in the cup tie that ended the season for Tallis Rovers."
+   ]
+  }
+ ]
+}

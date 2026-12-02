@@ -56,6 +56,7 @@ import verdicts as verdict_rules  # noqa: E402
 PAGE = WEB / "check.html"
 ARTICLE_PAGE = WEB / "article.html"
 CHAT_PAGE = WEB / "chat.html"
+UNIFIED_PAGE = WEB / "unified.html"  # M2 dev UI; served only with FACTTHREAD_UNIFIED_INPUT on
 JOBS = ROOT / "data" / "web" / "jobs"
 UPLOADS = ROOT / "data" / "web" / "uploads"
 DB = ROOT / "data" / "web" / "factthread.db"
@@ -438,6 +439,14 @@ class App:
             documents=self.get_document,
             fetch_lookup=self._fetch_record,
         )
+
+    def unified(self) -> Any:
+        """M2 unified-input sessions (web/unified_input.py), created on first use; only reached with the flag on."""
+        if getattr(self, "_unified", None) is None:
+            import unified_input
+
+            self._unified = unified_input.UnifiedSessions(self, offline=bool(getattr(self, "offline", False)))
+        return self._unified
 
     def upload_info(self) -> dict[str, Any]:
         return {
@@ -1655,6 +1664,10 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 claims.append(("run", payload.get("id")))
             elif path.endswith("/messages"):
                 claims.append(("run", (payload.get("run") or {}).get("id")))
+            elif path == "/api/unified":
+                result = payload.get("result") or {}
+                claims.append(("run", result.get("run_id")))
+                claims.append(("article", result.get("article_id")))
             for kind, object_id in claims:
                 if object_id:
                     app.store.set_owner(kind, str(object_id), self.user)
@@ -1696,6 +1709,10 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 return self._send(200, body, "text/html; charset=utf-8")
             if path == "/chat":
                 return self._send(200, CHAT_PAGE.read_bytes(), "text/html; charset=utf-8")
+            if path in {"/unified", "/api/unified/state"} and _unified_on():
+                if path == "/unified":
+                    return self._send(200, UNIFIED_PAGE.read_bytes(), "text/html; charset=utf-8")
+                return self._send_json(200, app.unified().state((query.get("conversation_id") or [None])[0]))
             if path == "/article":
                 body = ARTICLE_PAGE.read_bytes()
                 return self._send(200, body, "text/html; charset=utf-8")
@@ -1745,6 +1762,9 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             except ValueError as exc:
                 return self._send_json(400, {"error": str(exc)})
             try:
+                if path == "/api/unified" and _unified_on():
+                    result = app.unified().handle(payload, owner=self.user)
+                    return self._send_json(202 if result.get("state") == "dispatched" else 200, result)
                 if path == "/api/jobs":
                     return self._send_json(202, app.start(
                         payload.get("claim"), idempotency_key=payload.get("idempotency_key"), mode=payload.get("mode"),
@@ -1937,7 +1957,12 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-_WORK = ("/api/jobs", "/api/articles", "/api/upload", "/api/fetch-article")
+_WORK = ("/api/jobs", "/api/articles", "/api/upload", "/api/fetch-article", "/api/unified")
+
+
+def _unified_on() -> bool:
+    """FACTTHREAD_UNIFIED_INPUT (default off): without it /unified and /api/unified do not exist (404)."""
+    return _env_flag("FACTTHREAD_UNIFIED_INPUT")
 
 
 def _starts_work(path: str) -> bool:
@@ -1968,6 +1993,29 @@ def serve(app: App, port: int = 8000) -> ThreadingHTTPServer:
     return server
 
 
+def _env_flag(name: str) -> bool:
+    """Same on/1/true/yes rule as pipeline/recovery._flag (default off)."""
+    return str(os.environ.get(name) or "off").strip().lower() in {"on", "1", "true", "yes"}
+
+
+def _offline_on() -> bool:
+    return _env_flag("FACTTHREAD_OFFLINE")
+
+
+def _offline_app(root: Path | None = None) -> App:
+    """FACTTHREAD_OFFLINE dev mode: fake search/fetch/judge/extract and its own data/offline/ (db, jobs, uploads,
+    cache), so offline runs never mix with real ones. See web/offline_adapters.py."""
+    import offline_adapters
+
+    base = (root or ROOT) / "data" / "offline"
+    adapters = offline_adapters.OfflineAdapters()
+    app = App(**adapters.app_kwargs(), jobs_dir=base / "jobs", cache_dir=base / "cache", uploads_dir=base / "uploads",
+              db_path=base / "factthread.db")
+    app.offline = True
+    app.offline_adapters = adapters
+    return app
+
+
 def main() -> None:
     import argparse
 
@@ -1987,7 +2035,9 @@ def main() -> None:
     raw_ttl = os.environ.get(acquire_url.PAGE_TTL_ENV, "").strip().lower()
     if raw_ttl not in {"", "0", "off", "none", "false"} and acquire_url.page_ttl_seconds() is None:
         security.log(f"[warn] {acquire_url.PAGE_TTL_ENV} must be a positive number of hours or 0; page expiry is off")
-    app = App()
+    app = _offline_app() if _offline_on() else App()
+    if getattr(app, "offline", False):
+        print("FactThread OFFLINE dev mode: synthetic search/fetch, dry-run judge; data in", app.db_path.parent)
     if args.purge_expired_pages:
         print(json.dumps(app.purge_expired_pages(apply=not args.dry_run)))
         return

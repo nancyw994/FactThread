@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FactThread — unified input (dev)</title>
+<style>
+  :root { --ink:#1d2330; --muted:#5d6678; --line:#d9dde5; --accent:#2457c5; --warn:#8a5a00; --bg:#f6f7f9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:12px 20px; background:#fff; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; }
+  header h1 { font-size:17px; margin:0; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:10px; background:#eef1f6; color:var(--muted); }
+  .badge.offline { background:#fff3d6; color:var(--warn); font-weight:600; }
+  main { max-width:860px; margin:0 auto; padding:16px 20px 160px; }
+  #log { display:flex; flex-direction:column; gap:12px; }
+  .turn { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .turn.user { align-self:flex-end; max-width:80%; background:#eaf0fd; border-color:#c9d7f6; }
+  .meta { font-size:12px; color:var(--muted); }
+  .state { font-weight:600; }
+  .state.ready, .state.dispatched { color:#1d7a3a; } .state.needs_clarification { color:var(--warn); }
+  .state.unsupported, .state.error, .state.invalid { color:#b3261e; }
+  dl { display:grid; grid-template-columns:120px 1fr; gap:2px 10px; margin:8px 0 0; font-size:13px; }
+  dt { color:var(--muted); } dd { margin:0; word-break:break-word; }
+  .opts { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .result { margin-top:8px; padding:8px 10px; border-left:3px solid var(--accent); background:#f8faff; font-size:14px; }
+  .dry { color:var(--warn); font-size:13px; }
+  form { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); padding:10px 20px; }
+  .composer { max-width:860px; margin:0 auto; display:flex; flex-direction:column; gap:8px; }
+  textarea { width:100%; min-height:64px; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; resize:vertical; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:13px; }
+  .row label { color:var(--muted); }
+  select { font:inherit; font-size:13px; }
+  #attached { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>FactThread</h1><span class="badge">unified input · dev</span><span id="mode-badge" class="badge">…</span>
+</header>
+<main>
+  <p class="meta">Paste a claim, an article, a URL, or attach a PDF/image, and add an instruction if you like. The router
+    decides what to do and asks when it is not sure; it never starts work on a guess.</p>
+  <div id="log" aria-live="polite"></div>
+</main>
+<form id="composer" autocomplete="off">
+  <div class="composer">
+    <textarea id="text" placeholder="e.g. Mira Selt won the Varnholt Prize in 2031 — or paste a URL / article"></textarea>
+    <div class="row">
+      <label>URL <input id="url" type="url" placeholder="https://…" size="34"></label>
+      <label>File <input id="file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp"></label>
+      <span id="attached"></span>
+    </div>
+    <div class="row">
+      <label>Mode <select id="mode"><option value="quick">Quick</option><option value="deep" selected>Deep</option><option value="research">Research</option></select></label>
+      <label>Intent <select id="intent"><option value="">Auto</option><option value="check_claim">Check a claim</option>
+        <option value="check_document">Check a document</option><option value="inspect_source">Inspect a source</option>
+        <option value="followup">Follow-up</option><option value="recheck">Recheck</option></select></label>
+      <button class="primary" id="send" type="submit">Send</button>
+    </div>
+  </div>
+</form>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const log = $("log");
+  let attachment = null;
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  async function api(path, body) {
+    const res = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return res.json();
+  }
+  function add(html, cls) { const d = document.createElement("div"); d.className = "turn " + (cls || ""); d.innerHTML = html; log.appendChild(d); d.scrollIntoView({ block: "end" }); return d; }
+  function targetText(t) {
+    if (!t) return "";
+    return t.url || (t.upload_id ? "upload " + t.upload_id : "") || (t.run_id ? "run " + t.run_id + (t.followup_type ? " · " + t.followup_type : "") : "") || (t.text || "").slice(0, 160);
+  }
+  function decisionCard(r) {
+    const d = r.decision || {};
+    const state = r.state || d.state;
+    let html = `<div><span class="state ${esc(state)}">${esc(state)}</span> <span class="meta">${esc(d.rule || "")}</span></div>`;
+    if (r.error) html += `<div class="state error">${esc(r.error)}</div>`;
+    html += `<dl><dt>intent</dt><dd>${esc(d.intent)}</dd><dt>input</dt><dd>${esc(d.modality)}</dd>` +
+      `<dt>target</dt><dd>${esc(targetText(d.target))}</dd><dt>mode</dt><dd>${esc(d.mode || "deep (default)")}</dd>` +
+      `<dt>why</dt><dd>${esc(d.reason)}</dd>` + (d.capability ? `<dt>missing</dt><dd>${esc(d.capability)} (not implemented)</dd>` : "") + `</dl>`;
+    const card = add(html, "decision");
+    if (d.options && d.options.length && r.pending_id) {
+      const opts = document.createElement("div"); opts.className = "opts";
+      d.options.forEach((o, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = o.label;
+        b.onclick = () => { opts.querySelectorAll("button").forEach((x) => x.disabled = true); send({ choice: i, pending_id: r.pending_id, mode: $("mode").value }, "→ " + o.label); };
+        opts.appendChild(b); });
+      card.appendChild(opts);
+    }
+    if (r.result) showResult(card, r.result);
+  }
+  function showResult(card, res) {
+    const box = document.createElement("div"); box.className = "result"; card.appendChild(box);
+    if (!res.ok) { box.innerHTML = `<span class="state error">${esc(res.error || "failed")}</span>`; return; }
+    if (res.run_id) return pollRun(box, res.run_id, res.action);
+    if (res.article_id) return pollArticle(box, res.article_id);
+    if (res.inspection) {
+      const x = res.inspection;
+      box.innerHTML = `<div><b>Source inspection</b> — ${esc(x.note)}</div><dl>` +
+        (x.kind === "url" ? `<dt>final URL</dt><dd>${esc(x.final_url)}</dd><dt>HTTP</dt><dd>${esc(x.http_status)}</dd><dt>fetched</dt><dd>${esc(x.fetched_at)}</dd>`
+          : `<dt>file</dt><dd>${esc((x.summary || {}).filename)}</dd>`) +
+        `<dt>chars</dt><dd>${esc(x.chars)}</dd><dt>excerpt</dt><dd>${esc(x.excerpt)}</dd></dl>` + (x.error ? `<div class="state error">${esc(x.error)}</div>` : "");
+    }
+  }
+  async function pollRun(box, id, action) {
+    for (let i = 0; i < 240; i++) {
+      const v = await api("/api/jobs/" + id);
+      box.innerHTML = `<div><b>${esc(action)}</b> · run ${esc(id)} · <span class="meta">${esc(v.status)}${v.stage ? " · " + esc(v.stage) : ""}</span></div>` +
+        (v.verdict ? `<div>Verdict: <b>${esc(v.verdict_label || v.verdict)}</b></div>` : "") +
+        (v.explanation ? `<div class="${/DRY RUN/.test(v.explanation) ? "dry" : ""}">${esc(v.explanation)}</div>` : "");
+      if (!["running", "cancelling"].includes(v.status)) return;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  async function pollArticle(box, id) {
+    for (let i = 0; i < 240; i++) {
+      const a = await api("/api/articles/" + id);
+      const claims = a.candidates || a.claims || [];
+      box.innerHTML = `<div><b>Claims extracted</b> · article ${esc(id)} · <span class="meta">${esc(a.status)}</span></div>` +
+        (claims.length ? "<ol>" + claims.map((c) => `<li>${esc(c.normalized_claim || c.claim || c.source_quote)}</li>`).join("") + "</ol>" +
+          `<div class="meta">Select and check these on the existing article page (<a href="/article">/article</a>).</div>` : "");
+      if (!["extracting", "queued", "running"].includes(a.status)) return;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  async function send(extra, echo) {
+    add(esc(echo), "user");
+    try { decisionCard(await api("/api/unified", extra)); } catch (e) { add(`<span class="state error">${esc(e.message)}</span>`); }
+  }
+  $("file").onchange = async () => {
+    const file = $("file").files[0]; if (!file) return;
+    $("attached").textContent = "uploading…";
+    const res = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
+    const data = await res.json();
+    if (data.upload_id) { attachment = { upload_id: data.upload_id, kind: /pdf/i.test(file.type) ? "pdf" : "image", filename: file.name }; $("attached").textContent = "attached: " + file.name; }
+    else { attachment = null; $("attached").textContent = "upload failed: " + (data.reason || data.error); }
+  };
+  $("composer").onsubmit = (ev) => {
+    ev.preventDefault();
+    const text = $("text").value.trim(), url = $("url").value.trim();
+    const body = { text, mode: $("mode").value };
+    if (url) body.urls = [url];
+    if (attachment) body.attachments = [attachment];
+    if ($("intent").value) body.intent = $("intent").value;
+    send(body, [text, url, attachment && "📎 " + attachment.filename].filter(Boolean).join("\n") || "(empty)");
+    $("text").value = ""; $("url").value = ""; $("file").value = ""; attachment = null; $("attached").textContent = ""; $("intent").value = "";
+  };
+  api("/api/unified/state").then((s) => { const b = $("mode-badge"); b.textContent = s.offline ? "OFFLINE · dry-run judge · synthetic sources" : "live pipeline"; if (s.offline) b.className = "badge offline"; }).catch(() => {});
+})();
+</script>
+</body>
+</html>
