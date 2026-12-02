@@ -73,8 +73,15 @@ class OfflineAdapters:
         if str(env.get("FACTTHREAD_SCHEDULER") or "off").strip().lower() in {"on", "1", "true", "yes"}:
             import scheduler
 
+            # FACTTHREAD_DRY_RUN_SCHED_STATE_DIR: a separate dry-run ledger, never the real one (FACTTHREAD_SCHED_STATE_DIR)
+            dry_dir = str(env.get("FACTTHREAD_DRY_RUN_SCHED_STATE_DIR") or "").strip()
+            state_path = Path(dry_dir) / "dry_run__dry-run.json" if dry_dir else None
             self._scheduler = scheduler.Scheduler("dry_run", "dry-run", scheduler.limits_for("dry_run", env),
-                                                  lambda payload, timeout: self.provider(payload, timeout=timeout))
+                                                  lambda payload, timeout: self.provider(payload, timeout=timeout),
+                                                  state_path=state_path)
+            saved = scheduler.load_state(state_path) if state_path else None
+            if saved:
+                self._scheduler.restore(saved)
 
     # ---------------------------------------------------------------- search / fetch
     def search(self, query: str, limit: int = 5) -> tuple[list[dict[str, str]], None]:

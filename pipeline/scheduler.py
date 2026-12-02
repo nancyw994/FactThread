@@ -448,6 +448,15 @@ class Scheduler:
     def _too_large(self, tokens: int) -> bool:
         return any(tokens > b.capacity for b in self.token_buckets) or any(p.too_large(tokens) for p in self.shared)
 
+    def _too_large_detail(self, tokens: int) -> str:
+        """Fail fast (Private Alpha preflight D): a request whose estimate can never fit a token bucket is refused at
+        once, before queueing and again if a capacity shrinks while it waits; it is never sent, charged or retried."""
+        caps = [(b.name, b.capacity) for b in self.token_buckets]
+        caps += [(f"shared:{p.name}:{b.name}", b.capacity) for p in self.shared for b in p.token_buckets]
+        name, cap = min(((n, c) for n, c in caps if tokens > c), key=lambda item: item[1], default=("?", 0.0))
+        return (f"estimate {tokens} tokens exceeds the {name} bucket capacity {cap:.0f}; refused without sending "
+                f"(it could never be admitted); lower the prompt or max_completion_tokens")
+
     def _record(self, out: Outcome) -> Outcome:
         with self._lock:
             self.ledger[out.request_id] = out.public()
@@ -475,7 +484,7 @@ class Scheduler:
             return Outcome(rid, "abandoned", detail="abandoned by an explicit resolution; not resent")
         tokens = max(0, int(request.estimated_tokens))
         if self._too_large(tokens):
-            return self._record(Outcome(rid, "too_large", detail="estimate exceeds a token bucket's capacity"))
+            return self._record(Outcome(rid, "too_large", detail=self._too_large_detail(tokens)))
         with self._cond:
             ticket = self._tickets_issued
             self._tickets_issued += 1
@@ -494,6 +503,8 @@ class Scheduler:
                     try:
                         now = self._clock()
                         blocked = self._blocked(now)
+                        if not blocked and self._too_large(tokens):   # a capacity shrank while queued
+                            blocked = ("too_large", None)
                         wait = 0.0 if blocked else self._wait_needed(tokens, now)
                         if not blocked and wait <= 0:
                             for b in self.request_buckets:
@@ -510,7 +521,9 @@ class Scheduler:
                             pool.lock.release()
                     if blocked:
                         status, retry_at = blocked
-                        return self._record(Outcome(rid, status, waited_s=now - start, retry_at=retry_at))
+                        detail = self._too_large_detail(tokens) if status == "too_large" else ""
+                        return self._record(Outcome(rid, status, waited_s=now - start, retry_at=retry_at,
+                                                    detail=detail))
                     if wait <= 0:
                         break
                 if (now - start) + wait > self.limits.max_wait_s:

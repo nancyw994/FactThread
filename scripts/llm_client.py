@@ -548,6 +548,16 @@ _POOLS: dict = {}  # (provider, key_name) -> SharedQuota: models behind one key 
 _SCHEDULERS_LOCK = None
 
 
+def _alpha_guard_errors() -> list[str]:
+    import importlib
+    import sys
+
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    return importlib.import_module("alpha_guard").errors()
+
+
 def _pipeline_module(name: str):
     import importlib
     import sys
@@ -623,6 +633,16 @@ def scheduler_for(provider: str, model: str, key_name: str | None = None):
         return _SCHEDULERS[key]
 
 
+class AlphaGuardError(RuntimeError):
+    """The Private Alpha configuration does not allow a real model call (for example the scheduler is off)."""
+
+    factthread_no_fallback = True
+
+
+class RequestTooLarge(RuntimeError):
+    """A single request's token estimate exceeds a scheduler token bucket's capacity (it could never be admitted)."""
+
+
 def _scheduled_send(target: dict, send, estimate: int | None):
     """Run one provider attempt through the scheduler. Returns the provider result or raises."""
     import uuid
@@ -648,7 +668,9 @@ def _scheduled_send(target: dict, send, estimate: int | None):
         error = RateLimited(f"Scheduler: {out.status} ({out.detail or 'provider quota'})", retry_after=retry)
         if out.error is not None:
             error.__cause__ = out.error
-    else:  # timeout, too_large, unknown_needs_resolution, abandoned, provider_mismatch
+    elif out.status == "too_large":   # never fits the token budget: fail fast, no fallback, no retry
+        error = RequestTooLarge(f"Scheduler: too_large ({out.detail})")
+    else:  # timeout, unknown_needs_resolution, abandoned, provider_mismatch
         error = RuntimeError(f"Scheduler: {out.status} ({out.detail})")
     error.factthread_no_fallback = True
     raise error
@@ -659,6 +681,14 @@ def call_with_fallback(model: str, send, estimate: int | None = None):
     if offline_enabled():
         raise RuntimeError("Offline mode (FACTTHREAD_OFFLINE): model calls are disabled; no provider was called. "
                            "The fixed_rules baseline was not substituted.")
+    if _flag("FACTTHREAD_ALPHA"):   # Private Alpha: checked before any key lookup or provider attempt
+        problems = _alpha_guard_errors()
+        if not scheduler_enabled() and not any("FACTTHREAD_SCHEDULER" in p for p in problems):
+            problems.append("FACTTHREAD_SCHEDULER is off: real model calls are not allowed without the scheduler")
+        problems += [f"provider {t['provider']} is not allowed in the alpha" for t in provider_chain(model)
+                     if t["provider"] != "cerebras"]
+        if problems:
+            raise AlphaGuardError("Alpha guard: no provider was called. " + "; ".join(problems))
     targets = available_targets(model)
     errors: list[str] = []
     attempts: list[dict] = []

@@ -650,7 +650,13 @@ class App:
             job["status"] = "running"
             job["error"] = None
             job["_last_stage"] = None
-        self.store.update_run(job["id"], status="running", error=None)
+            alpha = getattr(self, "alpha_session", None)
+            if alpha:   # Private Alpha: each run names the session record (flags, code version, provider, model, budget)
+                job.setdefault("meta", {})["alpha_session"] = alpha
+        if getattr(self, "alpha_session", None):
+            self.store.update_run(job["id"], status="running", error=None, meta=job.get("meta"))
+        else:
+            self.store.update_run(job["id"], status="running", error=None)
         self._emit(job, "status", {"status": "running"})
         thread = threading.Thread(target=self._run, args=(job, previous, plan), daemon=True)
         thread.start()
@@ -2060,6 +2066,39 @@ def _offline_app(root: Path | None = None) -> App:
     return app
 
 
+def _alpha_guard_module():
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    import alpha_guard
+
+    return alpha_guard
+
+
+def _alpha_session() -> str:
+    """Append this session's record (flags without secrets, code version, provider, model, budget) to
+    FACTTHREAD_ALPHA_SESSION_LOG and return its id."""
+    import subprocess
+
+    alpha_guard = _alpha_guard_module()
+
+    try:
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True,
+                                timeout=10).stdout.strip() or None
+        dirty = bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT,
+                                    capture_output=True, text=True, timeout=10).stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        commit, dirty = None, None
+    record = {"session": uuid.uuid4().hex[:16], "started_at": datetime.now(timezone.utc).isoformat(),
+              "tracked_changes": dirty, **alpha_guard.session_record(commit=commit)}
+    log = os.environ.get("FACTTHREAD_ALPHA_SESSION_LOG")
+    if log:
+        Path(log).parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, sort_keys=True) + "\n")
+    print("alpha session", record["session"], record["mode"], "commit", commit)
+    return record["session"]
+
+
 def main() -> None:
     import argparse
 
@@ -2072,6 +2111,11 @@ def main() -> None:
     parser.add_argument("--purge-expired-pages", action="store_true",
                         help="delete saved page copies past FACTTHREAD_PAGE_CACHE_TTL_HOURS that no saved run uses, then exit")
     args = parser.parse_args()
+    alpha_guard = _alpha_guard_module()   # Private Alpha: refuse to start on an unsafe configuration (no-op without FACTTHREAD_ALPHA)
+
+    problems = alpha_guard.errors(port=args.port, root=ROOT)
+    if problems:
+        raise SystemExit("FactThread alpha guard refused to start:\n- " + "\n- ".join(problems))
     security.ACCESS_LOG = True  # one redacted line per request on stderr (tests keep it off)
     # A server reads pages for people asking about today's claims: reuse a saved copy for 24 h by default.
     # Set FACTTHREAD_PAGE_CACHE_TTL_HOURS=0 to keep copies forever (offline replay).
@@ -2080,6 +2124,8 @@ def main() -> None:
     if raw_ttl not in {"", "0", "off", "none", "false"} and acquire_url.page_ttl_seconds() is None:
         security.log(f"[warn] {acquire_url.PAGE_TTL_ENV} must be a positive number of hours or 0; page expiry is off")
     app = _offline_app() if _offline_on() else App()
+    if alpha_guard.active():
+        app.alpha_session = _alpha_session()
     if getattr(app, "offline", False):
         print("FactThread OFFLINE dev mode: synthetic search/fetch, dry-run judge; data in", app.db_path.parent)
     if args.purge_expired_pages:
