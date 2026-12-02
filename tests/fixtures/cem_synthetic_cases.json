@@ -1,0 +1,1837 @@
+{
+ "_note": "Hand-written SYNTHETIC fixtures for pipeline/claim_evidence_map.py (claim-evidence-mapping-1). Every name, place, date and number is invented; no third-party page text. Evidence ids are aliases (E1...) replaced by real ev_ ids built with evidence_ids.build_spans in the test.",
+ "sources": {
+  "S1": "Harbor Gazette. Varnholt Prize news.\n\nIn 2031 Mira Selt won the Varnholt Prize in Geology for mapping the Ostrava Rift. The award ceremony was held in Linden.\n\nSubscribe for updates.\n",
+  "S2": "Selt profile.\n\nSelt, a field geologist born in Kessau, received the 2031 Varnholt Prize. Kessau named a street after her.\n",
+  "S3": "Tallis Rovers match report.\n\nForward Tomas Reyke last played on 4 July 2030, in the cup tie against Brenn.\n",
+  "S4": "Election desk.\n\nThe Civic Party won 169 seats; 172 seats were required for a majority in the Assembly of Norland.\n",
+  "S5": "Turnout bulletin.\n\nTurnout in the Norland referendum was the highest since the Accord of 2001, at 71 percent.\n",
+  "S6": "Quake desk.\n\nA strong earthquake struck near Pellam on Tuesday, the Seismic Office said.\n",
+  "S7": "City desk.\n\nCouncillor Ida Imre said the Varn Bridge is unsafe for heavy lorries.\n",
+  "S8": "Parliament notes.\n\nThe Senate of Norland passed the Coastal Act on 3 May 2032.\n",
+  "S9": "Prize shortlist.\n\nAuthor Bela Corrin was nominated for the Orlen Prize in 2029.\n",
+  "S10": "Lake survey.\n\nLake Ostra is one of the largest lakes in Norland by area.\n",
+  "S11": "Vote record.\n\nFirst reading: the vote was 52 to 48. Second reading: the vote was 52 to 48.\n",
+  "S12": "Second source.\n\nOther records say Mira Selt won the Varnholt Prize in 2032, not 2031.\n"
+ },
+ "evidence": {
+  "E1": [
+   "S1",
+   "In 2031 Mira Selt won the Varnholt Prize in Geology for mapping the Ostrava Rift."
+  ],
+  "E2": [
+   "S1",
+   "The award ceremony was held in Linden."
+  ],
+  "E3": [
+   "S2",
+   "Selt, a field geologist born in Kessau, received the 2031 Varnholt Prize."
+  ],
+  "E4": [
+   "S3",
+   "Forward Tomas Reyke last played on 4 July 2030, in the cup tie against Brenn."
+  ],
+  "E5": [
+   "S4",
+   "The Civic Party won 169 seats; 172 seats were required for a majority in the Assembly of Norland."
+  ],
+  "E6": [
+   "S5",
+   "Turnout in the Norland referendum was the highest since the Accord of 2001, at 71 percent."
+  ],
+  "E7": [
+   "S6",
+   "A strong earthquake struck near Pellam on Tuesday, the Seismic Office said."
+  ],
+  "E8": [
+   "S7",
+   "Councillor Ida Imre said the Varn Bridge is unsafe for heavy lorries."
+  ],
+  "E9": [
+   "S8",
+   "The Senate of Norland passed the Coastal Act on 3 May 2032."
+  ],
+  "E10": [
+   "S9",
+   "Author Bela Corrin was nominated for the Orlen Prize in 2029."
+  ],
+  "E11": [
+   "S10",
+   "Lake Ostra is one of the largest lakes in Norland by area."
+  ],
+  "E12": [
+   "S11",
+   "First reading: the vote was 52 to 48. Second reading: the vote was 52 to 48."
+  ],
+  "E13": [
+   "S12",
+   "Other records say Mira Selt won the Varnholt Prize in 2032, not 2031."
+  ]
+ },
+ "cases": [
+  {
+   "id": "conj_all_supported_complete",
+   "description": "Simple conjunction, every material part supported, decomposition marked complete.",
+   "claim": "Mira Selt won the Varnholt Prize in Geology in 2031 for mapping the Ostrava Rift.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the Varnholt Prize in Geology",
+      "claim_span": "Mira Selt won the Varnholt Prize in Geology"
+     },
+     {
+      "id": "s2",
+      "text": "the prize was awarded in 2031",
+      "claim_span": "in 2031"
+     },
+     {
+      "id": "s3",
+      "text": "the prize was for mapping the Ostrava Rift",
+      "claim_span": "for mapping the Ostrava Rift"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "Mira Selt won the Varnholt Prize in Geology"
+     },
+     {
+      "subclaim_id": "s2",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s2.",
+      "evidence_quote": "In 2031"
+     },
+     {
+      "subclaim_id": "s3",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s3.",
+      "evidence_quote": "for mapping the Ostrava Rift"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "statuses": {
+     "s1": "supported",
+     "s2": "supported",
+     "s3": "supported"
+    },
+    "fully_verified": true,
+    "completeness": "complete",
+    "aggregation_checked": true,
+    "aggregation_warnings": [],
+    "risk_codes": []
+   },
+   "cited": [
+    "E1"
+   ]
+  },
+  {
+   "id": "completeness_unknown_never_full",
+   "description": "All identified parts supported but completeness not declared: never shown as fully verified.",
+   "claim": "Mira Selt won the Varnholt Prize in Geology in 2031 for mapping the Ostrava Rift.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the Varnholt Prize in Geology in 2031 for mapping the Ostrava Rift"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize in Geology for mapping the Ostrava Rift."
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "fully_verified": false,
+    "completeness": "unknown",
+    "summary_contains": "completeness unknown",
+    "aggregation_warnings": [
+     "cem_supported_decomposition_not_complete"
+    ]
+   }
+  },
+  {
+   "id": "complete_declared_but_words_uncovered",
+   "description": "Model says complete but a claim part (Ostrava Rift) is in no subclaim: downgraded to unknown.",
+   "claim": "Mira Selt won the Varnholt Prize in Geology in 2031 for mapping the Ostrava Rift.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the Varnholt Prize in Geology in 2031"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize in Geology"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "fully_verified": false,
+    "completeness": "unknown",
+    "uncovered_contains": [
+     "ostrava"
+    ]
+   }
+  },
+  {
+   "id": "many_to_many",
+   "description": "One evidence item supports two subclaims; one subclaim has two evidence items.",
+   "claim": "Mira Selt won the 2031 Varnholt Prize and was born in Kessau.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the 2031 Varnholt Prize"
+     },
+     {
+      "id": "s2",
+      "text": "Mira Selt was born in Kessau"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     },
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E3",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E3 supported s1.",
+      "evidence_quote": "received the 2031 Varnholt Prize"
+     },
+     {
+      "subclaim_id": "s2",
+      "evidence_id": "E3",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E3 supported s2.",
+      "evidence_quote": "Selt, a field geologist born in Kessau"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "statuses": {
+     "s1": "supported",
+     "s2": "supported"
+    },
+    "edge_count": 3,
+    "evidence_ids": {
+     "s1": [
+      "E1",
+      "E3"
+     ],
+     "s2": [
+      "E3"
+     ]
+    },
+    "fully_verified": true
+   }
+  },
+  {
+   "id": "conflicting_evidence",
+   "description": "Two sources disagree on the year: internal 'conflicting', formal verdict unchanged.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "insufficient_evidence",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the Varnholt Prize in 2031"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     },
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E13",
+      "relation": "contradicted",
+      "mismatch_types": [
+       "temporal"
+      ],
+      "explanation": "E13 contradicted s1.",
+      "evidence_quote": "Mira Selt won the Varnholt Prize in 2032, not 2031"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "statuses": {
+     "s1": "conflicting"
+    },
+    "coverage_counts": {
+     "conflicting": 1
+    },
+    "verdict_unchanged": "insufficient_evidence",
+    "aggregation_warnings": []
+   }
+  },
+  {
+   "id": "repeated_text_with_offset",
+   "description": "The quote occurs twice in the evidence item; quote_start selects the second occurrence.",
+   "claim": "The second reading vote was 52 to 48.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "the second reading vote was 52 to 48"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E12",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E12 supported s1.",
+      "evidence_quote": "the vote was 52 to 48",
+      "quote_start": 54
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "item_offsets": {
+     "s1|E12": [
+      54,
+      75
+     ]
+    }
+   }
+  },
+  {
+   "id": "repeated_text_without_offset",
+   "description": "Repeated quote without quote_start is ambiguous: mapping unavailable.",
+   "claim": "The second reading vote was 52 to 48.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "the second reading vote was 52 to 48"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E12",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E12 supported s1.",
+      "evidence_quote": "the vote was 52 to 48"
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "evidence_quote_ambiguous_repeated_text"
+    ]
+   }
+  },
+  {
+   "id": "repeated_claim_span_without_offset",
+   "description": "A claim_span that occurs twice in the claim needs claim_start.",
+   "claim": "Selt won in 2031 and Selt won in 2031 again.",
+   "verdict": "insufficient_evidence",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won in 2031",
+      "claim_span": "Selt won in 2031"
+     }
+    ],
+    "edges": []
+   },
+   "expect": {
+    "status": "invalid",
+    "error_codes": [
+     "claim_span_ambiguous_repeated_text"
+    ]
+   }
+  },
+  {
+   "id": "predicate_shift_used_as_contradiction",
+   "description": "fs37 pattern (synthetic): 'last played on 4 July' read as contradicting 'recorded a goal on 4 July'.",
+   "claim": "Tomas Reyke recorded a goal for Tallis Rovers on 4 July 2030.",
+   "verdict": "refuted",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Tomas Reyke recorded a goal for Tallis Rovers on 4 July 2030"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E4",
+      "relation": "contradicted",
+      "mismatch_types": [
+       "predicate"
+      ],
+      "explanation": "E4 contradicted s1.",
+      "evidence_quote": "Tomas Reyke last played on 4 July 2030"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "statuses": {
+     "s1": "contradicted"
+    },
+    "aggregation_warnings": [
+     "cem_contradiction_rests_on_relation_mismatch"
+    ],
+    "risk_codes": [
+     "cem_mismatch_not_contradiction"
+    ]
+   }
+  },
+  {
+   "id": "predicate_shift_marked_supported",
+   "description": "Same evidence wrongly marked supported: lexical predicate risk (played vs recorded).",
+   "claim": "Tomas Reyke recorded a goal for Tallis Rovers on 4 July 2030.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Tomas Reyke recorded a goal for Tallis Rovers on 4 July 2030"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E4",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E4 supported s1.",
+      "evidence_quote": "Tomas Reyke last played on 4 July 2030"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "risk_codes": [
+     "cem_predicate_risk"
+    ]
+   }
+  },
+  {
+   "id": "predicate_shift_correctly_unverified",
+   "description": "Correct handling: relation mismatch recorded on an unverified edge, verdict insufficient.",
+   "claim": "Tomas Reyke recorded a goal for Tallis Rovers on 4 July 2030.",
+   "verdict": "insufficient_evidence",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Tomas Reyke recorded a goal for Tallis Rovers on 4 July 2030"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E4",
+      "relation": "unverified",
+      "mismatch_types": [
+       "predicate"
+      ],
+      "explanation": "Evidence says he played that day, not that he scored.",
+      "evidence_quote": "Tomas Reyke last played on 4 July 2030"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "statuses": {
+     "s1": "unverified"
+    },
+    "aggregation_warnings": [],
+    "risk_codes": []
+   }
+  },
+  {
+   "id": "numerical_role_mismatch",
+   "description": "fs14 pattern (synthetic): 172 is the majority threshold, not the seats won.",
+   "claim": "The Civic Party won 172 seats in the Assembly of Norland.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "The Civic Party won 172 seats in the Assembly of Norland"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E5",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E5 supported s1.",
+      "evidence_quote": "The Civic Party won 169 seats; 172 seats were required for a majority in the Assembly of Norland."
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "risk_codes": [
+     "cem_numerical_role_risk"
+    ]
+   }
+  },
+  {
+   "id": "numerical_role_only_contradiction",
+   "description": "Contradiction resting only on a numerical-role mismatch: flagged, verdict untouched.",
+   "claim": "The Civic Party won 172 seats in the Assembly of Norland.",
+   "verdict": "refuted",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "The Civic Party won 172 seats in the Assembly of Norland"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E5",
+      "relation": "contradicted",
+      "mismatch_types": [
+       "numerical_role"
+      ],
+      "explanation": "E5 contradicted s1.",
+      "evidence_quote": "172 seats were required for a majority"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "statuses": {
+     "s1": "contradicted"
+    },
+    "verdict_unchanged": "refuted",
+    "aggregation_warnings": [
+     "cem_contradiction_rests_on_relation_mismatch"
+    ],
+    "risk_codes": [
+     "cem_mismatch_not_contradiction"
+    ]
+   }
+  },
+  {
+   "id": "numerical_value_contradiction",
+   "description": "Correct handling of the same claim: a direct value contradiction (169 won).",
+   "claim": "The Civic Party won 172 seats in the Assembly of Norland.",
+   "verdict": "refuted",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "The Civic Party won 172 seats in the Assembly of Norland"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E5",
+      "relation": "contradicted",
+      "mismatch_types": [
+       "numerical_value"
+      ],
+      "explanation": "E5 contradicted s1.",
+      "evidence_quote": "The Civic Party won 169 seats"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "statuses": {
+     "s1": "contradicted"
+    },
+    "aggregation_warnings": [],
+    "risk_codes": []
+   }
+  },
+  {
+   "id": "temporal_scope_since",
+   "description": "fs39 pattern (synthetic): 'highest since the Accord' cited for 'highest in history'.",
+   "claim": "Turnout in the Norland referendum was the highest in history.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Turnout in the Norland referendum was the highest in history"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E6",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E6 supported s1.",
+      "evidence_quote": "Turnout in the Norland referendum was the highest since the Accord of 2001"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "risk_codes": [
+     "cem_scope_risk"
+    ],
+    "risk_families": [
+     "temporal_scope"
+    ]
+   }
+  },
+  {
+   "id": "quantifier_one_of",
+   "description": "'one of the largest' cited for 'the largest'.",
+   "claim": "Lake Ostra is the largest lake in Norland by area, the biggest ever surveyed.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "partial",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Lake Ostra is the largest lake in Norland ever surveyed"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E11",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E11 supported s1.",
+      "evidence_quote": "Lake Ostra is one of the largest lakes in Norland by area."
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "risk_codes": [
+     "cem_scope_risk"
+    ],
+    "risk_families": [
+     "quantifier/scope"
+    ],
+    "completeness": "partial"
+   }
+  },
+  {
+   "id": "value_absent",
+   "description": "fs09 pattern (synthetic): magnitude marked supported from an excerpt without the number.",
+   "claim": "A magnitude 7.7 earthquake struck near Pellam on Tuesday.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "the earthquake near Pellam had magnitude 7.7"
+     },
+     {
+      "id": "s2",
+      "text": "it struck on Tuesday"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E7",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E7 supported s1.",
+      "evidence_quote": "A strong earthquake struck near Pellam"
+     },
+     {
+      "subclaim_id": "s2",
+      "evidence_id": "E7",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E7 supported s2.",
+      "evidence_quote": "struck near Pellam on Tuesday"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "risk_codes": [
+     "cem_value_absent_risk"
+    ]
+   }
+  },
+  {
+   "id": "attribution_report_as_fact",
+   "description": "A councillor's statement cited as the fact.",
+   "claim": "The Varn Bridge is unsafe for heavy lorries.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "The Varn Bridge is unsafe for heavy lorries"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E8",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E8 supported s1.",
+      "evidence_quote": "Councillor Ida Imre said the Varn Bridge is unsafe for heavy lorries."
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "risk_codes": [
+     "cem_attribution_risk"
+    ]
+   }
+  },
+  {
+   "id": "entity_mismatch",
+   "description": "Evidence about the Senate cited for a claim about the House.",
+   "claim": "The House of Norland passed the Coastal Act on 3 May 2032.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "The House of Norland passed the Coastal Act on 3 May 2032"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E9",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E9 supported s1.",
+      "evidence_quote": "The Senate of Norland passed the Coastal Act on 3 May 2032."
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "risk_codes": [
+     "cem_entity_risk"
+    ]
+   }
+  },
+  {
+   "id": "event_type_nominated_vs_won",
+   "description": "Nomination evidence for a win: model records event_type on an unverified edge; lexical flag on the wrong supported variant.",
+   "claim": "Bela Corrin won the Orlen Prize in 2029.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Bela Corrin won the Orlen Prize in 2029"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E10",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E10 supported s1.",
+      "evidence_quote": "Bela Corrin was nominated for the Orlen Prize in 2029."
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "risk_codes": [
+     "cem_predicate_risk"
+    ],
+    "aggregation_warnings": []
+   }
+  },
+  {
+   "id": "multiple_mismatch_types_on_one_edge",
+   "description": "One edge carries several mismatch types (temporal + event_type + scope).",
+   "claim": "Bela Corrin won the Orlen Prize in 2030.",
+   "verdict": "insufficient_evidence",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Bela Corrin won the Orlen Prize in 2030"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E10",
+      "relation": "unverified",
+      "mismatch_types": [
+       "event_type",
+       "temporal",
+       "scope"
+      ],
+      "explanation": "",
+      "evidence_quote": "nominated for the Orlen Prize in 2029"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "statuses": {
+     "s1": "unverified"
+    },
+    "mismatch_types": {
+     "s1|E10": [
+      "event_type",
+      "temporal",
+      "scope"
+     ]
+    }
+   }
+  },
+  {
+   "id": "unverified_without_evidence",
+   "description": "A material part with no evidence at all: no edge, no quote needed.",
+   "claim": "Mira Selt won the 2031 Varnholt Prize and later moved to Linden.",
+   "verdict": "insufficient_evidence",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the 2031 Varnholt Prize"
+     },
+     {
+      "id": "s2",
+      "text": "Mira Selt later moved to Linden"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "statuses": {
+     "s1": "supported",
+     "s2": "unverified"
+    },
+    "coverage_counts": {
+     "supported": 1,
+     "unverified": 1
+    },
+    "aggregation_warnings": [],
+    "fully_verified": false
+   }
+  },
+  {
+   "id": "supported_verdict_with_unverified_part",
+   "description": "Published 'supported' while a material part is unverified: aggregation warning only.",
+   "claim": "Mira Selt won the 2031 Varnholt Prize and later moved to Linden.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the 2031 Varnholt Prize"
+     },
+     {
+      "id": "s2",
+      "text": "Mira Selt later moved to Linden"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "aggregation_warnings": [
+     "cem_supported_with_unsupported_part"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "refuted_without_contradicted_part",
+   "description": "Published 'refuted' with no contradicted part.",
+   "claim": "Mira Selt won the 2031 Varnholt Prize and later moved to Linden.",
+   "verdict": "refuted",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the 2031 Varnholt Prize"
+     },
+     {
+      "id": "s2",
+      "text": "Mira Selt later moved to Linden"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "aggregation_warnings": [
+     "cem_refuted_without_contradicted_part"
+    ]
+   }
+  },
+  {
+   "id": "non_material_part_ignored",
+   "description": "A non-material part that is unverified does not block full support of the material parts.",
+   "claim": "Mira Selt, a field geologist, won the 2031 Varnholt Prize.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the 2031 Varnholt Prize"
+     },
+     {
+      "id": "s2",
+      "text": "Mira Selt is a field geologist",
+      "material": false
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "fully_verified": true,
+    "aggregation_warnings": []
+   }
+  },
+  {
+   "id": "disjunction_left_to_judge",
+   "description": "Disjunction: no deterministic aggregation, left to the Judge.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031 or in 2032.",
+   "verdict": "refuted",
+   "mapping": {
+    "logical_structure": "disjunction",
+    "decomposition_completeness": "partial",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the Varnholt Prize in 2031"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "aggregation_checked": false,
+    "aggregation_warnings": [],
+    "fully_verified": false,
+    "sufficiency": "judge_only"
+   }
+  },
+  {
+   "id": "negation_left_to_judge",
+   "description": "Negation: no deterministic aggregation, left to the Judge.",
+   "claim": "Mira Selt did not win the Varnholt Prize in 2031.",
+   "verdict": "refuted",
+   "mapping": {
+    "logical_structure": "negation",
+    "decomposition_completeness": "partial",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the Varnholt Prize in 2031"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "aggregation_checked": false,
+    "aggregation_warnings": [],
+    "fully_verified": false,
+    "sufficiency": "judge_only"
+   }
+  },
+  {
+   "id": "conditional_left_to_judge",
+   "description": "Conditional: no deterministic aggregation, left to the Judge.",
+   "claim": "If the Ostrava Rift survey is published, Mira Selt will win the Varnholt Prize.",
+   "verdict": "refuted",
+   "mapping": {
+    "logical_structure": "conditional",
+    "decomposition_completeness": "partial",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the Varnholt Prize in 2031"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "aggregation_checked": false,
+    "aggregation_warnings": [],
+    "fully_verified": false,
+    "sufficiency": "judge_only"
+   }
+  },
+  {
+   "id": "structure_missing_is_unknown",
+   "description": "No logical_structure given: treated as unknown, aggregation not checked.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the Varnholt Prize in 2031"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "structure": "unknown",
+    "aggregation_checked": false,
+    "fully_verified": false
+   }
+  },
+  {
+   "id": "edge_evidence_not_cited",
+   "description": "An edge cites an evidence item the verdict did not cite: warning.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the Varnholt Prize in 2031"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E3",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E3 supported s1.",
+      "evidence_quote": "received the 2031 Varnholt Prize"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "warning_codes": [
+     "edge_evidence_not_cited_by_verdict"
+    ]
+   },
+   "cited": [
+    "E1"
+   ]
+  },
+  {
+   "id": "supported_edge_with_mismatch_warns",
+   "description": "A supported edge that also lists a mismatch type is flagged, not rejected.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "decomposition_completeness": "complete",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Mira Selt won the Varnholt Prize in 2031"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [
+       "scope"
+      ],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "In 2031 Mira Selt won the Varnholt Prize"
+     }
+    ]
+   },
+   "expect": {
+    "status": "valid",
+    "warning_codes": [
+     "supported_edge_with_mismatch"
+    ]
+   }
+  },
+  {
+   "id": "invalid_unknown_evidence_id",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "x won"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "ev_0000000000000000",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "ev_0000000000000000 supported s1.",
+      "evidence_quote": "x"
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "edge_unknown_evidence_id"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_malformed_evidence_id",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "x won"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E9-made-up",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E9-made-up supported s1.",
+      "evidence_quote": "x"
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "edge_malformed_evidence_id"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_quote_not_in_item",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won in 2031"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "Selt won the prize in 2031"
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "evidence_quote_not_exact_substring"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_offset_mismatch",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "Mira Selt won",
+      "quote_start": 0
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "evidence_quote_offset_mismatch"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_bad_relation",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "partially_supported",
+      "mismatch_types": [],
+      "explanation": "E1 partially_supported s1.",
+      "evidence_quote": "Mira Selt won"
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "edge_bad_relation"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_conflicting_is_not_a_relation",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "conflicting",
+      "mismatch_types": [],
+      "explanation": "E1 conflicting s1.",
+      "evidence_quote": "Mira Selt won"
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "edge_bad_relation"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_bad_mismatch_type",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "unverified",
+      "mismatch_types": [
+       "absence"
+      ],
+      "explanation": "",
+      "evidence_quote": "Mira Selt won"
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "edge_bad_mismatch_types"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_duplicate_mismatch_type",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "unverified",
+      "mismatch_types": [
+       "temporal",
+       "temporal"
+      ],
+      "explanation": ""
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "edge_bad_mismatch_types"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_duplicate_subclaim_id",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "a"
+     },
+     {
+      "id": "s1",
+      "text": "b"
+     }
+    ],
+    "edges": []
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "duplicate_subclaim_id"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_edge_unknown_subclaim",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "a"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s9",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s9.",
+      "evidence_quote": "Mira Selt won"
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "edge_unknown_subclaim"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_duplicate_edge",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "Mira Selt won"
+     },
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1.",
+      "evidence_quote": "Mira Selt won"
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "duplicate_edge"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_supported_without_quote",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "supported",
+      "mismatch_types": [],
+      "explanation": "E1 supported s1."
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "edge_missing_evidence_quote"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_contradicted_without_explanation",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won"
+     }
+    ],
+    "edges": [
+     {
+      "subclaim_id": "s1",
+      "evidence_id": "E1",
+      "relation": "contradicted",
+      "mismatch_types": [],
+      "explanation": " ",
+      "evidence_quote": "Mira Selt won"
+     }
+    ]
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "edge_missing_explanation"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_claim_span_not_in_claim",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "Selt won",
+      "claim_span": "Selt triumphed"
+     }
+    ],
+    "edges": []
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "claim_span_not_exact_substring"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_bad_structure",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "exclusive_or",
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "a"
+     }
+    ],
+    "edges": []
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "bad_logical_structure"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "invalid_too_many_subclaims",
+   "description": "Invalid model output: mapping unavailable, verdict untouched.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s0",
+      "text": "part 0"
+     },
+     {
+      "id": "s1",
+      "text": "part 1"
+     },
+     {
+      "id": "s2",
+      "text": "part 2"
+     },
+     {
+      "id": "s3",
+      "text": "part 3"
+     },
+     {
+      "id": "s4",
+      "text": "part 4"
+     },
+     {
+      "id": "s5",
+      "text": "part 5"
+     },
+     {
+      "id": "s6",
+      "text": "part 6"
+     },
+     {
+      "id": "s7",
+      "text": "part 7"
+     },
+     {
+      "id": "s8",
+      "text": "part 8"
+     }
+    ],
+    "edges": []
+   },
+   "expect": {
+    "status": "invalid",
+    "display": "mapping unavailable",
+    "error_codes": [
+     "too_many_subclaims"
+    ],
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "unavailable_truncated_no_subclaims",
+   "description": "Incomplete or missing mapping: shown as mapping unavailable.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "logical_structure": "conjunction",
+    "edges": []
+   },
+   "expect": {
+    "status": "incomplete",
+    "display": "mapping unavailable",
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "unavailable_empty_subclaims",
+   "description": "Incomplete or missing mapping: shown as mapping unavailable.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [],
+    "edges": []
+   },
+   "expect": {
+    "status": "incomplete",
+    "display": "mapping unavailable",
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "unavailable_edges_not_list",
+   "description": "Incomplete or missing mapping: shown as mapping unavailable.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "subclaims": [
+     {
+      "id": "s1",
+      "text": "a"
+     }
+    ],
+    "edges": "s1:E1"
+   },
+   "expect": {
+    "status": "incomplete",
+    "display": "mapping unavailable",
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "unavailable_absent_keys",
+   "description": "Incomplete or missing mapping: shown as mapping unavailable.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": {
+    "verdict": "supported",
+    "evidence_ids": []
+   },
+   "expect": {
+    "status": "absent",
+    "display": "mapping unavailable",
+    "verdict_unchanged": "supported"
+   }
+  },
+  {
+   "id": "unavailable_not_an_object",
+   "description": "Incomplete or missing mapping: shown as mapping unavailable.",
+   "claim": "Mira Selt won the Varnholt Prize in 2031.",
+   "verdict": "supported",
+   "mapping": null,
+   "expect": {
+    "status": "absent",
+    "display": "mapping unavailable",
+    "verdict_unchanged": "supported"
+   }
+  }
+ ]
+}
