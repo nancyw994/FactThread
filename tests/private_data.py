@@ -25,3 +25,16 @@ def enabled() -> bool:
 def private(*needs: str):
     """Mark a test or TestCase as private. ``needs`` lists the untracked paths it reads (for the skip reason)."""
     return unittest.skipUnless(enabled(), REASON.format(needs=", ".join(needs) or "unspecified"))
+
+
+def skip_unless_data(present: bool, reason: str):
+    """For tests that need local data: skipped publicly when it is absent; in a private run they run anyway, so
+    missing data is an error rather than a silent skip."""
+    return unittest.skipUnless(present or enabled(), f"private-only: {reason}")
+
+
+def missing(test: unittest.TestCase, reason: str) -> None:
+    """Runtime variant: skip publicly, fail in a private run."""
+    if enabled():
+        test.fail(f"private run: required local data missing: {reason}")
+    test.skipTest(f"private-only: {reason}")

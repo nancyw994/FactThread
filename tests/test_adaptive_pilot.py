@@ -23,6 +23,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import adaptive_pilot as ap  # noqa: E402
 import judge_evidence  # noqa: E402
 import search_evidence  # noqa: E402
+__import__("sys").path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))  # tests/ helpers
+import private_data  # noqa: E402  (tests/: private-only data rule)
 
 CLAIM = "The Varnholt Prize in Geology, worth 48,000 kronor, was awarded to Mira Selt in 2031 for mapping the Ostrava Rift."
 P_GOOD = "In 2031 Mira Selt received the Varnholt Prize in Geology for her mapping of the Ostrava Rift."
@@ -142,7 +144,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_frozen_gold_files_are_read_not_written(self) -> None:
         if not all((ROOT / rel).exists() for rel in ap.LABEL_FILES.values()):
-            self.skipTest("frozen labels not on this machine")
+            private_data.missing(self, "frozen labels not on this machine")
         before = {rel: (ROOT / rel).stat().st_mtime_ns for rel in ap.LABEL_FILES.values()}
         gold = ap.load_gold()
         self.assertEqual(len([k for k in gold if k[0] == "v1"]), 40)
