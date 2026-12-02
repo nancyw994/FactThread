@@ -392,7 +392,7 @@ class RuleTests(unittest.TestCase):
 
     def test_harbor_sample_matches_the_expected_roles(self) -> None:
         article = (ROOT / "data/dev/extract/harbor.txt").read_text(encoding="utf-8")
-        raw = json.loads((ROOT / "data/dev/extract/last_extract.json").read_text(encoding="utf-8"))["claims"]
+        raw = json.loads((ROOT / "tests/fixtures/harbor/harbor_extract_claims.json").read_text(encoding="utf-8"))["claims"]
         rows = ex.prepare_claims(article, raw)
 
         def find(snippet: str) -> dict:

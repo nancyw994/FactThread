@@ -23,6 +23,12 @@ import eval_loaders as loaders  # noqa: E402
 import eval_metrics as m  # noqa: E402
 import eval_run  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tests"))
+from private_data import private  # noqa: E402
+
+# Saved model-run outputs, last-run summaries and the local page cache (third-party page text); not in the repo.
+PRIVATE_ARTIFACTS = ("data/dev/extract/last_verdict_llm.json", "data/dev/extract/last_verdict_compare.json", "data/dev/search/last_search.json", "data/dev/url/last_url*.json", "data/dev/url/cache/pages/")
+
 OPTS = {"seed": 11, "n_boot": 200}
 
 
@@ -30,6 +36,7 @@ def _no_network(*args, **kwargs):  # pragma: no cover - only runs if a test touc
     raise AssertionError("the offline harness must not open a network connection")
 
 
+@private(*PRIVATE_ARTIFACTS)
 class OfflineScoringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -85,19 +92,6 @@ class OfflineScoringTests(unittest.TestCase):
         self.assertGreater(metrics["citation"]["verbatim_recheck"]["n"], 0)
         self.assertEqual(metrics["citation"]["verbatim_recheck"]["k"], metrics["citation"]["verbatim_recheck"]["n"])
 
-    def test_a_tampered_quote_fails_the_verbatim_recheck(self) -> None:
-        body = "The quick brown fox."
-        self.assertTrue(loaders.verbatim(body, {"quote": "quick brown", "start": 4, "end": 15}))
-        self.assertFalse(loaders.verbatim(body, {"quote": "quick brown", "start": 5, "end": 16}))
-        self.assertFalse(loaders.verbatim(body, {"quote": "quick  brown", "start": 4, "end": 16}))
-        self.assertIsNone(loaders.verbatim(None, {"quote": "x", "start": 0, "end": 1}))
-
-    def test_a_failed_citation_audit_downgrades_a_decisive_verdict(self) -> None:
-        self.assertEqual(loaders.publish("supported", "failed"), "insufficient_evidence")
-        self.assertEqual(loaders.publish("supported", "passed"), "supported")
-        self.assertEqual(loaders.publish("insufficient_evidence", "failed"), "insufficient_evidence")
-        self.assertIsNone(loaders.publish(None, None))
-
     def test_risk_coverage_is_only_a_curve_where_a_score_exists(self) -> None:
         packets = self.results["datasets"]["judge_packets_dev"]["systems"]["llm_judge"]["metrics"]["risk_coverage"]
         self.assertEqual(packets["points"], [])
@@ -132,7 +126,25 @@ class OfflineScoringTests(unittest.TestCase):
         self.assertEqual(before, loaders.read_json(ROOT / "data/dev/judge/eval_expected.json"))
 
 
+class LoaderRuleTests(unittest.TestCase):
+    """Pure loader rules; no saved artifacts needed (public)."""
+
+    def test_a_tampered_quote_fails_the_verbatim_recheck(self) -> None:
+        body = "The quick brown fox."
+        self.assertTrue(loaders.verbatim(body, {"quote": "quick brown", "start": 4, "end": 15}))
+        self.assertFalse(loaders.verbatim(body, {"quote": "quick brown", "start": 5, "end": 16}))
+        self.assertFalse(loaders.verbatim(body, {"quote": "quick  brown", "start": 4, "end": 16}))
+        self.assertIsNone(loaders.verbatim(None, {"quote": "x", "start": 0, "end": 1}))
+
+    def test_a_failed_citation_audit_downgrades_a_decisive_verdict(self) -> None:
+        self.assertEqual(loaders.publish("supported", "failed"), "insufficient_evidence")
+        self.assertEqual(loaders.publish("supported", "passed"), "supported")
+        self.assertEqual(loaders.publish("insufficient_evidence", "failed"), "insufficient_evidence")
+        self.assertIsNone(loaders.publish(None, None))
+
+
 class CliTests(unittest.TestCase):
+    @private(*PRIVATE_ARTIFACTS)
     def test_writes_a_timestamped_directory_with_the_documented_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(socket, "socket", _no_network):
             with contextlib.redirect_stdout(io.StringIO()):
@@ -235,6 +247,7 @@ class LiveGuardTests(unittest.TestCase):
         self.assertIn("allow_openrouter_fallback=False, allow_paid=False", source)
         self.assertNotIn("OPENROUTER_API_KEY", source)
 
+    @private(*PRIVATE_ARTIFACTS)
     def test_offline_run_never_imports_the_llm_client(self) -> None:
         sys.modules.pop("llm_client", None)
         eval_run.evaluate(loaders.load_all(ROOT), OPTS)

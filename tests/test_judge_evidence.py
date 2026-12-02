@@ -16,7 +16,8 @@ import judge_evidence as judge  # noqa: E402
 
 
 FIXTURES = ROOT / "data" / "dev" / "fixtures" / "harbor" / "sources.json"
-EVIDENCE = ROOT / "data" / "dev" / "extract" / "last_evidence.json"
+# Saved evidence rows for the fictional Harbor sample (copied from data/dev/extract/last_evidence.json, Sprint 2)
+EVIDENCE = ROOT / "tests" / "fixtures" / "harbor" / "harbor_evidence_rows.json"
 
 
 class HarborJudgmentTests(unittest.TestCase):

@@ -15,7 +15,8 @@ import extract_claims as claims  # noqa: E402
 
 
 FIXTURES = ROOT / "data" / "dev" / "fixtures" / "harbor" / "sources.json"
-CLAIMS = ROOT / "data" / "dev" / "extract" / "last_extract.json"
+# Saved extraction of the fictional data/dev/extract/harbor.txt (copied from data/dev/extract/last_extract.json, Sprint 2)
+CLAIMS = ROOT / "tests" / "fixtures" / "harbor" / "harbor_extract_claims.json"
 
 
 def _claim(claim_id: str, quote: str, **extra) -> dict:

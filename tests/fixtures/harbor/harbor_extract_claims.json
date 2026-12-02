@@ -1,0 +1,299 @@
+{
+  "claims": [
+    {
+      "id": "c1",
+      "source_quote": "Harbor Lab posted its Harbor-Math report on March 4, 2024.",
+      "source_ranges": [
+        [
+          0,
+          58
+        ]
+      ],
+      "normalized_claim": "Harbor Lab posted its Harbor-Math report on March 4, 2024.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "external_fact",
+      "status": "ready",
+      "status_reason": null,
+      "document_ref": null,
+      "missing_context": []
+    },
+    {
+      "id": "c2",
+      "source_quote": "The report says Model X scored 62% on Harbor-Math",
+      "source_ranges": [
+        [
+          59,
+          108
+        ]
+      ],
+      "normalized_claim": "The report says Model X scored 62% on Harbor-Math.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "document_content",
+      "status": "ready",
+      "status_reason": null,
+      "document_ref": "Harbor-Math report",
+      "missing_context": []
+    },
+    {
+      "id": "c3",
+      "source_quote": "the March 2024 standard tier costs $5 per million tokens",
+      "source_ranges": [
+        [
+          114,
+          170
+        ]
+      ],
+      "normalized_claim": "the March 2024 standard tier costs $5 per million tokens.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "external_fact",
+      "status": "needs_context",
+      "status_reason": null,
+      "document_ref": null,
+      "missing_context": [
+        "which product or service the price applies to"
+      ]
+    },
+    {
+      "id": "c4",
+      "source_quote": "The same report lists the human baseline for that exam at 55%.",
+      "source_ranges": [
+        [
+          172,
+          234
+        ]
+      ],
+      "normalized_claim": "The same report lists the human baseline for Harbor-Math at 55%.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "document_content",
+      "status": "ready",
+      "status_reason": null,
+      "document_ref": "Harbor-Math report",
+      "missing_context": []
+    },
+    {
+      "id": "c5",
+      "source_quote": "The authors add that the paper does not report results on other reasoning tasks.",
+      "source_ranges": [
+        [
+          235,
+          315
+        ]
+      ],
+      "normalized_claim": "The authors add that the paper does not report results on other reasoning tasks.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "document_content",
+      "status": "pending_document",
+      "status_reason": "The complete document is required before an omission can be checked.",
+      "document_ref": "Harbor-Math report",
+      "missing_context": []
+    },
+    {
+      "id": "c6",
+      "source_quote": "I think Harbor-Math is the only benchmark that matters this year.",
+      "source_ranges": [
+        [
+          316,
+          381
+        ]
+      ],
+      "normalized_claim": "I think Harbor-Math is the only benchmark that matters this year.",
+      "fact_type": "opinion",
+      "category": "opinion",
+      "verification_scope": "external_fact",
+      "status": "skipped",
+      "status_reason": "opinion is not given a factual check",
+      "document_ref": null,
+      "missing_context": []
+    },
+    {
+      "id": "c7",
+      "source_quote": "By 2027, Model X will outperform every graduate program on campus.",
+      "source_ranges": [
+        [
+          382,
+          448
+        ]
+      ],
+      "normalized_claim": "By 2027, Model X will outperform every graduate program on campus.",
+      "fact_type": "prediction",
+      "category": "prediction",
+      "verification_scope": "external_fact",
+      "status": "skipped",
+      "status_reason": "prediction is not given a factual check",
+      "document_ref": null,
+      "missing_context": []
+    },
+    {
+      "id": "c8",
+      "source_quote": "A few headlines called the gain \"twice as good,\"",
+      "source_ranges": [
+        [
+          449,
+          497
+        ]
+      ],
+      "normalized_claim": "A few headlines called the gain \"twice as good.\"",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "external_fact",
+      "status": "needs_context",
+      "status_reason": null,
+      "document_ref": null,
+      "missing_context": [
+        "需要明确标题所指的具体结果或衡量指标"
+      ]
+    },
+    {
+      "id": "c9",
+      "source_quote": "the report never names the system that phrase is comparing against.",
+      "source_ranges": [
+        [
+          502,
+          569
+        ]
+      ],
+      "normalized_claim": "the report never names the system that phrase is comparing against.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "document_content",
+      "status": "pending_document",
+      "status_reason": "The complete document is required before an omission can be checked.",
+      "document_ref": "Harbor-Math report",
+      "missing_context": []
+    },
+    {
+      "id": "c10",
+      "source_quote": "The lab's note is short on purpose.",
+      "source_ranges": [
+        [
+          571,
+          606
+        ]
+      ],
+      "normalized_claim": "The lab's note is short on purpose.",
+      "fact_type": "intention",
+      "category": "intention",
+      "verification_scope": "external_fact",
+      "status": "ready",
+      "status_reason": null,
+      "document_ref": "the lab's note",
+      "missing_context": []
+    },
+    {
+      "id": "c11",
+      "source_quote": "It does not say Model X leads every reasoning test",
+      "source_ranges": [
+        [
+          722,
+          772
+        ]
+      ],
+      "normalized_claim": "It does not say Model X leads every reasoning test.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "document_content",
+      "status": "pending_document",
+      "status_reason": "The complete document is required before an omission can be checked.",
+      "document_ref": "the lab's note",
+      "missing_context": []
+    },
+    {
+      "id": "c12",
+      "source_quote": "it does not say the $5 rate applies to the batch tier.",
+      "source_ranges": [
+        [
+          778,
+          832
+        ]
+      ],
+      "normalized_claim": "it does not say the $5 rate applies to the batch tier.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "document_content",
+      "status": "pending_document",
+      "status_reason": "The complete document is required before an omission can be checked.",
+      "document_ref": "the lab's note",
+      "missing_context": []
+    },
+    {
+      "id": "c13",
+      "source_quote": "The prediction about graduate programs is the writer's forecast",
+      "source_ranges": [
+        [
+          908,
+          971
+        ]
+      ],
+      "normalized_claim": "The prediction about graduate programs is the writer's forecast.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "text_analysis",
+      "status": "skipped",
+      "status_reason": "text_analysis is not sent to external retrieval in this version",
+      "document_ref": null,
+      "missing_context": []
+    },
+    {
+      "id": "c14",
+      "source_quote": "not a result in the report",
+      "source_ranges": [
+        [
+          973,
+          999
+        ]
+      ],
+      "normalized_claim": "The prediction about graduate programs is not a result in the report.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "document_content",
+      "status": "pending_document",
+      "status_reason": "The complete document is required before an omission can be checked.",
+      "document_ref": "Harbor-Math report",
+      "missing_context": []
+    },
+    {
+      "id": "c15",
+      "source_quote": "The line about the only benchmark that matters is a preference.",
+      "source_ranges": [
+        [
+          1001,
+          1064
+        ]
+      ],
+      "normalized_claim": "The line about the only benchmark that matters is a preference.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "text_analysis",
+      "status": "skipped",
+      "status_reason": "text_analysis is not sent to external retrieval in this version",
+      "document_ref": null,
+      "missing_context": []
+    },
+    {
+      "id": "c16",
+      "source_quote": "\"Twice as good\" is a comparison with no named baseline in the document.",
+      "source_ranges": [
+        [
+          1065,
+          1136
+        ]
+      ],
+      "normalized_claim": "\"Twice as good\" is a comparison with no named baseline in the document.",
+      "fact_type": "checkable_fact",
+      "category": "checkable_fact",
+      "verification_scope": "document_content",
+      "status": "needs_context",
+      "status_reason": null,
+      "document_ref": null,
+      "missing_context": [
+        "which document is referred to"
+      ]
+    }
+  ],
+  "rejected": []
+}
