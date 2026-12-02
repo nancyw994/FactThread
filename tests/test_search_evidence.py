@@ -343,6 +343,9 @@ class SearchEvidenceTests(unittest.TestCase):
         result = search_evidence.investigate(
             [{"id": "retry", "claim": CLAIM}],
             search=search,
+            # Sprint 1: no real fetch in default tests (this test used the live getter for example.com)
+            getter=lambda url: {"http_status": None, "final_url": url, "raw": "", "truncated": False,
+                                "error": "offline test: not fetched"},
             judge="none",
             sleeper=waits.append,
             rng=lambda: 0,
