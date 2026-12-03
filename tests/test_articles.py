@@ -119,7 +119,10 @@ class ArticleModeTests(unittest.TestCase):
         fake_client = SimpleNamespace(configure_providers=configure_providers, ask_llm_usage=ask_llm_usage)
         with patch.dict(sys.modules, {"llm_client": fake_client}):
             result = check_server.article_mode.groq_extract(ARTICLE, None)
-        self.assertEqual(result, {"claims": [], "finish_reason": "stop"})
+        self.assertEqual(result["claims"], [])
+        self.assertEqual(result["finish_reason"], "stop")
+        self.assertEqual(result["provider_call"]["purpose"], "extraction")
+        self.assertEqual(result["provider_call"]["raw_output"], '{"claims": []}')
         self.assertEqual(observed["provider_options"], {"allow_openrouter_fallback": False, "allow_paid": False})
         self.assertEqual(observed["response_format"], {"type": "json_object"})
         self.assertEqual(observed["max_completion_tokens"], 4096)
@@ -128,7 +131,10 @@ class ArticleModeTests(unittest.TestCase):
         with patch.dict(sys.modules, {"llm_client": fake_client}):
             partial = check_server.article_mode.groq_extract(ARTICLE, None)
         self.assertEqual(partial["finish_reason"], "length")
-        self.assertEqual(partial["claims"][0]["source_quote"], "partial")
+        self.assertEqual(partial["status"], "output_truncated")
+        self.assertEqual(partial["claims"], [])
+        self.assertIn("finish_reason=length", partial["error"])
+        self.assertEqual(partial["provider_call"]["raw_output"], '{"claims": [{"source_quote": "partial"}]}')
 
     def test_unparseable_model_text_is_a_failed_extraction(self) -> None:
         with self.assertRaises(check_server.article_mode.extract_claims.ExtractionParseError):

@@ -264,8 +264,32 @@ def check_claim(text: str, claim: Any) -> list[str]:
     return errors
 
 
+# Terminal provider outcomes reported by the product extraction call (web/articles.provider_extract). They are
+# failures: no claims are exposed and no repair request is started.
+TERMINAL_OUTPUT_STATUSES = frozenset({"output_truncated", "empty_content"})
+
+
 def extract_claims(text: str, complete: Complete) -> dict[str, Any]:
-    """Return claims plus explicit extraction status and per-attempt filter counts."""
+    """Return claims plus explicit extraction status and per-attempt filter counts.
+
+    A ``provider_call`` dict in a complete() result (raw output, usage, finish_reason, ledger request id) is moved into
+    the returned ``calls`` list, which callers keep private; it never enters ``attempts``."""
+    calls: list[dict[str, Any]] = []
+
+    def tracked(article: str, repair_errors: list[str] | None) -> Any:
+        output = complete(article, repair_errors)
+        if isinstance(output, dict) and isinstance(output.get("provider_call"), dict):
+            output = dict(output)
+            calls.append(output.pop("provider_call"))
+        return output
+
+    result = _extract_claims(text, tracked)
+    if calls:
+        result["calls"] = calls
+    return result
+
+
+def _extract_claims(text: str, complete: Complete) -> dict[str, Any]:
     if not isinstance(text, str) or not text.strip():
         return {"claims": [], "rejected": [{"claim": None, "errors": ["article is empty"]}], "status": "invalid_input", "attempts": []}
 
@@ -300,6 +324,12 @@ def extract_claims(text: str, complete: Complete) -> dict[str, Any]:
             message = str(output.get("error") or status)
             return {"claims": [], "rejected": output.get("rejected") or [], "status": status, "error": message,
                     "attempts": attempts + [{"attempt": attempt_number, "stage": status.removesuffix("_failed"), "error": message}]}
+        if isinstance(output, dict) and output.get("status") in TERMINAL_OUTPUT_STATUSES:
+            status = output["status"]
+            message = str(output.get("error") or status)
+            return {"claims": [], "rejected": [], "status": status, "error": message,
+                    "attempts": attempts + [{"attempt": attempt_number, "stage": status, "error": message,
+                                             **({"finish_reason": finish_reason} if finish_reason is not None else {})}]}
         raw_claims = output.get("claims") if isinstance(output, dict) else None
         parsed_count = len(raw_claims) if isinstance(raw_claims, list) else 0
         accepted, rejected = _split(text, output)

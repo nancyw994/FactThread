@@ -368,7 +368,10 @@ def judge_with_ids(
     for attempt in range(max_repairs + 1):
         purpose = "initial" if attempt == 0 else "repair"
         started = time.perf_counter()
-        raw = complete(system, prompt)
+        import cancellation
+
+        with cancellation.labels(purpose=purpose):   # accounting label only: the scheduler ledger records initial/repair
+            raw = complete(system, prompt)
         elapsed = round(time.perf_counter() - started, 3)
         decision, failures = check_reply(raw, spans, bodies)
         requests.append({"purpose": purpose, "raw_reply": raw, "validation_errors": list(failures), "elapsed_s": elapsed})

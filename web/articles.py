@@ -74,19 +74,73 @@ def provider_extract(text: str, repair_errors: list[str] | None) -> dict[str, An
             "\n\nThe previous reply was not accepted. Repair instructions (trusted, not article text):\n"
             + json.dumps(repair_errors, ensure_ascii=False)
         )
-    result = llm_client.ask_llm_usage(
-        {"instructions": PROMPT.read_text(encoding="utf-8")}, user,
-        model=ARTICLE_MODEL,
-        response_format=EXTRACTION_RESPONSE_FORMAT,
-        max_completion_tokens=EXTRACTION_MAX_COMPLETION_TOKENS,
-    )
+    purpose = "extraction_repair" if repair_errors else "extraction"
+    with cancellation.labels(purpose=purpose):   # ledger: reserved / actual tokens and settlement basis, by purpose
+        result = llm_client.ask_llm_usage(
+            {"instructions": PROMPT.read_text(encoding="utf-8")}, user,
+            model=ARTICLE_MODEL,
+            response_format=EXTRACTION_RESPONSE_FORMAT,
+            max_completion_tokens=EXTRACTION_MAX_COMPLETION_TOKENS,
+            include_reasoning=True,
+        )
+    return _provider_outcome(result, purpose)
+
+
+def _provider_outcome(result: dict[str, Any], purpose: str) -> dict[str, Any]:
+    """Turn one provider reply into the extraction contract. Never starts a request."""
     finish_reason = result.get("finish_reason")
+    call = _provider_call(result, purpose)
+    if finish_reason == "length":
+        usage = result.get("usage") or {}
+        reasoning = _reasoning_tokens(usage)
+        return {"claims": [], "status": "output_truncated", "finish_reason": finish_reason, "provider_call": call,
+                "error": (f"extraction output truncated: finish_reason=length at max_completion_tokens="
+                          f"{result.get('max_completion_tokens')} (completion_tokens={usage.get('completion_tokens')}, "
+                          f"reasoning_tokens={reasoning}); the truncated reply is not used as an extraction")}
+    if result.get("content_source", "content") != "content":
+        return {"claims": [], "status": "empty_content", "finish_reason": finish_reason, "provider_call": call,
+                "error": ("extraction reply has no answer content (content_source="
+                          f"{result.get('content_source')}); reasoning text is not used as an extraction")}
     try:
         parsed = _parse_extract(result["content"])
         parsed["finish_reason"] = finish_reason
+        parsed["provider_call"] = call
         return parsed
     except extract_claims.ExtractionParseError as exc:
-        return {"claims": [], "provider_parse_error": True, "error": str(exc), "finish_reason": finish_reason}
+        return {"claims": [], "provider_parse_error": True, "error": str(exc), "finish_reason": finish_reason,
+                "provider_call": call}
+
+
+def _reasoning_tokens(usage: dict[str, Any]) -> Any:
+    details = usage.get("completion_tokens_details") if isinstance(usage, dict) else None
+    return details.get("reasoning_tokens") if isinstance(details, dict) else None
+
+
+def _provider_call(result: dict[str, Any], purpose: str) -> dict[str, Any]:
+    """Private diagnostic record of one extraction request (stored with the article, never shown on the page)."""
+    attempts = result.get("attempts") or []
+    ledger = (attempts[-1].get("scheduler") if attempts and isinstance(attempts[-1], dict) else None) or {}
+    labels = cancellation.current_labels()
+    usage = result.get("usage") or {}
+    return {
+        "purpose": purpose,
+        "article_id": labels.get("article_id"),
+        "run_id": labels.get("run_id"),
+        "raw_output": result.get("content"),
+        "content_source": result.get("content_source", "content"),
+        "reasoning_text": result.get("reasoning_text"),
+        "finish_reason": result.get("finish_reason"),
+        "usage": usage,
+        "reasoning_tokens": _reasoning_tokens(usage),
+        "max_completion_tokens": result.get("max_completion_tokens"),
+        "model": result.get("model"),
+        "provider": result.get("provider"),
+        "http_status": result.get("http_status"),
+        "elapsed_s": result.get("elapsed_s"),
+        "ledger_request_id": ledger.get("request_id"),
+        "ledger_status": ledger.get("status"),
+        "ledger_tokens_charged": ledger.get("tokens_charged"),
+    }
 
 
 # Retain the old hook name for existing callers while making provider selection explicit.
@@ -413,8 +467,13 @@ class ArticleBook:
         }
 
     def _extract(self, article: dict[str, Any]) -> None:
+        token = cancellation.Token()   # accounting labels for the extraction requests of this article (never secrets)
+        token.labels = {"run_id": f"article-{article['id']}-extract", "article_id": article["id"]}
         try:
-            extracted = extract_claims.extract_claims(article["text"], self.extract_complete)
+            with cancellation.scope(token):
+                extracted = extract_claims.extract_claims(article["text"], self.extract_complete)
+            with self.lock:
+                article["extraction_calls"] = list(extracted.get("calls") or [])
             candidates = [_stored_candidate(item) for item in extracted.get("claims") or []]
         except Exception as exc:  # noqa: BLE001 — the page gets a short failure, not a key
             security.log_exception()
@@ -424,7 +483,7 @@ class ArticleBook:
                 article["extraction_status"] = "request_failed"
             return
         extraction_status = str(extracted.get("status") or "completed")
-        if extraction_status in {"request_failed", "parse_failed", "invalid_input"}:
+        if extraction_status in {"request_failed", "parse_failed", "invalid_input"} | extract_claims.TERMINAL_OUTPUT_STATUSES:
             with self.lock:
                 article["status"] = "error"
                 article["phase"] = None
@@ -613,6 +672,8 @@ class ArticleBook:
             "error": article.get("error"),
             "extraction_status": article.get("extraction_status"),
             "extraction_diagnostics": article.get("extraction_diagnostics") or [],
+            # private: raw extraction output, usage, finish_reason, ledger request id (not part of the page snapshot)
+            "extraction_calls": article.get("extraction_calls") or [],
             "uncovered_sentences": article.get("uncovered_sentences") or [],
         }
         path.write_text(json.dumps(stored, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -684,6 +745,7 @@ class ArticleBook:
                     "error": saved.get("error"),
                     "extraction_status": saved.get("extraction_status"),
                     "extraction_diagnostics": saved.get("extraction_diagnostics") or [],
+                    "extraction_calls": saved.get("extraction_calls") if isinstance(saved.get("extraction_calls"), list) else [],
                     "uncovered_sentences": saved.get("uncovered_sentences") or [],
                     "candidates": candidates,
                     "selection": selection,

@@ -295,8 +295,13 @@ def ask_llm_usage(
     temperature: float = 0.0,
     response_format: dict | None = None,
     max_completion_tokens: int | None = None,
+    include_reasoning: bool = False,
 ) -> dict:
     """Same call as ask_llm, plus the served model, token usage, cost, and elapsed seconds.
+
+    ``content_source`` says where ``content`` came from: ``content`` (the answer), ``reasoning`` (the answer was empty
+    and the reasoning text was substituted, the existing fallback) or ``empty``. ``include_reasoning`` adds the raw
+    reasoning text (``reasoning_text``) for callers that store private diagnostics; it changes nothing that is sent.
 
     cost_usd is "unknown" when the provider does not report a cost. It is not estimated and it is not recorded as zero.
     """
@@ -321,8 +326,19 @@ def ask_llm_usage(
     if attempts:
         attempts[-1]["cost_usd"] = cost if reported else "unknown"
         attempts[-1]["served_model"] = served
+    message = response.choices[0].message
+    answer = message.content or ""
+    content = _message_text(response)
+    content_source = "content" if answer.strip() else ("reasoning" if content else "empty")
+    extra_fields: dict = {}
+    if include_reasoning:
+        message_extra = getattr(message, "model_extra", None) or {}
+        extra_fields["reasoning_text"] = getattr(message, "reasoning", None) or (
+            message_extra.get("reasoning") if isinstance(message_extra, dict) else None)
     return {
-        "content": _message_text(response),
+        "content": content,
+        "content_source": content_source,
+        **extra_fields,
         "model": served,
         "requested_model": target["model"],
         "provider": target["provider"],
