@@ -44,7 +44,14 @@ BUDGET_KEYS = ("RPM", "TPM", "RPD", "TPD", "MAX_REQUESTS", "MAX_TOKENS")
 PHASE_MAX_TOKENS = {"1": 100_000}
 SUBPHASE_ENV = "FACTTHREAD_ALPHA_SUBPHASE"
 # phase 2 sub-phase -> (cumulative MAX_REQUESTS cap, cumulative reservation-based MAX_TOKENS cap)
-SUBPHASE_CAPS = {"2A": (23, 178_785), "2B-authorized": (35, 178_785)}
+SUBPHASE_CAPS = {"2A": (23, 178_785), "2B-authorized": (35, 178_785), "extraction-smoke": (33, 178_785)}
+# extraction-smoke (Nancy t161u): Article/PDF claim extraction only (the guard checks the configuration and, per request,
+# the purpose label; the frozen documents and "no search / fetch / post-extraction fact check" are enforced by the runner).
+EXTRACTION_SMOKE = "extraction-smoke"
+EXTRACTION_PURPOSES = ("extraction", "extraction_repair")
+EXTRACTION_MAX_COMPLETION = 4096
+EXTRACTION_RATE_CAPS = {"RPM": 4, "TPM": 24_000, "RPD": 40, "TPD": 200_000}   # the existing rate limits, never loosened
+EXTRACTION_EFFORTS = ("", "low", "medium", "high")   # as configured in articles.py; the smoke only uses medium and low
 SERVER_ERROR_ENV = "FACTTHREAD_SCHED_ON_SERVER_ERROR"
 EVIDENCE_MODE_ENV = "FACTTHREAD_EVIDENCE_MODE"
 PAGE_CACHE_DIR_ENV = "FACTTHREAD_PAGE_CACHE_DIR"
@@ -67,21 +74,49 @@ def subphase_errors(env: Mapping[str, str], phase: str, max_requests: float, max
         return out
     sub = str(env.get(SUBPHASE_ENV) or "").strip()
     if sub not in SUBPHASE_CAPS:
-        out.append(f"{SUBPHASE_ENV} must be 2A (baseline) or 2B-authorized under phase 2 (got {sub!r}); an unknown sub-phase is refused")
+        out.append(f"{SUBPHASE_ENV} must be 2A (baseline), 2B-authorized or extraction-smoke under phase 2 (got {sub!r}); an unknown sub-phase is refused")
         return out
     cap_requests, cap_tokens = SUBPHASE_CAPS[sub]
     if not 0 < max_requests <= cap_requests:
         out.append(f"FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS must be set and at most {cap_requests} (cumulative) in sub-phase {sub}")
     if not 0 < max_tokens <= cap_tokens:
         out.append(f"FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS must be set and at most {cap_tokens} (cumulative, reservation-based) in sub-phase {sub}")
-    if sub == "2A":
+    if sub in ("2A", EXTRACTION_SMOKE):
+        what = "baseline only" if sub == "2A" else "extraction only"
         for name in (ADAPTIVE, ADAPTIVE_AUTH, *EXPERIMENTS_OFF):
             if _set(env, name):
-                out.append(f"{name} must be unset in sub-phase 2A (baseline only)")
+                out.append(f"{name} must be unset in sub-phase {sub} ({what})")
         for name in sorted(env):
             if name.startswith("FACTTHREAD_") and "EXPERIMENT" in name and name not in EXPERIMENTS_OFF and _set(env, name):
-                out.append(f"{name} is an experiment flag and must be unset in sub-phase 2A (baseline only)")
+                out.append(f"{name} is an experiment flag and must be unset in sub-phase {sub} ({what})")
+    if sub == EXTRACTION_SMOKE:
+        raw = str(env.get("FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS") or "").strip()
+        if raw and raw != str(EXTRACTION_MAX_COMPLETION):   # unset means the 4096 default of web/articles.py
+            out.append(f"FACTTHREAD_ARTICLE_MAX_COMPLETION_TOKENS must be unset or exactly {EXTRACTION_MAX_COMPLETION} in sub-phase {sub}")
+        effort = str(env.get("FACTTHREAD_ARTICLE_REASONING_EFFORT") or "").strip().lower()
+        if effort not in EXTRACTION_EFFORTS:
+            out.append(f"FACTTHREAD_ARTICLE_REASONING_EFFORT must be unset, low, medium or high in sub-phase {sub} (got {effort!r})")
+        for key, cap in EXTRACTION_RATE_CAPS.items():
+            try:
+                value = float(str(env.get(f"FACTTHREAD_SCHED_CEREBRAS_{key}") or "").strip())
+            except ValueError:
+                value = 0.0
+            if not 0 < value <= cap:
+                out.append(f"FACTTHREAD_SCHED_CEREBRAS_{key} must be set and at most {cap} (the existing rate limit) in sub-phase {sub}")
     return out
+
+
+def purpose_errors(env: Mapping[str, str], labels: Mapping[str, object] | None) -> list[str]:
+    """Per-request check: in extraction-smoke only Article/PDF extraction requests may be sent (a judge, follow-up or any
+    unlabelled request is refused before a provider is called). Other sub-phases: nothing to check."""
+    if not active(env) or str(env.get("FACTTHREAD_ALPHA_PHASE") or "").strip() != "2":
+        return []
+    if str(env.get(SUBPHASE_ENV) or "").strip() != EXTRACTION_SMOKE:
+        return []
+    purpose = (labels or {}).get("purpose")
+    if purpose in EXTRACTION_PURPOSES:
+        return []
+    return [f"sub-phase {EXTRACTION_SMOKE} allows Article/PDF extraction requests only (purpose {purpose!r} refused)"]
 
 
 def active(env: Mapping[str, str] | None = None) -> bool:

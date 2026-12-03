@@ -126,6 +126,28 @@ def _local_budget_exhaustion(exc: BaseException) -> dict[str, Any] | None:
     return None
 
 
+def _write_private(path: Path, text: str) -> None:
+    """Write ``path`` atomically (temp file in the same folder, then os.replace) with mode 0600 for the new file and
+    after the replacement, whatever the umask or the mode of a file it replaces."""
+    import tempfile
+
+    descriptor, temp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")   # created 0600
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temp_name, 0o600)
+        os.replace(temp_name, path)
+        os.chmod(path, 0o600)
+    except BaseException:
+        try:
+            os.unlink(temp_name)
+        except OSError:
+            pass
+        raise
+
+
 def _provider_outcome(result: dict[str, Any], purpose: str) -> dict[str, Any]:
     """Turn one provider reply into the extraction contract. Never starts a request."""
     finish_reason = result.get("finish_reason")
@@ -692,7 +714,11 @@ class ArticleBook:
     def _save(self, article: dict[str, Any]) -> None:
         if self.articles_dir is None:
             return
-        self.articles_dir.mkdir(parents=True, exist_ok=True)
+        self.articles_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            os.chmod(self.articles_dir, 0o700)   # private article store: owner only (raw extraction output lives here)
+        except OSError:
+            pass
         path = self.articles_dir / f"{article['id']}.json"
         stored = {
             "id": article["id"],
@@ -719,7 +745,7 @@ class ArticleBook:
             "extraction_calls": article.get("extraction_calls") or [],
             "uncovered_sentences": article.get("uncovered_sentences") or [],
         }
-        path.write_text(json.dumps(stored, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        _write_private(path, json.dumps(stored, indent=2, ensure_ascii=False) + "\n")
 
     def _restore(self) -> None:
         """Reload locally saved articles so a paused batch can continue after restart."""

@@ -597,6 +597,17 @@ def _alpha_guard_errors() -> list[str]:
     return importlib.import_module("alpha_guard").errors()
 
 
+def _alpha_purpose_errors() -> list[str]:
+    import importlib
+    import sys
+
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    return importlib.import_module("alpha_guard").purpose_errors(
+        os.environ, _pipeline_module("cancellation").current_labels())
+
+
 def _pipeline_module(name: str):
     import importlib
     import sys
@@ -740,6 +751,7 @@ def call_with_fallback(model: str, send, estimate: int | None = None):
             problems.append("FACTTHREAD_SCHEDULER is off: real model calls are not allowed without the scheduler")
         problems += [f"provider {t['provider']} is not allowed in the alpha" for t in provider_chain(model)
                      if t["provider"] != "cerebras"]
+        problems += _alpha_purpose_errors()   # extraction-smoke: extraction requests only
         if problems:
             raise AlphaGuardError("Alpha guard: no provider was called. " + "; ".join(problems))
     targets = available_targets(model)
