@@ -26,6 +26,10 @@ import security
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = ROOT / "config" / "prompts" / "extract_claims.md"
+# Experimental Structured Claim Understanding addendum (FACTTHREAD_CLAIM_UNDERSTANDING_SEMANTIC with
+# FACTTHREAD_CLAIM_UNDERSTANDING): appended to the default prompt only then; the default prompt file is untouched.
+SEMANTIC_PROMPT_ADDENDUM = ROOT / "config" / "prompts" / "claim_understanding_semantic_exp1.md"
+SEMANTIC_PROMPT_VERSION = "article-claims-v3+claim-understanding-semantic-exp1"
 MAX_SELECT = 3
 ARTICLE_DEFAULT_MODE = "quick"
 MAX_ARTICLE = 12_000
@@ -75,6 +79,15 @@ def _configured_reasoning_effort() -> str | None:
 EXTRACTION_REASONING_EFFORT = _configured_reasoning_effort()
 
 
+def extraction_prompt() -> str:
+    """The extraction instructions. Default: the article-claims-v3 file exactly as before. Experimental semantic
+    generation on: the same text plus the addendum, in the same single request (no extra call)."""
+    base = PROMPT.read_text(encoding="utf-8")
+    if not claim_understanding.semantic_generation_enabled():
+        return base
+    return base.rstrip("\n") + "\n\n" + SEMANTIC_PROMPT_ADDENDUM.read_text(encoding="utf-8")
+
+
 def provider_extract(text: str, repair_errors: list[str] | None) -> dict[str, Any]:
     """Extract with the explicitly configured model, keeping paid routes off."""
     import sys
@@ -96,7 +109,7 @@ def provider_extract(text: str, repair_errors: list[str] | None) -> dict[str, An
     try:
         with cancellation.labels(purpose=purpose):   # ledger: reserved / actual tokens and settlement basis, by purpose
             result = llm_client.ask_llm_usage(
-                {"instructions": PROMPT.read_text(encoding="utf-8")}, user,
+                {"instructions": extraction_prompt()}, user,
                 model=ARTICLE_MODEL,
                 response_format=EXTRACTION_RESPONSE_FORMAT,
                 max_completion_tokens=EXTRACTION_MAX_COMPLETION_TOKENS,
@@ -165,7 +178,7 @@ def _provider_outcome(result: dict[str, Any], purpose: str) -> dict[str, Any]:
                 "error": ("extraction reply has no answer content (content_source="
                           f"{result.get('content_source')}); reasoning text is not used as an extraction")}
     try:
-        parsed = _parse_extract(result["content"])
+        parsed = _parse_extract(result["content"], skip_semantic=claim_understanding.semantic_generation_enabled())
         parsed["finish_reason"] = finish_reason
         parsed["provider_call"] = call
         return parsed
@@ -211,19 +224,30 @@ def _provider_call(result: dict[str, Any], purpose: str) -> dict[str, Any]:
 groq_extract = provider_extract
 
 
-def _parse_extract(raw: str) -> dict[str, Any]:
-    """Find a complete claims object without treating malformed text as empty output."""
+def _parse_extract(raw: str, *, skip_semantic: bool = False) -> dict[str, Any]:
+    """Find a complete claims object without treating malformed text as empty output.
+
+    ``skip_semantic`` (experimental semantic generation only): a semantic block also has a "claims" list; it,
+    and any object nested inside an already parsed one, is never taken for the extraction itself, even when the
+    outer object is broken. Off: exactly the previous behaviour."""
     decoder = json.JSONDecoder()
     parsed: list[dict[str, Any]] = []
+    covered_until = -1
     for index, char in enumerate(raw):
         if char != "{":
             continue
+        if skip_semantic and index < covered_until:
+            continue
         try:
-            value, _ = decoder.raw_decode(raw[index:])
+            value, end = decoder.raw_decode(raw[index:])
         except json.JSONDecodeError:
             continue
         if isinstance(value, dict) and isinstance(value.get("claims"), list):
+            if skip_semantic and value.get("schema") == claim_understanding.SEMANTIC_SCHEMA:
+                continue
             parsed.append(value)
+            if skip_semantic:
+                covered_until = index + end
     if parsed:
         return parsed[-1]
     raise extract_claims.ExtractionParseError("model response contains no complete JSON object with a claims list")
@@ -244,6 +268,9 @@ def _extraction_fingerprint() -> str:
     }
     if EXTRACTION_REASONING_EFFORT is not None:   # unset keeps the earlier fingerprint (same request as before)
         config["reasoning_effort"] = EXTRACTION_REASONING_EFFORT
+    if claim_understanding.semantic_generation_enabled():   # experimental prompt: never reuses a default extraction
+        config["semantic_prompt_version"] = SEMANTIC_PROMPT_VERSION
+        config["semantic_addendum_sha256"] = hashlib.sha256(SEMANTIC_PROMPT_ADDENDUM.read_bytes()).hexdigest()
     return hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -539,16 +566,27 @@ class ArticleBook:
         token = cancellation.Token()   # accounting labels for the extraction requests of this article (never secrets)
         token.labels = {"run_id": f"article-{article['id']}-extract", "article_id": article["id"]}
         # Experimental Structured Claim Understanding (FACTTHREAD_CLAIM_UNDERSTANDING, default off). Off: the
-        # extraction callable is used as is and nothing below changes. On: no extra request is made; a
-        # "claim_understanding" block that an extraction reply already carries is kept for validation.
+        # extraction callable is used as is and nothing below changes. On: no extra request is made. Only with
+        # FACTTHREAD_CLAIM_UNDERSTANDING_SEMANTIC too (experimental prompt) is a "claim_understanding" block of
+        # an extraction reply taken in; it is classified per reply (absent / truncated / malformed / oversized)
+        # and then validated against the article. Without it, understanding is deterministic only.
         understanding = claim_understanding.enabled()
-        semantic_blocks: list[Any] = []
+        semantic = claim_understanding.semantic_generation_enabled()
+        intake: list[dict[str, Any]] = []
         complete = self.extract_complete
         if understanding:
             def complete(text: str, repair: Any, _inner: Callable[..., Any] = self.extract_complete) -> Any:
                 outcome = _inner(text, repair)
-                if isinstance(outcome, dict) and outcome.get("claim_understanding") is not None:
-                    semantic_blocks.append(outcome["claim_understanding"])
+                if semantic:
+                    try:
+                        row = outcome if isinstance(outcome, dict) else {}
+                        intake.append(claim_understanding.intake_semantic(
+                            row.get("claim_understanding"), attempt="repair" if repair else "initial",
+                            outcome_status=row.get("status"), finish_reason=row.get("finish_reason")))
+                    except Exception:  # noqa: BLE001 — never affects the extraction outcome
+                        security.log_exception()
+                        intake.append({"attempt": "repair" if repair else "initial", "status": "malformed",
+                                       "reason": "semantic intake failed; nothing from this reply is used", "chars": None})
                 return outcome
         try:
             with cancellation.scope(token):
@@ -573,7 +611,7 @@ class ArticleBook:
                 article["error"] = _safe_error(RuntimeError(str(extracted.get("error") or extraction_status)))
             self._save(article)
             return
-        understood = self._understand(article, candidates, semantic_blocks) if understanding else None
+        understood = self._understand(article, candidates, intake if semantic else None) if understanding else None
         with self.lock:
             if understood is not None:
                 article["claim_understanding"] = understood   # set before the status flips, never after
@@ -590,20 +628,18 @@ class ArticleBook:
             )
         self._save(article)
 
-    def _understand(self, article: dict[str, Any], candidates: list[dict[str, Any]], blocks: list[Any]) -> dict[str, Any]:
-        """Attach structured claims next to the candidates (never replacing them). Failures stay local."""
-        semantic = None
-        if blocks:
-            valid = [b for b in blocks if isinstance(b, dict) and isinstance(b.get("claims"), list)]
-            semantic = ({"schema": valid[0].get("schema"), "claims": [c for b in valid for c in b["claims"]]}
-                        if valid else blocks[-1])
+    def _understand(self, article: dict[str, Any], candidates: list[dict[str, Any]],
+                    intake: list[dict[str, Any]] | None) -> dict[str, Any]:
+        """Attach structured claims next to the candidates (never replacing or removing them). A failure of this
+        layer is recorded as status "failed" with no claims; candidates and verdicts are not touched."""
         try:
             result = claim_understanding.understand_candidates(
-                article["text"], candidates, semantic_response=semantic, document=article.get("source_document"),
-                locate=ingest_document.locate)
+                article["text"], candidates, document=article.get("source_document"), locate=ingest_document.locate,
+                semantic_intake=intake, link_by_quote=intake is not None, semantic_requested=intake is not None)
+            result["prompt_version"] = SEMANTIC_PROMPT_VERSION if intake is not None else PROMPT_VERSION
         except Exception as exc:  # noqa: BLE001 — experimental layer: extraction result stands without it
             security.log_exception()
-            result = {"schema_version": claim_understanding.VERSION, "claims": [], "errors": [_safe_error(exc)]}
+            result = claim_understanding.failed_result(_safe_error(exc))
         return result
 
     def _check(self, article: dict[str, Any]) -> None:

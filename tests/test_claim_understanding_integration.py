@@ -57,8 +57,9 @@ class Script:
 class HookTests(unittest.TestCase):
     def run_book(self, extract, env: dict, folder: Path):
         with mock.patch.dict(os.environ, env, clear=False), no_network() as guard:
-            if cu.ENV not in env:
-                os.environ.pop(cu.ENV, None)
+            for name in (cu.ENV, cu.SEMANTIC_ENV):
+                if name not in env:
+                    os.environ.pop(name, None)
             book = articles.ArticleBook(view=lambda *a, **k: {}, extract=extract, articles_dir=folder)
             snap = book.start_extract(TEXT)
             for _ in range(500):
@@ -93,7 +94,7 @@ class HookTests(unittest.TestCase):
     def test_candidates_are_identical_with_the_flag_on_and_off(self) -> None:
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
             _, off, saved_off = self.run_book(Script(reply(True)), {}, Path(a))
-            _, on, saved_on = self.run_book(Script(reply(True)), {cu.ENV: "on"}, Path(b))
+            _, on, saved_on = self.run_book(Script(reply(True)), {cu.ENV: "on", cu.SEMANTIC_ENV: "on"}, Path(b))
         self.assertEqual(off["candidates"], on["candidates"])
         self.assertEqual(saved_off["candidates"], saved_on["candidates"])
         self.assertEqual(off["extraction_status"], on["extraction_status"])
@@ -103,7 +104,7 @@ class HookTests(unittest.TestCase):
     def test_on_attaches_structured_claims_from_the_same_reply(self) -> None:
         model = Script(reply(with_semantic=True))
         with tempfile.TemporaryDirectory() as tmp:
-            book, snap, saved = self.run_book(model, {cu.ENV: "on"}, Path(tmp))
+            book, snap, saved = self.run_book(model, {cu.ENV: "on", cu.SEMANTIC_ENV: "on"}, Path(tmp))
             restored = articles.ArticleBook(view=lambda *a, **k: {}, extract=model, articles_dir=Path(tmp))
         self.assertEqual(model.calls, 1)              # no extra request for understanding
         block = snap["claim_understanding"]
@@ -124,7 +125,8 @@ class HookTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             _, snap, _ = self.run_book(Script(reply(with_semantic=False)), {cu.ENV: "on"}, Path(tmp))
         block = snap["claim_understanding"]
-        self.assertEqual(block["semantic_response"], "absent")
+        self.assertEqual(block["semantic_response"]["status"], "not_requested")
+        self.assertEqual(block["status"], "ok")
         compound = [c for c in block["claims"] if c["source"]["candidate_id"] == "c2"][0]
         self.assertEqual(compound["decomposition_status"], "possible_compound_not_decomposed")
         self.assertEqual(compound["atomic_subclaims"], [])
@@ -136,7 +138,15 @@ class HookTests(unittest.TestCase):
         self.assertEqual(snap["status"], "extracted")
         self.assertEqual(len(snap["candidates"]), 2)
         self.assertEqual(snap["claim_understanding"]["claims"], [])
+        self.assertEqual(snap["claim_understanding"]["status"], "failed")   # never looks like a success
         self.assertTrue(snap["claim_understanding"]["errors"])
+
+    def test_a_block_the_experimental_prompt_did_not_ask_for_is_not_used(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _, snap, _ = self.run_book(Script(reply(with_semantic=True)), {cu.ENV: "on"}, Path(tmp))
+        block = snap["claim_understanding"]
+        self.assertEqual(block["semantic_response"]["status"], "not_requested")
+        self.assertTrue(all(c["atomic_subclaims"] == [] for c in block["claims"]))
 
 
 if __name__ == "__main__":

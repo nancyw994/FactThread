@@ -414,6 +414,7 @@
         }
         currentCandidates = payload.candidates || [];
         currentClaims = payload.claims || [];
+        currentUnderstanding = payload.claim_understanding || null;
         selectedCandidateIds = (payload.selected || []).map((item) => item.candidate_id || item);
         drawCandidates(payload.candidates);
         candidates.hidden = !payload.candidates.length;
@@ -458,6 +459,45 @@
       showWait(payload);
       updateRun();
       if (payload.status === "error") fail(payload.error || "The check did not finish.");
+    }
+
+    let currentUnderstanding = null;
+    // Experimental Structured Claim Understanding (shown only when the server sends claim_understanding,
+    // i.e. FACTTHREAD_CLAIM_UNDERSTANDING is on). Describes how the claim is built from its source; not a verdict.
+    function structurePanel(record, overall) {
+      if (!overall) return null;
+      const box = document.createElement("details");
+      box.className = "structure";
+      const head = document.createElement("summary");
+      box.append(head);
+      const line = (text) => { const p = document.createElement("p"); p.className = "meta"; p.textContent = text; box.append(p); };
+      if (overall.status === "failed" || !record) {
+        head.textContent = "Claim structure (experimental): not available";
+        line(overall.status === "failed"
+          ? "Structure analysis failed. The claim and its check are not affected."
+          : "No structure was produced for this claim.");
+        return box;
+      }
+      head.textContent = `Claim structure (experimental, not a verdict): ${record.grounding_status} · ${record.decomposition_status}`;
+      const semantic = overall.semantic_response || {};
+      line(`Semantic block: ${semantic.status || "absent"}. Statuses and warnings are computed by code; subclaims, when present, are model-generated and only checked against the source text.`);
+      const subs = record.atomic_subclaims || [];
+      if (subs.length) {
+        const list = document.createElement("ul");
+        for (const sub of subs) {
+          const li = document.createElement("li");
+          li.textContent = `${sub.role}${sub.asserted ? "" : " (not asserted on its own)"}: ${sub.normalized_claim} [${sub.grounding_status}]`;
+          list.append(li);
+        }
+        box.append(list);
+      }
+      for (const dep of record.context_dependencies || []) {
+        const res = dep.resolution || {};
+        line(`Reference "${dep.text}": ${res.status}${res.resolved_to && res.status === "resolved" ? ` → ${res.resolved_to}` : ""}${(res.candidates || []).length > 1 ? ` (candidates: ${res.candidates.join(", ")})` : ""}`);
+      }
+      const warnings = (record.fidelity_warnings || []).filter((w) => w.severity !== "review");
+      if (warnings.length) line(`Warnings: ${warnings.map((w) => `${w.code} (${w.severity})`).join("; ")}`);
+      return box;
     }
 
     function drawCandidates(items) {
@@ -509,6 +549,10 @@
         card.append(pick, quote);
         if (where) card.append(where);
         card.append(claim, missing);
+        const structure = structurePanel(
+          ((currentUnderstanding || {}).claims || []).find((c) => (c.source || {}).candidate_id === item.id),
+          currentUnderstanding);
+        if (structure) card.append(structure);
         list.append(card);
       }
     }

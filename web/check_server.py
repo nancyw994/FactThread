@@ -50,6 +50,7 @@ import security  # noqa: E402
 import articles as article_mode  # noqa: E402
 import article_report  # noqa: E402
 import claim_card  # noqa: E402
+import claim_understanding  # noqa: E402
 import run_accounting  # noqa: E402
 import search_evidence  # noqa: E402
 import verdicts as verdict_rules  # noqa: E402
@@ -633,7 +634,11 @@ class App:
                 ),
                 None,
             )
-        job = self._new_job(text, kind="check", conversation_id=conversation_id, idempotency_key=key, meta={"mode": run_mode})
+        meta: dict[str, Any] = {"mode": run_mode}
+        understood = _user_claim_understanding(text)   # None when FACTTHREAD_CLAIM_UNDERSTANDING is off
+        if understood is not None:
+            meta["claim_understanding"] = understood
+        job = self._new_job(text, kind="check", conversation_id=conversation_id, idempotency_key=key, meta=meta)
         self._spawn(job, previous=_rekey(earlier.get("pipeline"), job["id"]) if earlier else None)
         return self.snapshot(job["id"])
 
@@ -679,7 +684,7 @@ class App:
             view["created_at"] = job.get("created_at")
             view["mode"] = _job_mode(job)
             meta = job.get("meta") or {}
-            for field in ("answer", "reuse", "as_of", "notices", "cancel", "request_accounting"):
+            for field in ("answer", "reuse", "as_of", "notices", "cancel", "request_accounting", "claim_understanding"):
                 if meta.get(field) is not None:
                     view[field] = meta[field]
             upload_id = job.get("upload_id")
@@ -1694,6 +1699,21 @@ def _claim(value: Any) -> str:
     if len(text) > MAX_CLAIM:
         raise ValueError("这条 claim 太长。")
     return text
+
+
+def _user_claim_understanding(text: str) -> dict[str, Any] | None:
+    """Experimental structured understanding of a typed claim (FACTTHREAD_CLAIM_UNDERSTANDING, default off).
+
+    Deterministic only: no model call is made, and the typed text is the only source (no article span is
+    invented). It is stored next to the run and shown with it; the check, its evidence and its verdict do not
+    read it. A failure is recorded as status "failed" and the check runs exactly as without it."""
+    if not claim_understanding.enabled():
+        return None
+    try:
+        return claim_understanding.understand_user_claim(text)
+    except Exception as exc:  # noqa: BLE001 — experimental layer: never blocks or changes the check
+        security.log_exception()
+        return claim_understanding.failed_result(_safe_error(exc), source_kind="user_claim")
 
 
 def _job_id() -> str:
