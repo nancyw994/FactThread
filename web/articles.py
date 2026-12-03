@@ -842,6 +842,7 @@ def _stored_candidate(claim: dict[str, Any]) -> dict[str, Any]:
         "status_reason": claim.get("status_reason"),
         "normalization_notes": list(claim.get("normalization_notes") or []),
         "extraction_notes": list(claim.get("extraction_notes") or []),
+        "extraction_attempt": claim.get("extraction_attempt"),   # provenance: initial | repair
     }
 
 
@@ -858,6 +859,7 @@ def _candidate_view(claim: dict[str, Any]) -> dict[str, Any]:
         "missing_context": missing_context,
         "normalization_notes": list(claim.get("normalization_notes") or []),
         "extraction_notes": list(claim.get("extraction_notes") or []),
+        "extraction_attempt": claim.get("extraction_attempt"),
         "context_note": (
             "尚需补充声明中的主体、日期或比较基准。"
             if fact_type == "needs_context" and not missing_context

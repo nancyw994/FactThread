@@ -290,76 +290,125 @@ def extract_claims(text: str, complete: Complete) -> dict[str, Any]:
 
 
 def _extract_claims(text: str, complete: Complete) -> dict[str, Any]:
+    """At most one repair request. Claims accepted by any attempt are kept (monotonic accumulation): a repair is
+    validated on its own and merged; a failed, truncated or shorter repair never removes an earlier valid claim."""
     if not isinstance(text, str) or not text.strip():
         return {"claims": [], "rejected": [{"claim": None, "errors": ["article is empty"]}], "status": "invalid_input", "attempts": []}
 
     rejected: list[dict[str, Any]] = []
-    accepted: list[dict[str, Any]] = []
+    merged: list[dict[str, Any]] = []
     errors: list[str] = []
     attempts: list[dict[str, Any]] = []
+
+    def keep_earlier(row: dict[str, Any], failure: str) -> dict[str, Any]:
+        # the repair failed: earlier valid claims stay published, the failure is recorded, nothing is retried
+        return {"claims": _number(merged), "rejected": rejected, "status": "completed_with_rejections",
+                "repair_failure": failure, "attempts": attempts + [row]}
+
     for attempt_number in range(1, 3):
+        stage = "initial" if attempt_number == 1 else "repair"
         try:
             output = complete(text, errors or None)
         except ExtractionParseError as exc:
-            attempts.append({"attempt": attempt_number, "stage": "parse", "error": str(exc)})
+            row = {"attempt": attempt_number, "stage": "parse", "error": str(exc)}
+            if merged:
+                return keep_earlier(row, "parse_failed")
+            attempts.append(row)
             return {"claims": [], "rejected": rejected, "status": "parse_failed", "error": str(exc), "attempts": attempts}
         except Exception as exc:
+            row = {"attempt": attempt_number, "stage": "request", "error": type(exc).__name__}
+            if merged:
+                return keep_earlier(row, "request_failed")
             return {
                 "claims": [],
                 "rejected": [{"claim": None, "errors": [f"model_error:{type(exc).__name__}"]}],
                 "status": "request_failed",
                 "error": f"{type(exc).__name__}: {exc}",
-                "attempts": attempts + [{"attempt": attempt_number, "stage": "request", "error": type(exc).__name__}],
+                "attempts": attempts + [row],
             }
         if isinstance(output, list):
             output = {"claims": output}
         finish_reason = output.get("finish_reason") if isinstance(output, dict) else None
         if isinstance(output, dict) and output.get("provider_parse_error"):
             message = str(output.get("error") or "model response contains no complete JSON object with a claims list")
-            return {"claims": [], "rejected": [], "status": "parse_failed", "error": message,
-                    "attempts": attempts + [{"attempt": attempt_number, "stage": "parse", "error": message,
-                                             "finish_reason": finish_reason}]}
+            row = {"attempt": attempt_number, "stage": "parse", "error": message, "finish_reason": finish_reason}
+            if merged:
+                return keep_earlier(row, "parse_failed")
+            return {"claims": [], "rejected": [], "status": "parse_failed", "error": message, "attempts": attempts + [row]}
         if isinstance(output, dict) and output.get("status") in {"request_failed", "parse_failed"}:
             status = output["status"]
             message = str(output.get("error") or status)
+            row = {"attempt": attempt_number, "stage": status.removesuffix("_failed"), "error": message}
+            if merged:
+                return keep_earlier(row, status)
             return {"claims": [], "rejected": output.get("rejected") or [], "status": status, "error": message,
-                    "attempts": attempts + [{"attempt": attempt_number, "stage": status.removesuffix("_failed"), "error": message}]}
+                    "attempts": attempts + [row]}
         if isinstance(output, dict) and output.get("status") in TERMINAL_OUTPUT_STATUSES:
             status = output["status"]
             message = str(output.get("error") or status)
-            return {"claims": [], "rejected": [], "status": status, "error": message,
-                    "attempts": attempts + [{"attempt": attempt_number, "stage": status, "error": message,
-                                             **({"finish_reason": finish_reason} if finish_reason is not None else {})}]}
+            row = {"attempt": attempt_number, "stage": status, "error": message,
+                   **({"finish_reason": finish_reason} if finish_reason is not None else {})}
+            if merged:
+                return keep_earlier(row, status)
+            return {"claims": [], "rejected": [], "status": status, "error": message, "attempts": attempts + [row]}
         raw_claims = output.get("claims") if isinstance(output, dict) else None
         parsed_count = len(raw_claims) if isinstance(raw_claims, list) else 0
-        accepted, rejected = _split(text, output)
+        accepted, attempt_rejected = _split(text, output)
+        added, duplicates = _merge_claims(merged, accepted, stage)
+        rejected = attempt_rejected
         attempts.append({
             "attempt": attempt_number,
             "stage": "filter",
             "parsed_count": parsed_count,
             "accepted_count": len(accepted),
-            "rejected_count": len(rejected),
-            "rejection_reasons": [error for item in rejected for error in item["errors"]],
+            "rejected_count": len(attempt_rejected),
+            "merged_new_count": added,
+            "duplicate_count": duplicates,
+            "rejection_reasons": [error for item in attempt_rejected for error in item["errors"]],
             **({"finish_reason": finish_reason} if finish_reason is not None else {}),
         })
-        if accepted and not rejected:
+        if accepted and not attempt_rejected:
             break
-        if parsed_count == 0 and not rejected:
+        if parsed_count == 0 and not attempt_rejected:
+            if merged:
+                break
             return {"claims": [], "rejected": [],
                     "status": "incomplete" if finish_reason not in (None, "stop") else "empty",
                     "attempts": attempts}
-        errors = [error for item in rejected for error in item["errors"]]
+        errors = [error for item in attempt_rejected for error in item["errors"]]
         if not errors:
             errors = ["no claims were returned"]
-    numbered = _number(accepted)
-    # The exposed claims are from the last filter attempt. Earlier truncated
-    # replies are useful diagnostics, but must not make a successful repair
-    # look partial.
+    numbered = _number(merged)
+    # The exposed claims are every claim accepted by any attempt. A truncated last reply still marks the result as
+    # partial (incomplete); earlier truncated replies do not make a successful repair look partial.
     final_finish_reason = attempts[-1].get("finish_reason") if attempts else None
     status = "incomplete" if final_finish_reason not in (None, "stop") else (
         "filtered_empty" if not numbered and rejected else "completed_with_rejections" if rejected else "completed"
     )
     return {"claims": numbered, "rejected": rejected, "status": status, "attempts": attempts}
+
+
+def _span_key(claim: dict[str, Any]) -> tuple:
+    return tuple(tuple(span) for span in claim.get("source_ranges") or [])
+
+
+def _merge_claims(merged: list[dict[str, Any]], accepted: list[dict[str, Any]], stage: str) -> tuple[int, int]:
+    """Append ``accepted`` (one attempt's validated claims) to ``merged`` in their order, marking provenance.
+
+    A repair claim on exactly the same source span(s) as a claim an earlier attempt already accepted is a restatement
+    of that claim: the earlier claim and wording are kept and the repair copy is counted as a duplicate. Claims of one
+    attempt are never merged with each other (unchanged behaviour: e.g. a split compound or a context-bound variant of
+    one quote), and claims on different spans are never merged."""
+    earlier_spans = {_span_key(claim) for claim in merged}
+    added = duplicates = 0
+    for claim in accepted:
+        span = _span_key(claim)
+        if stage != "initial" and span and span in earlier_spans:
+            duplicates += 1
+            continue
+        merged.append({**claim, "extraction_attempt": stage})
+        added += 1
+    return added, duplicates
 
 
 def align_to_gold(gold: list[dict[str, Any]], predicted: list[dict[str, Any]]) -> dict[str, Any]:
