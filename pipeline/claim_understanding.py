@@ -55,6 +55,42 @@ def enabled(env: Mapping[str, str] | None = None) -> bool:
     return str((os.environ if env is None else env).get(ENV) or "off").strip().lower() in _ON
 
 
+# Experimental same-call semantic generation (Article/PDF extraction only). Effective only when BOTH flags are on;
+# then the extraction request uses the experimental prompt version and may carry a "claim_understanding" block.
+SEMANTIC_ENV = "FACTTHREAD_CLAIM_UNDERSTANDING_SEMANTIC"
+
+
+def semantic_generation_enabled(env: Mapping[str, str] | None = None) -> bool:
+    source = os.environ if env is None else env
+    return enabled(source) and str(source.get(SEMANTIC_ENV) or "off").strip().lower() in _ON
+
+
+# Size limits of one semantic block (all attempts of one article together). A block over a limit is not
+# truncated or partly used: it is set aside whole (status "oversized"); an entry over a per-entry limit is rejected.
+SEMANTIC_LIMITS = {"max_chars": 16_000, "max_claims": 12, "max_subclaims": 4, "max_subclaim_chars": 300,
+                   "max_context": 2, "max_entities": 6, "max_relations": 4}
+# Statuses of the semantic response as a whole (result["semantic_response"]["status"]).
+SEMANTIC_STATUSES = ("not_requested", "absent", "truncated", "malformed", "oversized", "rejected", "partial", "validated")
+# Statuses of the understanding result as a whole. "failed" never carries claims, so it cannot look successful.
+RESULT_STATUSES = ("ok", "partial", "failed")
+# Fields a model may report about its own output. They are kept for comparison only and never used.
+_SELF_REPORT_KEYS = frozenset({"grounding_status", "fidelity", "fidelity_status", "fidelity_warnings", "verified",
+                               "independently_verifiable", "decomposition_status", "confidence", "status", "complete",
+                               "is_grounded", "faithful"})
+# What each field_provenance value means (deliverable: deterministic vs model-generated).
+FIELD_ORIGINS = {
+    "deterministic": "computed by code from the source text; reproducible",
+    "deterministic_mentions_untyped": "capitalised mentions found by code; no entity type",
+    "deterministic_cues_only": "logical cue words found by code; no structure asserted",
+    "extraction": "model-generated in the extraction reply; its quote was checked as an exact source slice, "
+                  "its wording was not verified (fidelity_warnings compare it to the quote)",
+    "semantic_validated": "model-generated in the semantic block; its quotes, context spans and entities passed "
+                          "the deterministic grounding checks; its meaning is NOT independently verified",
+    "model_self_report": "the model's own statement about its output; kept for comparison, never used",
+    UNKNOWN: "not established",
+}
+
+
 # --------------------------------------------------------------------------- lexical cues (general English only)
 _WORD = re.compile(r"[A-Za-z0-9]+(?:[’'][A-Za-z]+)?")
 _STOP = extract_claims._EN_STOP | frozenset(
@@ -534,7 +570,10 @@ def fidelity(source: str, normalized: str, context_texts: list[str] | None = Non
                                   "the qualifier on a number (more than / about / at least ...) changed",
                                   value=value, source=sorted(q for q in quals if q),
                                   normalized=sorted(q for q in norm_values[value] if q)))
-    if len(_cues(_NEGATION, source)) != len(_cues(_NEGATION, normalized)) and (check_omission or _cues(_NEGATION, normalized)):
+    neg_src, neg_norm = _cues(_NEGATION, source), _cues(_NEGATION, normalized)
+    # for a part (subclaim) the negation counts when the negated words themselves are in the part's text
+    neg_scoped = any(_stems(source[c["end"]:c["end"] + 40]) & _stems(normalized) for c in neg_src)
+    if len(neg_src) != len(neg_norm) and (check_omission or neg_norm or neg_scoped):
         warnings.append(_warn("negation_changed", _MEANING, "negation differs between source and normalized claim",
                               source=[c["text"] for c in _cues(_NEGATION, source)],
                               normalized=[c["text"] for c in _cues(_NEGATION, normalized)]))
@@ -563,6 +602,12 @@ def fidelity(source: str, normalized: str, context_texts: list[str] | None = Non
             warnings.append(_warn("comparison_baseline_dropped", _MEANING,
                                   "the source compares against a baseline that the normalized claim leaves out",
                                   baseline=c["baseline"]))
+        elif not same:
+            before = re.findall(r"[A-Za-z]+", source[:c["start"]])[-1:]
+            if check_omission or (_stems(" ".join(before + [c["text"]])) & _stems(normalized)):
+                warnings.append(_warn("comparison_dropped", _MEANING,
+                                      "the source states a comparison; the normalized claim states it without one",
+                                      comparison=c["text"], baseline=c["baseline"]))
     src_attr = attribution(source)
     if src_attr["status"] == "attributed" and attribution(normalized)["status"] != "attributed" and check_omission:
         warnings.append(_warn("attribution_dropped", _MEANING, "the source attributes the statement; the normalized claim does not",
@@ -693,12 +738,22 @@ _SEMANTIC_CLAIM_KEYS = {"candidate_id", "ref", "source_quote", "assertion_kind",
 _SEMANTIC_SUB_KEYS = {"text", "source_quotes", "role", "asserted", "entities", "relations", "context", "ambiguities"}
 
 
-def validate_semantic(response: Any, text: str, parents: Mapping[str, list[list[int]]]) -> dict[str, Any]:
+def _parent_by_quote(text: str, parents: Mapping[str, list[list[int]]], quote: Any) -> str | None:
+    """The one extracted claim whose exact source text equals ``quote`` (None if none or several)."""
+    if not isinstance(quote, str) or not quote.strip():
+        return None
+    hits = [k for k, ranges in parents.items() if ranges and " ".join(text[a:b] for a, b in ranges) == quote]
+    return hits[0] if len(hits) == 1 else None
+
+
+def validate_semantic(response: Any, text: str, parents: Mapping[str, list[list[int]]], *,
+                      link_by_quote: bool = False, limits: Mapping[str, int] | None = None) -> dict[str, Any]:
     """Validate a semantic response against the source. Returns {claims: {ref: block}, errors: [...]}.
 
     A claim block with a hard error (unlocatable/ambiguous quote, quote outside its parent claim, bad shape)
     is rejected as a whole; soft problems (ungrounded entity, relation on unknown entity) drop that item."""
     result: dict[str, Any] = {"claims": {}, "errors": []}
+    limits = dict(SEMANTIC_LIMITS, **(limits or {}))
     if not isinstance(response, dict) or response.get("schema") != SEMANTIC_SCHEMA:
         result["errors"].append(f"semantic response must be an object with schema={SEMANTIC_SCHEMA!r}")
         return result
@@ -711,13 +766,30 @@ def validate_semantic(response: Any, text: str, parents: Mapping[str, list[list[
             continue
         ref = str(raw.get("candidate_id") if raw.get("candidate_id") is not None else raw.get("ref"))
         errors, notes = [], []
-        if ref not in parents and isinstance(raw.get("source_quote"), str):
-            located, _ = _resolve(text, raw["source_quote"])
-            ref = next((k for k, v in parents.items() if located and v and v[0] == located), ref)
+        quote_ref = _parent_by_quote(text, parents, raw.get("source_quote"))
+        if link_by_quote:
+            # model-side ids can differ from stored ids (extraction renumbers accepted claims): link by exact quote
+            if quote_ref is None:
+                result["errors"].append("semantic claim has no source_quote matching exactly one extracted claim")
+                continue
+            if raw.get("candidate_id") is not None and str(raw["candidate_id"]) != quote_ref:
+                notes.append(f"candidate_id {raw['candidate_id']!r} ignored; linked by source_quote to {quote_ref!r}")
+            ref = quote_ref
+        elif ref not in parents and quote_ref is not None:
+            ref = quote_ref
+        elif ref in parents and quote_ref is not None and quote_ref != ref:
+            result["errors"].append(f"semantic claim {ref!r}: candidate_id and source_quote name different claims")
+            continue
         if ref not in parents:
             result["errors"].append(f"semantic claim refers to unknown claim {ref!r}")
             continue
-        for key in set(raw) - _SEMANTIC_CLAIM_KEYS:
+        if ref in result["claims"]:
+            result["errors"].append(f"semantic claim {ref!r} appears more than once; the first entry is kept")
+            continue
+        self_report = {k: raw[k] for k in raw if k in _SELF_REPORT_KEYS}
+        if self_report:
+            notes.append("model self-report kept for comparison only; it is not used: " + ", ".join(sorted(self_report)))
+        for key in set(raw) - _SEMANTIC_CLAIM_KEYS - _SELF_REPORT_KEYS:
             notes.append(f"ignored unknown field {key!r}")
         operator = raw.get("logical_operator", UNKNOWN)
         if operator not in OPERATORS:
@@ -731,11 +803,26 @@ def validate_semantic(response: Any, text: str, parents: Mapping[str, list[list[
         if not isinstance(subs, list) or not subs:
             errors.append("subclaims must be a non-empty list")
             subs = []
+        if len(subs) > limits["max_subclaims"]:
+            errors.append(f"over_limit: {len(subs)} subclaims (max {limits['max_subclaims']})")
+            subs = []
         for i, sub in enumerate(subs):
             if not isinstance(sub, dict) or not str(sub.get("text") or "").strip():
                 errors.append(f"subclaim {i} has no text")
                 continue
-            for key in set(sub) - _SEMANTIC_SUB_KEYS:
+            if len(str(sub["text"])) > limits["max_subclaim_chars"]:
+                errors.append(f"over_limit: subclaim {i} text longer than {limits['max_subclaim_chars']} characters")
+                continue
+            if any(len(sub.get(k) or []) > limits[m] for k, m in (("context", "max_context"), ("entities", "max_entities"),
+                                                                    ("relations", "max_relations"))
+                   if isinstance(sub.get(k), list)):
+                errors.append(f"over_limit: subclaim {i} has too many context, entity or relation items")
+                continue
+            sub_report = {k: sub[k] for k in sub if k in _SELF_REPORT_KEYS}
+            if sub_report:
+                self_report.setdefault("subclaims", {})[str(i)] = sub_report
+                notes.append(f"subclaim {i}: model self-report kept for comparison only; not used")
+            for key in set(sub) - _SEMANTIC_SUB_KEYS - _SELF_REPORT_KEYS:
                 notes.append(f"subclaim {i}: ignored unknown field {key!r}")
             quotes = sub.get("source_quotes")
             if not isinstance(quotes, list) or not quotes:
@@ -800,6 +887,7 @@ def validate_semantic(response: Any, text: str, parents: Mapping[str, list[list[
         att = raw.get("attribution") if isinstance(raw.get("attribution"), dict) else None
         block = {"assertion_kind": kind, "logical_operator": operator if operator in OPERATORS else UNKNOWN,
                  "subclaims": subs_out, "attribution": att, "errors": errors, "notes": notes,
+                 "model_self_report": self_report or None,
                  "status": "rejected" if errors else "validated"}
         result["claims"][ref] = block
     return result
@@ -903,7 +991,8 @@ _RANK = {g: i for i, g in enumerate(GROUNDING)}
 # meaning-changing losses that the union of subclaims must not show (decomposition dropped a qualifier)
 _DROPS = frozenset({"quantifier_dropped", "superlative_dropped", "attribution_dropped", "analogy_literalized",
                     "normative_modality_dropped", "possibility_modality_dropped", "prediction_modality_dropped",
-                    "hedged_modality_dropped", "comparison_baseline_dropped", "numeric_qualifier_changed"})
+                    "hedged_modality_dropped", "comparison_baseline_dropped", "numeric_qualifier_changed",
+                    "comparison_dropped", "negation_changed"})
 
 
 def _carry_resolutions(whole: dict[str, Any], ranges: list[list[int]], subclaims: list[dict[str, Any]]) -> None:
@@ -1087,18 +1176,106 @@ def understand(text: str, claim: Mapping[str, Any], *, semantic: Mapping[str, An
         "fidelity_warnings": whole["fidelity_warnings"] + structure_warnings,
         "decomposition_status": status,
         "semantic": semantic_state,
+        "model_self_report": _compare_self_report(semantic, grounding, status, subclaims),
         "field_provenance": provenance,
     }
+
+
+def _compare_self_report(semantic: Mapping[str, Any] | None, grounding: str, decomposition: str,
+                         subclaims: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """What the model said about its own output next to what the deterministic checks found. The record's
+    statuses are always the deterministic ones; a disagreement is reported, never resolved in the model's favour."""
+    report = (semantic or {}).get("model_self_report") if semantic else None
+    if not report:
+        return None
+    disagreements = []
+    said = report.get("grounding_status")
+    if said is not None and said != grounding:
+        disagreements.append({"field": "grounding_status", "model": said, "deterministic": grounding})
+    said = report.get("decomposition_status")
+    if said is not None and said != decomposition:
+        disagreements.append({"field": "decomposition_status", "model": said, "deterministic": decomposition})
+    for key in ("verified", "independently_verifiable", "is_grounded", "faithful"):
+        if report.get(key) is True and grounding not in {"directly_grounded", "context_resolved"}:
+            disagreements.append({"field": key, "model": True, "deterministic": grounding})
+    for index, sub_report in (report.get("subclaims") or {}).items():
+        i = int(index)
+        if i < len(subclaims) and sub_report.get("grounding_status") not in (None, subclaims[i]["grounding_status"]):
+            disagreements.append({"field": f"subclaims[{i}].grounding_status", "model": sub_report["grounding_status"],
+                                  "deterministic": subclaims[i]["grounding_status"]})
+    return {"reported": report, "used": False, "disagreements": disagreements, "origin": "model_self_report"}
 
 
 def _clauses(quote: str) -> list[str]:
     return [p for p in re.split(r";|,\s+(?:and|but)\s+(?=[A-Z]|it\b|they\b)", quote) if p.strip()]
 
 
+def intake_semantic(block: Any, *, attempt: str | None = None, outcome_status: str | None = None,
+                    finish_reason: str | None = None, limits: Mapping[str, int] | None = None) -> dict[str, Any]:
+    """Classify the semantic block carried (or not) by ONE extraction reply, before any validation.
+
+    absent    : the reply has no block (deterministic understanding only)
+    truncated : the reply hit the output limit; nothing from it is used (the extraction already refuses it)
+    malformed : not an object of SEMANTIC_SCHEMA with a claims list
+    oversized : over SEMANTIC_LIMITS; set aside whole, never cut down to a part
+    accepted  : passed on to validate_semantic (which can still reject every entry)"""
+    import json as _json
+
+    limits = dict(SEMANTIC_LIMITS, **(limits or {}))
+    row: dict[str, Any] = {"attempt": attempt, "status": "accepted", "reason": None, "chars": None}
+    if outcome_status == "output_truncated" or finish_reason == "length":
+        row.update(status="truncated", reason="extraction reply truncated (finish_reason=length); nothing from it is used")
+        return row
+    if block is None:
+        row.update(status="absent", reason="the reply carries no claim_understanding block")
+        return row
+    try:
+        size = len(_json.dumps(block, ensure_ascii=False))
+    except (TypeError, ValueError):
+        row.update(status="malformed", reason="block is not JSON-serialisable")
+        return row
+    row["chars"] = size
+    if not isinstance(block, dict) or block.get("schema") != SEMANTIC_SCHEMA or not isinstance(block.get("claims"), list):
+        row.update(status="malformed", reason=f"block must be an object with schema={SEMANTIC_SCHEMA!r} and a claims list")
+        return row
+    if size > limits["max_chars"] or len(block["claims"]) > limits["max_claims"]:
+        row.update(status="oversized", reason=(f"{size} characters / {len(block['claims'])} claims over the limit "
+                                               f"({limits['max_chars']} / {limits['max_claims']}); set aside whole"))
+        return row
+    row["block"] = block
+    return row
+
+
+def combine_intakes(intakes: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """One semantic response from the accepted blocks of all attempts (initial, repair). The first entry for a
+    claim wins; validate_semantic reports later duplicates."""
+    accepted = [r["block"] for r in intakes if r.get("status") == "accepted" and r.get("block") is not None]
+    if not accepted:
+        return None
+    return {"schema": SEMANTIC_SCHEMA, "claims": [c for b in accepted for c in b["claims"]]}
+
+
+def failed_result(error: str, *, source_kind: str = "article") -> dict[str, Any]:
+    """The understanding layer itself failed. Carries no claims, so it can never look like a successful result;
+    candidates, verdicts and everything else stay exactly as they were."""
+    return {"schema_version": VERSION, "status": "failed", "source_kind": source_kind, "claims": [],
+            "errors": [{"candidate_id": None, "error": error}], "merged_duplicates": [], "uncovered_material_facts": [],
+            "semantic_response": {"status": "absent", "model_calls_added": 0}, "field_origins": FIELD_ORIGINS,
+            "note": "not a verdict; understanding failed and nothing was changed"}
+
+
 def understand_candidates(text: str, candidates: list[Mapping[str, Any]], *, semantic_response: Any = None,
                           document: dict | None = None, locate: Callable | None = None,
-                          source_kind: str = "article") -> dict[str, Any]:
-    """All candidates of one article. A semantic response is optional; without one the result is deterministic-only."""
+                          source_kind: str = "article", semantic_intake: list[dict[str, Any]] | None = None,
+                          link_by_quote: bool = False, semantic_requested: bool | None = None) -> dict[str, Any]:
+    """All candidates of one article. A semantic response is optional; without one the result is deterministic-only.
+
+    ``semantic_intake`` (from intake_semantic, one row per extraction reply) replaces ``semantic_response`` when
+    given. ``link_by_quote`` links semantic entries to claims by exact source quote (model-side ids are ignored)."""
+    intake_rows = None
+    if semantic_intake is not None:
+        intake_rows = [{k: v for k, v in r.items() if k != "block"} for r in semantic_intake]
+        semantic_response = combine_intakes(semantic_intake)
     parents = {}
     for c in candidates:
         ranges = [list(r) for r in c.get("source_ranges") or []]
@@ -1106,7 +1283,8 @@ def understand_candidates(text: str, candidates: list[Mapping[str, Any]], *, sem
             located, error = _resolve(text, str(c["source_quote"]))
             ranges = [] if error else [located]      # unlocatable quote: understand() reports it as an error
         parents[str(c.get("id"))] = ranges
-    validated = validate_semantic(semantic_response, text, parents) if semantic_response is not None else None
+    validated = (validate_semantic(semantic_response, text, parents, link_by_quote=link_by_quote)
+                 if semantic_response is not None else None)
     claims, errors = [], []
     for c in candidates:
         block = (validated or {}).get("claims", {}).get(str(c.get("id"))) if validated else None
@@ -1115,12 +1293,29 @@ def understand_candidates(text: str, candidates: list[Mapping[str, Any]], *, sem
         except ValueError as exc:
             errors.append({"candidate_id": c.get("id"), "error": str(exc)})
     claims, merged = dedupe(claims)
-    return {"schema_version": VERSION, "claims": claims, "errors": errors, "merged_duplicates": merged,
-            "uncovered_material_facts": uncovered_material_facts(text, candidates),
-            "semantic_response": ("absent" if semantic_response is None else
-                                  {"errors": validated["errors"], "claims_validated": sum(
-                                      1 for b in validated["claims"].values() if b["status"] == "validated"),
-                                   "claims_rejected": sum(1 for b in validated["claims"].values() if b["status"] == "rejected")})}
+    summary: dict[str, Any] = {"model_calls_added": 0}
+    if validated is None:
+        if intake_rows:
+            worst = [r["status"] for r in intake_rows if r["status"] != "absent"]
+            summary["status"] = worst[-1] if worst else "absent"
+        else:
+            summary["status"] = "not_requested" if semantic_requested is False else "absent"
+    else:
+        ok = sum(1 for b in validated["claims"].values() if b["status"] == "validated")
+        bad = sum(1 for b in validated["claims"].values() if b["status"] == "rejected")
+        set_aside = [r for r in intake_rows or [] if r["status"] in {"truncated", "malformed", "oversized"}]
+        summary.update(errors=validated["errors"], claims_validated=ok, claims_rejected=bad,
+                       status=("rejected" if ok == 0 else
+                               "partial" if bad or validated["errors"] or set_aside else "validated"))
+    summary["claims_with_validated_semantics"] = sum(1 for c in claims if c["semantic"]["status"] == "validated")
+    summary["claims_total"] = len(claims)
+    if intake_rows is not None:
+        summary["intake"] = intake_rows
+    return {"schema_version": VERSION, "status": "partial" if errors else "ok", "source_kind": source_kind,
+            "claims": claims, "errors": errors, "merged_duplicates": merged,
+            "uncovered_material_facts": uncovered_material_facts(text, candidates) if source_kind != "user_claim" else [],
+            "semantic_response": summary, "field_origins": FIELD_ORIGINS,
+            "note": "grounding and fidelity describe faithfulness to the source; they are not verdicts"}
 
 
 def uncovered_material_facts(text: str, candidates: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -1140,13 +1335,26 @@ def uncovered_material_facts(text: str, candidates: list[Mapping[str, Any]]) -> 
 
 
 def understand_user_claim(claim_text: str, *, semantic_response: Any = None) -> dict[str, Any]:
-    """A claim typed by the user: the claim itself is the source text; spans are offsets into it."""
+    """A claim typed by the user. There is no article: the typed text itself is the only source, spans are
+    offsets into that text (``span_basis: typed_text``), never into an article, and there are no pages.
+
+    No model is called. ``semantic_response`` is accepted only from a caller that already has one (a recorded
+    or synthetic response, or a future block of a request the check already makes); the product path passes
+    none, so typed claims get deterministic understanding only and ``model_calls_added`` is 0. A reference
+    the text leaves open ("it", "the company") stays requires_context: there is no context to resolve it."""
     stripped = (claim_text or "").strip()
     if not stripped:
         raise ValueError("empty claim")
     candidate = {"id": "u1", "source_quote": stripped, "source_ranges": [[0, len(stripped)]], "normalized_claim": stripped,
                  "fact_type": None}
-    return understand_candidates(stripped, [candidate], semantic_response=semantic_response, source_kind="user_claim")
+    result = understand_candidates(stripped, [candidate], semantic_response=semantic_response, source_kind="user_claim",
+                                   semantic_requested=semantic_response is not None)
+    result["span_basis"] = "typed_text"
+    for claim in result["claims"]:
+        claim["source"]["span_basis"] = "typed_text"
+        for sub in claim["atomic_subclaims"]:
+            sub.setdefault("source", {"kind": "user_claim", "span_basis": "typed_text"})
+    return result
 
 
 # --------------------------------------------------------------------------- supported logical aggregation
