@@ -766,15 +766,17 @@ class ArticleBook:
                 for candidate in candidates:
                     quote = str(candidate.get("source_quote") or "")
                     resolved_ranges = extract_claims._exact_quote_ranges(text, quote)
+                    fallback_kind = None
                     if not resolved_ranges:
-                        fallback_ranges = extract_claims._typographic_quote_ranges(text, quote)
+                        fallback_ranges, fallback_kind = extract_claims._fallback_quote_ranges(text, quote)
                         resolved_ranges = fallback_ranges if len(fallback_ranges) == 1 else []
                     if resolved_ranges:
                         exact_quote = text[slice(*resolved_ranges[0])]
                         if exact_quote != quote:
                             candidate["source_quote"] = exact_quote
                             notes = list(candidate.get("extraction_notes") or [])
-                            note = "引文与原文仅大小写/标点不同，已替换为原文精确片段"
+                            note = (extract_claims._QUOTE_WHITESPACE_NOTE if fallback_kind == "whitespace"
+                                    else extract_claims._QUOTE_TYPOGRAPHY_NOTE)
                             if note not in notes:
                                 notes.append(note)
                             candidate["extraction_notes"] = notes

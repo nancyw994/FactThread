@@ -157,6 +157,7 @@ _RELATIVE_NUMBER = re.compile(
 )
 _BASELINE_MARKER = re.compile(r"\b(?:than|compared (?:with|to)|relative to|versus|vs\.?|over the|from the)\b", re.IGNORECASE)
 _QUOTE_TYPOGRAPHY_NOTE = "引文与原文仅大小写/标点不同，已替换为原文精确片段"
+_QUOTE_WHITESPACE_NOTE = "引文与原文仅空白（换行/空格/制表符）不同，已替换为原文精确片段"
 _QUOTE_EQUIVALENTS = {
     '"': '[\"“”]', "“": '[\"“”]', "”": '[\"“”]',
     "'": "['‘’]", "‘": "['‘’]", "’": "['‘’]",
@@ -189,7 +190,57 @@ def find_quote_ranges(text: str, quote: str) -> list[list[int]]:
     if not isinstance(quote, str) or not quote:
         return []
     ranges = _exact_quote_ranges(text, quote)
-    return ranges if ranges else _typographic_quote_ranges(text, quote)
+    return ranges if ranges else _fallback_quote_ranges(text, quote)[0]
+
+
+def _fallback_quote_ranges(text: str, quote: str) -> tuple[list[list[int]], str | None]:
+    """After an exact miss: typographic positions, else whitespace-only positions (never both combined)."""
+    ranges = _typographic_quote_ranges(text, quote)
+    if ranges:
+        return ranges, "typography"
+    ranges = _whitespace_quote_ranges(text, quote)
+    return ranges, ("whitespace" if ranges else None)
+
+
+def _whitespace_quote_ranges(text: str, quote: str) -> list[list[int]]:
+    """Positions where the quote differs from the text only in whitespace runs.
+
+    Line breaks, repeated spaces and tabs (common in PDF text layers) collapse to one space on both
+    sides; every hit maps back to original offsets, so text[start:end] is the real passage. No word,
+    punctuation or order change is tolerated, and a hit must sit on word boundaries.
+    """
+    if not isinstance(quote, str):
+        return []
+    words = quote.split()
+    if not words:
+        return []
+    needle = " ".join(words)
+    squashed: list[str] = []
+    index: list[int] = []   # squashed position -> original offset
+    in_space = False
+    for offset, char in enumerate(text):
+        if char.isspace():
+            if not in_space:
+                squashed.append(" ")
+                index.append(offset)
+            in_space = True
+        else:
+            squashed.append(char)
+            index.append(offset)
+            in_space = False
+    haystack = "".join(squashed)
+    ranges: list[list[int]] = []
+    at = haystack.find(needle)
+    while at >= 0:
+        start, end = index[at], index[at + len(needle) - 1] + 1
+        before = text[start - 1] if start > 0 else ""
+        after = text[end] if end < len(text) else ""
+        on_boundary = not (needle[0].isalnum() and (before.isalnum() or before == "_")) and \
+            not (needle[-1].isalnum() and (after.isalnum() or after == "_"))
+        if on_boundary and text[start:end].split() == words:
+            ranges.append([start, end])
+        at = haystack.find(needle, at + 1)
+    return ranges
 
 
 def _exact_quote_ranges(text: str, quote: str) -> list[list[int]]:
@@ -248,7 +299,7 @@ def check_claim(text: str, claim: Any) -> list[str]:
     errors: list[str] = []
     quote = claim.get("source_quote") or ""
     if not _exact_quote_ranges(text, quote):
-        fallback_ranges = _typographic_quote_ranges(text, quote)
+        fallback_ranges, _ = _fallback_quote_ranges(text, quote)
         if not fallback_ranges:
             errors.append("source_quote is not in the article")
         elif len(fallback_ranges) > 1:
@@ -609,11 +660,13 @@ def expand_compound(claim: dict[str, Any]) -> list[dict[str, Any]]:
 def _finalize(article: str, claim: dict[str, Any]) -> dict[str, Any]:
     quote = claim["source_quote"]
     source_ranges = _exact_quote_ranges(article, quote)
+    fallback_kind = None
     if not source_ranges:
-        source_ranges = _typographic_quote_ranges(article, quote)
+        source_ranges, fallback_kind = _fallback_quote_ranges(article, quote)
         if len(source_ranges) > 1:
             raise ValueError("source_quote is ambiguous in the article")
     quote_was_adjusted = bool(source_ranges) and article[slice(*source_ranges[0])] != quote
+    adjust_note = _QUOTE_WHITESPACE_NOTE if fallback_kind == "whitespace" else _QUOTE_TYPOGRAPHY_NOTE
     if quote_was_adjusted:
         quote = article[slice(*source_ranges[0])]
     normalized = correct_attribution(quote, str(claim.get("normalized_claim") or quote).strip())
@@ -686,7 +739,7 @@ def _finalize(article: str, claim: dict[str, Any]) -> dict[str, Any]:
         "document_ref": document_ref,
         "missing_context": missing,
         "normalization_notes": normalization_notes,
-        "extraction_notes": ([_QUOTE_TYPOGRAPHY_NOTE] if quote_was_adjusted else []) + _quote_position_notes(article, source_ranges),
+        "extraction_notes": ([adjust_note] if quote_was_adjusted else []) + _quote_position_notes(article, source_ranges),
     }
 
 
