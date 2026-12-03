@@ -228,3 +228,95 @@ the exact-quote check; a malformed or oversized block on the first input; any re
 ledger delta that differs from the reported usage; any outbound call other than the provider. No claim checks,
 search or judge calls are part of it. A pass only means the interface works on two inputs; it is not a quality
 measure.
+
+## 9. SCU Semantic Generation Smoke Test — closed (t179u)
+
+The real smoke ran Article baseline and Article semantic only (4 requests; ledger 35 requests / 146,517 tokens
+afterwards). The PDF arms were not run and will not be. Recorded conclusions (Nancy, t179u):
+
+| Item | Result |
+|---|---|
+| Extraction completion | PASS |
+| Published provenance | PASS (every published quote an exact frozen slice) |
+| Semantic generation | FAIL — the optional block was absent in both Article semantic replies |
+| Atomic decomposition quality | NOT EVALUATED |
+| Shared-call architecture | REVISE |
+
+The failure shows that an *optional* appendix in the extraction reply was not produced. It is not evidence that the
+model lacks semantic understanding. Both SCU flags stay default off. Private artifacts (snapshots, raw replies,
+STOP/RESUME history, RUNSTATE) are kept unchanged outside the repository.
+
+## 10. Semantic Generation Architecture Comparison — built offline, switches off (NOT run)
+
+Code: `pipeline/claim_understanding_exp.py`; Arm B wiring and the Arm C request function in `web/articles.py`;
+prompts `config/prompts/claim_understanding_required_exp2.md` (Arm B) and
+`config/prompts/claim_understanding_batched_exp1.md` (Arm C); tests `tests/test_claim_understanding_exp.py`.
+Existing SCU schema, validation, grounding and UI are unchanged; both new arms convert their entries to
+`claim-understanding-semantic-1` and run the existing `validate_semantic` / `understand` checks.
+
+| Arm | Switch (default off) | Requests | What the model gets / returns |
+|---|---|---|---|
+| A optional same-call | `FACTTHREAD_CLAIM_UNDERSTANDING_SEMANTIC` (+ `FACTTHREAD_CLAIM_UNDERSTANDING`) | 0 extra | closed; real result kept (block absent ×2), summarised by `summarize_optional`, never called again |
+| B required same-call | `FACTTHREAD_SCU_EXP_REQUIRED_SEMANTIC` | 0 extra (inside extraction) | extraction prompt + required addendum; reply = `claims` then a required `claim_understanding` block (`claim-understanding-required-1`) |
+| C batched independent | `FACTTHREAD_SCU_EXP_BATCHED_UNDERSTANDING` | exactly 1 per article | fixed validated claims (id, exact quote, normalized claim) + merged article passages around them; returns `claim-understanding-batched-1` |
+
+B refuses to run together with Arm A (fail closed before any request). B or C on alone does not turn on the two SCU
+flags; the default path (all four off) sends the default prompt byte for byte and stores no understanding.
+
+**Shared ENTRY grammar.** One entry per claim, linked by id, in one of three forms: atomic
+(`"subclaims": []`, only for one proposition with nothing to resolve), structured (≤ 4 subclaims of ≤ 200
+characters, each with exact `source_quotes` inside the claim and ≤ 1 context item), or `not_processed` with a short
+reason. Entries never carry quotes or offsets of the claim itself: code fills the claim's quote from the stored
+candidate; spans and pages are computed by code. Fields that would change a claim (`source_quote`,
+`normalized_claim`, `source_ranges`, offsets, category, delete/merge/new) are ignored and listed as
+`alteration_attempts`; unknown ids (new claims) and duplicate ids are ignored and listed; self-report fields are
+ignored and listed.
+
+**Arm B coverage and missing state.** Per reply: `missing_required` (no block although required), `truncated`
+(finish_reason=length: the extraction itself already refuses the reply and makes no repair), `malformed`,
+`oversized` (> 16,000 characters, set aside whole), else `accepted`. Entries are linked to published candidates by
+the unique position of the reply claim's own quote (extraction renumbers claims); the first linked entry wins
+(initial before repair). Reply claims without an entry are listed.
+
+**Arm C batching.** One request for all claims; at most 30 claims and 12,000 context characters per batch; anything
+over is marked `not_sent_over_batch_limit` and is never sent in a second request. Context = the claim's sentence(s)
+plus 2 sentences before and 1 after, merged into passages. No offsets are sent. A defensive digest check raises if
+any candidate changed.
+
+**Two results, kept apart.** `deterministic_analysis_status` (from `understand_candidates`) and
+`semantic_generation` (status `complete` / `partial` / `failed` / block status, per-claim `coverage`). Per-claim
+states: `structured_validated` and `declared_atomic` count as generated; `structured_flagged_by_checks` (grounding
+passed but the code reports an omission, changed meaning, unsupported addition or open reference),
+`declared_atomic_disputed` (model says atomic, code sees a possible compound or open reference),
+`structured_rejected`, `declared_not_processed`, `missing` and `not_sent_over_batch_limit` do not. "Validated" means
+exact quotes and context spans and no code-detected qualifier loss; it is not semantic entailment and not a verdict.
+Offline probes showed the code catches dropped qualifiers, negation, swapped or added numbers, a dropped comparison
+half and dropped attribution, but not a wrong referent whose context quote contains the resolved words; it also
+flags some faithful splits (false positives), so a real comparison still needs manual semantic review.
+
+### Minimal real comparison (proposal — NOT executed, NOT authorized; needs a new GO)
+
+Input: the frozen Article range (sha256 `18025e19…54e5`, 2,126 characters) and, for Arm C, the 15 published
+Arm-1 baseline claims. This article is a consumed diagnostic sample from the closed smoke, not an independent
+evaluation set; results describe the interface on one input and are not a quality estimate. Arm A is not re-run.
+
+| Arm | Requests | Reservation ceil((system+user)/4)+4096 |
+|---|---|---|
+| B initial | 1 | ceil((12,002 + 2,423)/4) + 4,096 = 7,703 |
+| B repair (existing mechanism, only if quotes are rejected; 20-error bound) | 0–1 | 7,915 |
+| C batched | 1 | ceil((4,678 + 7,659)/4) + 4,096 = 7,181 |
+| Total | 2 expected, 3 max | 14,884 expected, 22,799 max |
+
+Same model (Cerebras gpt-oss-120b), temperature 0, reasoning low, completion cap 4,096, JSON object format, no
+paid route. New caps would be needed (the closed smoke's remaining budget is not reused). Stop at once on: 429 /
+5xx / timeout; empty content; finish_reason=length (record; for B it is an extraction failure of the shared call);
+any published quote not an exact frozen slice or any offset/page error; any candidate change in C; any request or
+token beyond the new cap or a ledger delta that differs from reported usage; any host other than the provider.
+
+Compare B and C (A = recorded absent) on: (1) semantic generation success (coverage states); (2) atomicity;
+(3) material fact coverage against a fact list written from the frozen text before reading replies; (4) context
+grounding (does the context span actually name the referent, not only share words); (5) semantic fidelity;
+(6) logical preservation (operator, asserted flags, comparison pairs); (7) unsupported additions; (8) token cost
+and latency (prompt, completion, reasoning, block share of completion; B's extraction headroom); (9) value for
+later Verification Planning (subclaims that would give a distinct, attributable search query). (3)–(7) and (9) are
+manual reviews; the code checks are inputs to that review, not its result.

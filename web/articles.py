@@ -18,6 +18,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import cancellation
 import claim_understanding
+import claim_understanding_exp
 import extract_claims
 import ingest_document
 import orchestrator
@@ -83,6 +84,8 @@ def extraction_prompt() -> str:
     """The extraction instructions. Default: the article-claims-v3 file exactly as before. Experimental semantic
     generation on: the same text plus the addendum, in the same single request (no extra call)."""
     base = PROMPT.read_text(encoding="utf-8")
+    if claim_understanding_exp.required_enabled():   # Arm B (default off): required semantic output, same request
+        return base.rstrip("\n") + "\n\n" + claim_understanding_exp.required_addendum()
     if not claim_understanding.semantic_generation_enabled():
         return base
     return base.rstrip("\n") + "\n\n" + SEMANTIC_PROMPT_ADDENDUM.read_text(encoding="utf-8")
@@ -125,6 +128,39 @@ def provider_extract(text: str, repair_errors: list[str] | None) -> dict[str, An
                           f"{'tokens' if budget.get('kind') == 'tokens' else 'requests'}: {budget.get('detail') or ''}）："
                           "请求没有发送给模型提供方。这不是提供方的速率限制（429）。")}
     return _provider_outcome(result, purpose)
+
+
+def provider_batched_understanding(text: str, candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    """Arm C (FACTTHREAD_SCU_EXP_BATCHED_UNDERSTANDING, default off): ONE request structuring already validated
+    candidates. Same model, response format, completion cap and reasoning setting as extraction. Nothing in the
+    product calls it; a private experiment runner does, on stored candidates. Off: refused before any request."""
+    if not claim_understanding_exp.batched_enabled():
+        raise RuntimeError(f"{claim_understanding_exp.BATCHED_ENV} is off; no batched understanding request is made")
+    import sys
+
+    scripts = str(ROOT / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import llm_client
+
+    llm_client.configure_providers(allow_openrouter_fallback=False, allow_paid=False)
+    payload = claim_understanding_exp.batched_input(text, candidates)
+    system = claim_understanding_exp.batched_prompt()
+    user = claim_understanding_exp.batched_user(payload)
+    outcome: dict[str, Any]
+    try:
+        with cancellation.labels(purpose="claim_understanding_batched"):
+            result = llm_client.ask_llm_usage(
+                {"instructions": system}, user, model=ARTICLE_MODEL, response_format=EXTRACTION_RESPONSE_FORMAT,
+                max_completion_tokens=EXTRACTION_MAX_COMPLETION_TOKENS, include_reasoning=True,
+                reasoning_effort=EXTRACTION_REASONING_EFFORT)
+        outcome = {"content": result.get("content"), "finish_reason": result.get("finish_reason"),
+                   "content_source": result.get("content_source", "content"),
+                   "provider_call": _provider_call(result, "claim_understanding_batched")}
+    except Exception as exc:  # noqa: BLE001 — recorded as request_failed; never retried, never a second request
+        outcome = {"status": "request_failed", "error": _safe_error(exc)}
+    return {"payload": payload, "outcome": outcome,
+            "understanding": claim_understanding_exp.understand_batched(text, candidates, payload, outcome)}
 
 
 def _local_budget_exhaustion(exc: BaseException) -> dict[str, Any] | None:
@@ -178,7 +214,8 @@ def _provider_outcome(result: dict[str, Any], purpose: str) -> dict[str, Any]:
                 "error": ("extraction reply has no answer content (content_source="
                           f"{result.get('content_source')}); reasoning text is not used as an extraction")}
     try:
-        parsed = _parse_extract(result["content"], skip_semantic=claim_understanding.semantic_generation_enabled())
+        parsed = _parse_extract(result["content"], skip_semantic=claim_understanding.semantic_generation_enabled()
+                                or claim_understanding_exp.required_enabled())
         parsed["finish_reason"] = finish_reason
         parsed["provider_call"] = call
         return parsed
@@ -243,7 +280,8 @@ def _parse_extract(raw: str, *, skip_semantic: bool = False) -> dict[str, Any]:
         except json.JSONDecodeError:
             continue
         if isinstance(value, dict) and isinstance(value.get("claims"), list):
-            if skip_semantic and value.get("schema") == claim_understanding.SEMANTIC_SCHEMA:
+            if skip_semantic and value.get("schema") in (claim_understanding.SEMANTIC_SCHEMA,
+                                                         claim_understanding_exp.REQUIRED_SCHEMA):
                 continue
             parsed.append(value)
             if skip_semantic:
@@ -271,6 +309,10 @@ def _extraction_fingerprint() -> str:
     if claim_understanding.semantic_generation_enabled():   # experimental prompt: never reuses a default extraction
         config["semantic_prompt_version"] = SEMANTIC_PROMPT_VERSION
         config["semantic_addendum_sha256"] = hashlib.sha256(SEMANTIC_PROMPT_ADDENDUM.read_bytes()).hexdigest()
+    if claim_understanding_exp.required_enabled():   # Arm B: never reuses a default or Arm A extraction
+        config["required_prompt_version"] = claim_understanding_exp.REQUIRED_PROMPT_VERSION
+        config["required_addendum_sha256"] = hashlib.sha256(
+            claim_understanding_exp.REQUIRED_PROMPT_ADDENDUM.read_bytes()).hexdigest()
     return hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -570,14 +612,28 @@ class ArticleBook:
         # FACTTHREAD_CLAIM_UNDERSTANDING_SEMANTIC too (experimental prompt) is a "claim_understanding" block of
         # an extraction reply taken in; it is classified per reply (absent / truncated / malformed / oversized)
         # and then validated against the article. Without it, understanding is deterministic only.
-        understanding = claim_understanding.enabled()
+        # Arm B (FACTTHREAD_SCU_EXP_REQUIRED_SEMANTIC, default off, independent of the two flags above): the same
+        # single request asks for a required block; each reply's block is classified (missing_required / truncated /
+        # malformed / oversized) and its entries are linked to published candidates by quote position.
+        required = claim_understanding_exp.required_enabled()
+        understanding = claim_understanding.enabled() or required
         semantic = claim_understanding.semantic_generation_enabled()
         intake: list[dict[str, Any]] = []
         complete = self.extract_complete
         if understanding:
             def complete(text: str, repair: Any, _inner: Callable[..., Any] = self.extract_complete) -> Any:
                 outcome = _inner(text, repair)
-                if semantic:
+                if required:
+                    try:
+                        row = outcome if isinstance(outcome, dict) else {}
+                        intake.append(claim_understanding_exp.intake_required(
+                            row.get("claim_understanding"), row.get("claims"), attempt="repair" if repair else "initial",
+                            outcome_status=row.get("status"), finish_reason=row.get("finish_reason")))
+                    except Exception:  # noqa: BLE001 — never affects the extraction outcome
+                        security.log_exception()
+                        intake.append({"attempt": "repair" if repair else "initial", "status": "malformed",
+                                       "reason": "required intake failed; nothing from this reply is used", "chars": None})
+                elif semantic:
                     try:
                         row = outcome if isinstance(outcome, dict) else {}
                         intake.append(claim_understanding.intake_semantic(
@@ -611,7 +667,10 @@ class ArticleBook:
                 article["error"] = _safe_error(RuntimeError(str(extracted.get("error") or extraction_status)))
             self._save(article)
             return
-        understood = self._understand(article, candidates, intake if semantic else None) if understanding else None
+        if required:
+            understood = self._understand_required(article, candidates, intake)
+        else:
+            understood = self._understand(article, candidates, intake if semantic else None) if understanding else None
         with self.lock:
             if understood is not None:
                 article["claim_understanding"] = understood   # set before the status flips, never after
@@ -637,6 +696,18 @@ class ArticleBook:
                 article["text"], candidates, document=article.get("source_document"), locate=ingest_document.locate,
                 semantic_intake=intake, link_by_quote=intake is not None, semantic_requested=intake is not None)
             result["prompt_version"] = SEMANTIC_PROMPT_VERSION if intake is not None else PROMPT_VERSION
+        except Exception as exc:  # noqa: BLE001 — experimental layer: extraction result stands without it
+            security.log_exception()
+            result = claim_understanding.failed_result(_safe_error(exc))
+        return result
+
+    def _understand_required(self, article: dict[str, Any], candidates: list[dict[str, Any]],
+                             intake: list[dict[str, Any]]) -> dict[str, Any]:
+        """Arm B: structured claims next to the candidates (never replacing them); failure stores status failed."""
+        try:
+            result = claim_understanding_exp.understand_required(
+                article["text"], candidates, intake, document=article.get("source_document"), locate=ingest_document.locate)
+            result["prompt_version"] = claim_understanding_exp.REQUIRED_PROMPT_VERSION
         except Exception as exc:  # noqa: BLE001 — experimental layer: extraction result stands without it
             security.log_exception()
             result = claim_understanding.failed_result(_safe_error(exc))

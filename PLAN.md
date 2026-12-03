@@ -228,6 +228,17 @@ but never used. Tests: `tests/test_claim_understanding_product_paths.py` (synthe
 `tests/test_claim_understanding_recorded.py` (saved real smoke replies; private files, skipped elsewhere). Smoke test
 proposal and stop conditions in `docs/CLAIM_UNDERSTANDING_V1.md` §8; not run. No model call was made.
 
+## Slice 21c — SCU smoke closed; Semantic Generation Architecture Comparison — **built offline, switches off** (2026-12-03)
+
+Smoke closed (t179u): extraction completion PASS, published provenance PASS, semantic generation FAIL (optional
+block absent in both Article semantic replies; not evidence the model lacks semantic understanding), atomic
+decomposition NOT EVALUATED, shared-call architecture REVISE. PDF arms not run. Two new experimental interfaces in
+`pipeline/claim_understanding_exp.py`: Arm B required semantic output inside the extraction request
+(`FACTTHREAD_SCU_EXP_REQUIRED_SEMANTIC`) and Arm C one batched understanding request over already validated claims
+(`FACTTHREAD_SCU_EXP_BATCHED_UNDERSTANDING`); both default off, existing SCU schema/validation/UI unchanged. Offline
+tests with synthetic replies only. Minimal real comparison proposed in `docs/CLAIM_UNDERSTANDING_V1.md` §10; not run,
+not authorized. No model call was made.
+
 ## Open decisions for Nancy
 
 1. (Resolved: the skeptic / multi-passage A/B ran on the free tier, results in `docs/evaluation.md` §3A.7.) Whether to label a larger confirmation set for the rescue rule S5. **Resolved: Nancy labelled the 40-claim held-out set; the Slice 7 iterative gain was confirmed (§3A.9b) and the flag stays default-on. The set is consumed for that decision.**
