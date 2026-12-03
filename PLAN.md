@@ -190,6 +190,32 @@ Done: Nancy labelled all 40 (12 supported / 14 refuted / 14 insufficient_evidenc
 
 `FACTTHREAD_PASSAGE_COVERAGE` (claim-level `passage-coverage-2`) passed its pre-registered offline gate (§3A.9f amendment). `data/dev/eval/fresh_set_v4/` holds the 40-claim blind sheet (10 twin pairs, 3 supported + 3 refuted singles, 14 insufficient-evidence), the protocol is in §3A.9g, and `eval_hard.py --set fresh_set_v4 --systems iterative,iterative_coverage` is wired but refuses to run until the sheet validates. This is the last attempt in this direction: failing the six-part rule drops it. Nothing has been run live.
 
+## Extraction Reliability Sprint — **closed** (2026-12-03)
+
+Accepted local commits `5aed925` (claims accumulate across the initial extraction and its single repair; a failed,
+truncated or shorter repair never removes accepted claims; `extraction_attempt` provenance) and `31d2441` (quotes that
+differ from the source only in whitespace are aligned to exact original offsets; ambiguous hits rejected). Recorded
+smoke test (Private Alpha `extraction-smoke`, 4 live arms, real ledger 31 requests / 129,743 tokens, unchanged since):
+medium reasoning truncated (no extraction); low reasoning extracted. Offline replay of the recorded responses through
+the product path, before → after: Voyager low 8 → 8, Webb low 2 → 7, NIST PDF low 1 → 8; every published quote is an
+exact source slice with correct pages. Decisions: low reasoning stays an **adoption candidate**; the global default is
+**not** changed. Known limitation carried forward: cross-attempt deduplication is by identical source span only (the
+earlier wording wins on a shared span), which is not claim identity — to be replaced by structured claim identity
+(Slice 21). Fidelity findings from the recorded claims (added reference points, an analogy stated literally, omitted
+figures, unsplit compounds, list-item fragments stated as assertions, unchecked pronoun resolution, normative language
+labelled opinion) were recorded privately as design input and are used only as development examples. Historical
+outputs, frozen documents, gold labels and evaluation records are untouched.
+
+## Slice 21 — Structured Claim Understanding V1 — **built offline, flag off** (2026-12-03)
+
+`pipeline/claim_understanding.py` behind `FACTTHREAD_CLAIM_UNDERSTANDING` (default off), design in
+`docs/CLAIM_UNDERSTANDING_V1.md`. Typed structured claims (spans, subclaims, entities/relations, time, quantities,
+scope words, negation, modality, analogy, attribution, context dependencies, logical structure, grounding status,
+fidelity warnings, decomposition status); deterministic validation, identity, dedup, provenance and logical
+aggregation; one optional semantic response (synthetic or recorded now; later a block of the extraction reply, so no
+extra request). Development set `tests/fixtures/claim_understanding_dev_v1.json` (synthetic, not an evaluation set).
+No model call was made. Verification Planner and Claim-Evidence Mapping not started.
+
 ## Open decisions for Nancy
 
 1. (Resolved: the skeptic / multi-passage A/B ran on the free tier, results in `docs/evaluation.md` §3A.7.) Whether to label a larger confirmation set for the rescue rule S5. **Resolved: Nancy labelled the 40-claim held-out set; the Slice 7 iterative gain was confirmed (§3A.9b) and the flag stays default-on. The set is consumed for that decision.**
