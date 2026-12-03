@@ -109,7 +109,7 @@ class GuardTests(unittest.TestCase):
         over = {**self.ENV, "FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS": "100001"}
         self.assertTrue(any("may not exceed 100000 in phase 1" in p for p in ag.errors(over, port=8220)))
         self.assertEqual(ag.errors({**self.ENV, "FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS": "99999"}, port=8220), [])
-        later = {**self.ENV, "FACTTHREAD_ALPHA_PHASE": "2", "FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS": "250000"}
+        later = {**self.ENV, "FACTTHREAD_ALPHA_PHASE": "3", "FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS": "250000"}
         self.assertEqual(ag.errors(later, port=8220), [])
 
     def test_session_record_carries_the_cap(self) -> None:

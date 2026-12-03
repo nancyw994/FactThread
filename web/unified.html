@@ -362,7 +362,7 @@
   function stepsHtml(stages, withStatus) {
     const names = [["search", "Searching"], ["fetch", "Reading pages"], ["judge", "Weighing evidence"]];
     return `<div class="steps">${names.map(([k, l]) => { const s = (stages || {})[k] || {}; const st = s.status;
-      const cls = st === "ok" || st === "completed" ? "done" : st === "running" ? "active" : st === "error" || st === "failed" ? "fail" : st === "cancelled" ? "cancelled" : "";
+      const cls = st === "ok" || st === "completed" ? "done" : st === "running" ? "active" : st === "error" || st === "failed" || st === "stopped" || st === "budget_exhausted" ? "fail" : st === "cancelled" ? "cancelled" : "";
       const word = !withStatus ? "" : st === "cancelled" ? " · cancelled" : st === "unknown" ? " · not recorded" : (!st || st === "not_run") ? " · not started" : cls === "done" ? " · done" : " · " + st;
       return `<span class="step ${cls}" data-stage="${k}" data-status="${esc(st || "not_run")}"><span class="dot"></span>${l}${esc(word)}</span>`; }).join("")}</div>`;
   }
@@ -398,11 +398,13 @@
     } else {
       const judge = ((v.stages || {}).judge || {}).status;
       const limited = v.status === "rate_limited" || judge === "rate_limited";
-      const msg = v.error || v.status_note || ("The check ended with status “" + (v.status || "unknown") + "”" + (judge ? ", judge: " + judge : "") + ".");
+      const stopped = judge === "stopped";   // a persisted scheduler stop (provider 429 / 5xx / timeout): shown with its reason
+      const stopDetail = stopped ? ((v.budget_exhausted || {}).detail || "") : "";
+      const msg = stopped ? "Stopped: " + (stopDetail || "the scheduler stopped after a provider error") + ". No further model request is sent, also after a restart; nothing is retried or switched to another model, and this is not a verdict on the claim." : v.error || v.status_note || ("The check ended with status “" + (v.status || "unknown") + "”" + (judge ? ", judge: " + judge : "") + ".");
       const when = v.retry_at ? new Date(typeof v.retry_at === "number" ? v.retry_at * 1000 : v.retry_at) : null;
-      inner = `<div class="card err">${label}<div class="row"><span class="err-title">${item.cancelRequested ? "Cancel requested — the request already in flight ended without a verdict" : limited ? "Rate limited — no verdict yet" : "The check did not finish"}</span>${state.offline ? `<span class="simtag">SIMULATED</span>` : ""}</div><div class="claim">${esc(v.claim || "")}</div>
-        <div class="small">${esc(msg)}${limited ? " The evidence read so far is saved; nothing is resent automatically." : ""}</div>${when && !isNaN(when) ? `<div class="tiny muted">Earliest retry: ${esc(when.toLocaleTimeString())}</div>` : ""}
-        ${stepsHtml(v.stages)}<div class="opts"><button class="btn" data-act="retry">Retry</button></div></div>`;
+      inner = `<div class="card err">${label}<div class="row"><span class="err-title">${item.cancelRequested ? "Cancel requested — the request already in flight ended without a verdict" : stopped ? "Stopped — no verdict yet" : limited ? "Rate limited — no verdict yet" : "The check did not finish"}</span>${state.offline ? `<span class="simtag">SIMULATED</span>` : ""}</div><div class="claim">${esc(v.claim || "")}</div>
+        <div class="small">${esc(msg)}${limited && !stopped ? " The evidence read so far is saved; nothing is resent automatically." : ""}</div>${when && !isNaN(when) ? `<div class="tiny muted">Earliest retry: ${esc(when.toLocaleTimeString())}</div>` : ""}
+        ${stepsHtml(v.stages)}${stopped ? "" : `<div class="opts"><button class="btn" data-act="retry">Retry</button></div>`}</div>`;
     }
     return botWrap(inner, item.uid);
   }

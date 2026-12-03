@@ -21,6 +21,10 @@ Design
 * 429 / retry-after    never retried automatically. Policy ``stop`` (default, for experiments: the run stops and
                        reports) or ``park`` (product: no call starts before ``retry_at``; the caller shows "rate
                        limited, retry at ..." and resumes explicitly). No paid fallback, no provider switch.
+* provider 5xx/timeout Policy ``on_server_error`` ``stop`` (default ``continue`` keeps the old behaviour; the Private Alpha forces ``stop``): a provider 5xx or a
+                       timeout is never retried and ALSO stops the scheduler exactly like a 429 stop: ``stopped`` is
+                       persisted in the ledger, every later request returns ``stopped`` (in-process and after a
+                       restart) until an explicit ``resume()``. It does not depend on any external poller.
 * timeout              ``send`` gets ``timeout=`` (the HTTP client should honour it) and the scheduler also enforces a
                        hard deadline in a worker thread; a late answer is discarded. Tokens stay charged.
 * cancellation         ``pipeline/cancellation.Token``: checked before queueing, while waiting (sleeps in slices)
@@ -105,6 +109,7 @@ class Limits:
     max_tokens: int | None = None         # cumulative token budget (persisted); TPD is a refilling bucket, this is not
     on_rate_limit: str = "stop"           # stop | park
     default_park_s: float = 60.0          # park time when a 429 carries no retry-after
+    on_server_error: str = "continue"     # stop | continue: with stop, a provider 5xx or a timeout stops the scheduler (persisted); the alpha forces stop
 
     def __post_init__(self) -> None:
         for name in ("rpm", "tpm", "rpd", "tpd"):
@@ -123,12 +128,15 @@ class Limits:
             raise ValueError("max_tokens must be >= 0")
         if self.on_rate_limit not in ("stop", "park"):
             raise ValueError("on_rate_limit must be 'stop' or 'park'")
+        if self.on_server_error not in ("stop", "continue"):
+            raise ValueError("on_server_error must be 'stop' or 'continue'")
 
 
 _ENV_FIELDS = {"RPM": ("rpm", float), "TPM": ("tpm", float), "RPD": ("rpd", float), "TPD": ("tpd", float),
                "SAFETY": ("safety", float), "BURST": ("burst", float), "TIMEOUT_S": ("request_timeout_s", float),
                "MAX_WAIT_S": ("max_wait_s", float), "MAX_REQUESTS": ("max_requests", int), "MAX_TOKENS": ("max_tokens", int),
-               "ON_RATE_LIMIT": ("on_rate_limit", str), "DEFAULT_PARK_S": ("default_park_s", float)}
+               "ON_RATE_LIMIT": ("on_rate_limit", str), "DEFAULT_PARK_S": ("default_park_s", float),
+               "ON_SERVER_ERROR": ("on_server_error", str)}
 
 
 def limits_for(provider: str, env: Mapping[str, str] | None = None, **overrides: Any) -> Limits:
@@ -398,6 +406,17 @@ def _rate_limit_error(exc: BaseException) -> tuple[bool, float | None]:
     return is_429, retry
 
 
+def server_error_status(exc: BaseException) -> int | None:
+    """The provider's 5xx status carried by an error (HTTP status attribute, the response's, or the SDK's
+    InternalServerError), else None. A 429, a 4xx or a non-HTTP error is not a 5xx."""
+    for source in (exc, getattr(exc, "response", None)):
+        for name in ("status_code", "status"):
+            value = getattr(source, name, None)
+            if isinstance(value, int) and not isinstance(value, bool) and 500 <= value <= 599:
+                return value
+    return 500 if type(exc).__name__ == "InternalServerError" else None
+
+
 class Scheduler:
     """One scheduler per (provider, model). ``submit`` blocks until the call may start, runs ``send`` and returns
     an ``Outcome``; it never raises for provider errors (``cancellation.Cancelled`` is turned into a status too)."""
@@ -453,6 +472,15 @@ class Scheduler:
 
     def _too_large(self, tokens: int) -> bool:
         return any(tokens > b.capacity for b in self.token_buckets) or any(p.too_large(tokens) for p in self.shared)
+
+    def _stopped_detail(self) -> str:
+        """Why the scheduler refuses every request (kept in the ledger entry of each refused request)."""
+        reason = str(self.stopped or "")
+        kind = reason.split(":", 1)[0]
+        what = {"rate_limited": "a provider 429", "server_error": "a provider 5xx error",
+                "timeout": "a provider timeout"}.get(kind, "an earlier stop")
+        return (f"stopped after {what} ({reason}); the stop is saved in the ledger and survives a restart; "
+                f"no model request was sent")
 
     def _too_large_detail(self, tokens: int) -> str:
         """Fail fast (Private Alpha preflight D): a request whose estimate can never fit a token bucket is refused at
@@ -547,7 +575,8 @@ class Scheduler:
                     if blocked:
                         status, retry_at = blocked
                         detail = (self._too_large_detail(tokens) if status == "too_large"
-                                  else self._budget_detail(tokens) if status == "budget_exhausted" else "")
+                                  else self._budget_detail(tokens) if status == "budget_exhausted"
+                                  else self._stopped_detail() if status == "stopped" else "")
                         return self._record(Outcome(rid, status, waited_s=now - start, retry_at=retry_at,
                                                     detail=detail))
                     if wait <= 0:
@@ -608,8 +637,9 @@ class Scheduler:
         finished = done.wait(timeout)
         latency = self._clock() - sent_at
         if not finished:
+            stop = self._stop_on_server_error(f"timeout:{rid}")
             return Outcome(rid, "timeout", waited_s=waited, latency_s=latency, tokens_charged=tokens,
-                           detail=f"no answer within {timeout:g}s; a late answer is discarded",
+                           detail=f"no answer within {timeout:g}s; a late answer is discarded" + stop,
                            error=TimeoutError(f"no answer within {timeout:g}s"))
         if token is not None and token.is_set():
             # the request was sent and stays charged; the provider's real outcome is kept in ``detail``
@@ -625,6 +655,15 @@ class Scheduler:
                 out = self._on_429(rid, waited, latency, tokens, retry)
                 out.error = exc
                 return out
+            code = server_error_status(exc)
+            if code is not None:
+                stop = self._stop_on_server_error(f"server_error:{rid}")
+                return Outcome(rid, "error", waited_s=waited, latency_s=latency, tokens_charged=tokens,
+                               detail=f"{type(exc).__name__}: provider 5xx (HTTP {code}); not retried" + stop, error=exc)
+            if provider_status(box) == "timeout":   # the SDK's own timeout (e.g. APITimeoutError)
+                stop = self._stop_on_server_error(f"timeout:{rid}")
+                return Outcome(rid, "timeout", waited_s=waited, latency_s=latency, tokens_charged=tokens,
+                               detail=f"{type(exc).__name__}: provider timeout; not retried" + stop, error=exc)
             return Outcome(rid, "error", waited_s=waited, latency_s=latency, tokens_charged=tokens,
                            detail=type(exc).__name__, error=exc)
         result = box.get("result")
@@ -641,6 +680,17 @@ class Scheduler:
             for pool in self.shared:
                 pool.settle(used - tokens)
         return Outcome(rid, "ok", result=result, waited_s=waited, latency_s=latency, tokens_charged=charged)
+
+    def _stop_on_server_error(self, reason: str) -> str:
+        """Provider 5xx / timeout: enter the same persistent ``stopped`` state a 429 stop uses (the caller's ``_record``
+        writes it to the ledger). Returns a detail suffix; empty when the policy is ``continue``."""
+        if self.limits.on_server_error != "stop":
+            return ""
+        with self._lock:
+            if not self.stopped:
+                self.stopped = reason
+            self._persist()   # saved before anything else can be admitted or the process can restart
+        return " (policy stop: no further model request will be sent)"
 
     def _on_429(self, rid: str, waited: float, latency: float, tokens: int, retry: float | None) -> Outcome:
         with self._lock:

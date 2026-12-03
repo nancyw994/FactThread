@@ -32,6 +32,17 @@ class Token:
         self._event = threading.Event()
         self.reason: str | None = None
         self.labels: dict = {}   # request-accounting labels for this run (e.g. run_id); never secrets
+        self.force_fresh = False   # per-run option: the first read of each URL in this run is a live fetch, never a cached copy
+        self._fresh: set[str] = set()
+        self._fresh_lock = threading.Lock()
+
+    def needs_fresh(self, url: str) -> bool:
+        with self._fresh_lock:
+            return url not in self._fresh
+
+    def mark_fresh(self, url: str) -> None:
+        with self._fresh_lock:
+            self._fresh.add(url)
 
     def cancel(self, reason: str = "user") -> None:
         self.reason = reason

@@ -640,6 +640,8 @@ def scheduler_for(provider: str, model: str, key_name: str | None = None):
             pname = re.sub(r"[^A-Z0-9]", "_", provider.upper())
             if not (os.environ.get("FACTTHREAD_SCHED_ON_RATE_LIMIT") or os.environ.get(f"FACTTHREAD_SCHED_{pname}_ON_RATE_LIMIT")):
                 limits = dataclasses.replace(limits, on_rate_limit="park")  # a server parks; experiments set stop
+            if _flag("FACTTHREAD_ALPHA"):   # Private Alpha: a provider 5xx or timeout always stops (persisted); not configurable
+                limits = dataclasses.replace(limits, on_server_error="stop")
             state_dir = (os.environ.get(SCHEDULER_STATE_DIR_ENV) or "").strip()
             state_path = None
             if state_dir:
@@ -681,6 +683,13 @@ def _scheduled_send(target: dict, send, estimate: int | None):
         return out.result
     if out.status == "cancelled":
         raise cancellation.cancelled_with(_provider_from_detail(out.detail))
+    if out.status in ("error", "timeout") and sched.stopped and str(sched.stopped).endswith(":" + request.request_id):
+        # this very request (provider 5xx / timeout) stopped the scheduler: shown as a stop, never retried or switched
+        error = RateLimited(f"Scheduler: stopped ({out.detail})")
+        error.__cause__ = out.error
+        error.factthread_budget_exhausted = {"kind": "stopped", "detail": str(out.detail or "")}
+        error.factthread_no_fallback = True
+        raise error
     if out.status == "error" and out.error is not None:
         raise out.error  # existing fallback rules decide what happens next
     if out.status in ("rate_limited", "parked", "stopped", "budget_exhausted", "max_wait_exceeded"):
@@ -691,6 +700,8 @@ def _scheduled_send(target: dict, send, estimate: int | None):
         if out.status == "budget_exhausted":   # a local cumulative budget, not a provider limit: shown as such
             error.factthread_budget_exhausted = {
                 "kind": "tokens" if str(out.detail).startswith("token") else "requests", "detail": str(out.detail or "")}
+        elif out.status == "stopped":   # a persisted stop (429 / 5xx / timeout): not retryable, shown with its reason
+            error.factthread_budget_exhausted = {"kind": "stopped", "detail": str(out.detail or "")}
     elif out.status == "too_large":   # never fits the token budget: fail fast, no fallback, no retry
         error = RequestTooLarge(f"Scheduler: too_large ({out.detail})")
     else:  # timeout, unknown_needs_resolution, abandoned, provider_mismatch

@@ -67,8 +67,8 @@ class GuardRuleTests(unittest.TestCase):
             self.assertNotEqual(ag.errors(env, port=8220), [], name)
 
     def test_adaptive_only_in_phase_2_with_its_own_authorization(self) -> None:
-        env = {**REAL, "FACTTHREAD_ALPHA_PHASE": "2", "FACTTHREAD_ADAPTIVE_READING": "1",
-               "FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED": "1"}
+        env = {**REAL, "FACTTHREAD_ALPHA_PHASE": "2", "FACTTHREAD_ALPHA_SUBPHASE": "2B-authorized",
+               "FACTTHREAD_ADAPTIVE_READING": "1", "FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED": "1"}
         self.assertEqual(ag.errors(env, port=8220), [])
 
     def test_port_and_production_root(self) -> None:

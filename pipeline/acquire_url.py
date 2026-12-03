@@ -47,7 +47,11 @@ LEGACY_CACHE = ROOT / "data" / "dev" / "url" / "cache"   # dev/eval default; tes
 PAGE_CACHE_DIR_ENV = "FACTTHREAD_PAGE_CACHE_DIR"
 EVIDENCE_MODE_ENV = "FACTTHREAD_EVIDENCE_MODE"
 EVIDENCE_MODES = frozenset({"live"})
-ACQUISITION_VERSION = "acquisition-1"
+ACQUISITION_VERSION = "acquisition-2"
+SESSION_ID_ENV = "FACTTHREAD_ALPHA_SESSION_ID"   # set by the check server for the authorized alpha session; recorded, never trusted
+EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+CLOCK_SKEW_S = 300.0
 CACHE_MARKER = "EVIDENCE_CACHE.json"
 _cache_env = os.environ.get(PAGE_CACHE_DIR_ENV, "").strip()
 CACHE = Path(_cache_env).expanduser() if _cache_env else LEGACY_CACHE
@@ -88,6 +92,9 @@ def fetch_page(url: str, *, getter: Callable[[str], dict[str, Any]] | None = Non
         return _page(original, final_url, fetched_at, status, "", truncated, "empty_body", "The response had no text.", title=title)
     fetch_status = "truncated" if truncated else "ok"
     page = _page(original, final_url, fetched_at, status, body, truncated, fetch_status, None, title=title)
+    if evidence_mode():   # provenance hash of the response text this process actually received (never supplied by a caller)
+        page["raw_sha256"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        page["raw_chars"] = len(raw)
     import injection
     page["injection"] = injection.scan(raw=raw, visible=body)
     return page
@@ -489,7 +496,20 @@ def _acquisition(page: dict[str, Any], url: str, getter: Callable[[str], dict[st
     getter: tests, offline fixtures, synthetic corpora). Kept with the copy; never inferred later."""
     return {"version": ACQUISITION_VERSION, "mode": "live" if getter is None else "injected",
             "evidence_mode": evidence_mode(), "url": url, "fetched_at": page.get("fetched_at"),
-            "content_sha256": page.get("content_sha256")}
+            "content_sha256": page.get("content_sha256"), "raw_sha256": page.get("raw_sha256"),
+            "acquisition": "live_fetch" if getter is None else "injected_fetch",
+            "session": os.environ.get(SESSION_ID_ENV) or None}
+
+
+def acquisition_use(state: str, acq: Any) -> str | None:
+    """How a page was obtained *for this read*: ``live_fetch`` (this read fetched it over the network),
+    ``verified_live_cache_hit`` (a saved copy whose live acquisition record was verified at read time was reused),
+    ``injected_fetch`` (a caller-supplied getter) or None (no evidence mode, nothing recorded)."""
+    if not isinstance(acq, dict):
+        return None
+    if state == "hit":
+        return "verified_live_cache_hit"
+    return "live_fetch" if acq.get("mode") == "live" else "injected_fetch"
 
 
 def acquisition_problem(page: Any, url: str, mode: str | None) -> str | None:
@@ -510,9 +530,29 @@ def acquisition_problem(page: Any, url: str, mode: str | None) -> str | None:
     body_hash = hashlib.sha256(str(page.get("body") or "").encode("utf-8")).hexdigest()
     if acq.get("content_sha256") != page.get("content_sha256") or body_hash != page.get("content_sha256"):
         return "content hash does not match the acquisition record"
+    # a provenance hash must come from bytes this process fetched: well-formed, not a placeholder, and recorded twice
+    # (extracted text and the response text) by the live fetch path itself
+    for name, value in (("content", page.get("content_sha256")), ("response", page.get("raw_sha256"))):
+        if not isinstance(value, str) or not _HEX64.fullmatch(value) or value in {EMPTY_SHA256, "0" * 64}:
+            return f"synthetic or missing {name} hash: it was not computed from fetched bytes"
+    if acq.get("raw_sha256") != page.get("raw_sha256"):
+        return "response hash does not match the acquisition record"
+    if not page.get("body") or page.get("fetch_status") not in {"ok", "truncated"}:
+        return "the copy holds no fetched page body"
     if not acq.get("fetched_at") or acq.get("fetched_at") != page.get("fetched_at"):
         return "fetch time does not match the acquisition record"
+    moment = _parse_time(acq.get("fetched_at"))
+    if moment is None or (moment - _now()).total_seconds() > CLOCK_SKEW_S:
+        return "fetch time is unreadable or in the future"
     return None
+
+
+def _parse_time(raw: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def cache_dir_problem(cache_dir: Path, mode: str | None) -> str | None:
@@ -595,8 +635,20 @@ def _cached_page(
     # fetching the page twice; the write is atomic so a reader never sees half a file.
     # Slice 15: with a TTL, a copy older than it is read again instead of reused. The old file stays
     # until a successful new read replaces it, so a site that is down does not erase what was saved.
+    import cancellation
+
+    token = cancellation.current()
     with _page_lock(path):
         replaced: str | None = None
+        forced = bool(token is not None and getattr(token, "force_fresh", False) and token.needs_fresh(url))
+        if forced:   # per-run force-fresh (the A1 recheck): the first read of this URL in this run is always a live fetch
+            refresh = True
+            try:
+                old = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+            except (OSError, ValueError):
+                old = None
+            if isinstance(old, dict) and isinstance(old.get("fetched_at"), str):
+                replaced = old["fetched_at"]
         if path.is_file() and not refresh:
             try:
                 page = json.loads(path.read_text(encoding="utf-8"))
@@ -610,6 +662,8 @@ def _cached_page(
         else:
             rejected = None
         page = fetch_page(url, getter=getter)
+        if forced:
+            token.mark_fresh(url)
         page["source_id"] = _source_id(page)
         if mode:   # provenance is recorded with every copy written under an evidence mode
             page["acquisition"] = _acquisition(page, url, getter)

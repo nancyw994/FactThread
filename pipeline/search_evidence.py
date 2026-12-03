@@ -870,6 +870,10 @@ def _fetch_view(record: dict[str, Any], item: dict[str, str], page: dict[str, An
     }
     if isinstance(page.get("acquisition"), dict):   # evidence provenance (mode, URL, fetch time, content hash)
         fetched["acquisition"] = dict(page["acquisition"])
+        use = acquire_url.acquisition_use(state, page["acquisition"])   # for THIS read: live_fetch / verified_live_cache_hit
+        fetched["acquisition_use"] = use
+        fetched["acquisition"]["acquisition"] = use
+        fetched["acquisition"]["original_fetched_at"] = page["acquisition"].get("fetched_at")
     if page.get("injection"):
         fetched["injection"] = page["injection"]
     else:

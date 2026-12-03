@@ -115,6 +115,9 @@ _BOILERPLATE = re.compile(
     re.IGNORECASE,
 )
 BUDGET_WORKFLOW_ZH = "预算已用尽（未发送请求）"
+STOPPED_WORKFLOW_ZH = "已停止（未发送请求）"
+STOPPED_NOTE_ZH = ("模型服务出现 429、5xx 或超时后，Alpha 已进入停止状态：之后不会再发出任何模型请求（重启后仍然停止），也不会自动重试或换用其他模型。"
+                   "本次没有得出结论，这不代表该论点为假；证据已保存。")
 BUDGET_NOTE_ZH = "本次 Alpha 的请求或令牌预算已用尽，没有发出模型请求，也没有得出结论。这不是限流，不会自动重试，也不代表该论点为假；证据已保存。"
 MAX_CLAIM = 4_000
 MAX_BODY = 100_000
@@ -143,8 +146,9 @@ def public_view(
         verdict = "insufficient_evidence"
     pending = judge_status == "rate_limited"
     budget = record.get("budget_exhausted") if pending and isinstance(record.get("budget_exhausted"), dict) else None
-    if budget:   # a local request/token budget ended the run: not a rate limit, not retryable, not a verdict
-        assessment = {**assessment, "workflow_zh": BUDGET_WORKFLOW_ZH}
+    stopped = bool(budget and budget.get("kind") == "stopped")   # a persisted scheduler stop (429 / 5xx / timeout)
+    if budget:   # a local request/token budget (or a persisted stop) ended the run: not a rate limit, not retryable
+        assessment = {**assessment, "workflow_zh": STOPPED_WORKFLOW_ZH if stopped else BUDGET_WORKFLOW_ZH}
     retry_at = _retry_at(record) if pending and not budget else None
     cooling = bool(retry_at and retry_at > datetime.now(timezone.utc))
     citations = _citations(record, published=bool(verdict))
@@ -183,12 +187,14 @@ def public_view(
             "search": _stage(record.get("search_status"), SEARCH_LABELS, active == "search"),
             "fetch": _stage(record.get("fetch_status"), FETCH_LABELS, active == "fetch"),
             "judge": (_stage(judge_status, JUDGE_LABELS, active == "judge") if not budget
+                      else {"status": "stopped", "label": "已停止"} if stopped
                       else {"status": "budget_exhausted", "label": "预算已用尽"}),
         },
         "verdict": verdict,
-        "verdict_label": ("判断：未完成（预算已用尽）" if budget else "判断：等待重试" if pending
+        "verdict_label": ("判断：未完成（已停止）" if stopped else "判断：未完成（预算已用尽）" if budget else "判断：等待重试" if pending
                           else VERDICT_LABELS.get(verdict or "")),
-        "status_note": (BUDGET_NOTE_ZH if budget else "模型服务暂时限流，证据已保存" if pending else None),
+        "status_note": (STOPPED_NOTE_ZH + "（" + str(budget.get("detail") or "") + "）" if stopped
+                        else BUDGET_NOTE_ZH if budget else "模型服务暂时限流，证据已保存" if pending else None),
         "explanation": record.get("explanation") if verdict and not downgraded else None,
         "evidence_heading": "引用" if verdict else "已获取的证据",
         "reads": reads,
@@ -349,7 +355,7 @@ def _read_row(url: str, fetched: dict[str, Any] | None, role: str, status: Any, 
     reason = (fetched or {}).get("error") or error
     label = READ_LABELS.get(current, current)
     detail = f"{label}：{reason}" if reason and current not in {"ok", "truncated"} else label
-    return {
+    row = {
         "url": str((fetched or {}).get("final_url") or url),
         "fetch_status": current,
         "detail": detail,
@@ -357,6 +363,13 @@ def _read_row(url: str, fetched: dict[str, Any] | None, role: str, status: Any, 
         "role": role,
         "role_label": _role_label(role),
     }
+    use = (fetched or {}).get("acquisition_use")
+    if use:   # Private Alpha evidence provenance: live_fetch / verified_live_cache_hit, with the copy's own fetch time and hash
+        acq = (fetched or {}).get("acquisition") or {}
+        row["acquisition"] = use
+        row["fetched_at"] = acq.get("original_fetched_at") or acq.get("fetched_at")
+        row["content_sha256"] = (fetched or {}).get("content_sha256")
+    return row
 
 
 def _same_url(left: Any, right: Any) -> bool:
@@ -686,6 +699,7 @@ class App:
         with self.lock:
             job["token"] = cancellation.Token()
             job["token"].labels = {"run_id": job["id"]}   # ledger entries name the run that sent them
+            job["token"].force_fresh = bool(plan.get("force_fresh"))   # A1 recheck: every page is fetched live in this run
             job["status"] = "running"
             job["error"] = None
             job["_last_stage"] = None
@@ -1273,7 +1287,8 @@ class App:
                 )
             job = self._new_job(base_claim, kind="followup", meta={"notices": notices, "as_of": stamp or run_store.now()[:10]}, **common)
             cache = self.runs_dir / job["id"] / "pages"
-            self._spawn(job, None, cache_dir=cache, after=lambda j, result: self._after_reuse(j, result, record, parent_id, cache))
+            self._spawn(job, None, cache_dir=cache, force_fresh=True,
+                        after=lambda j, result: self._after_reuse(j, result, record, parent_id, cache))
             return self.snapshot(job["id"])
         # upload_evidence
         document = self.get_document(str(upload_id or ""))
@@ -2229,6 +2244,7 @@ def main() -> None:
     app = _offline_app() if _offline_on() else App()
     if alpha_guard.active():
         app.alpha_session = _alpha_session()
+        os.environ[acquire_url.SESSION_ID_ENV] = str(app.alpha_session)   # recorded in each page's acquisition record
     if getattr(app, "offline", False):
         print("FactThread OFFLINE dev mode: synthetic search/fetch, dry-run judge; data in", app.db_path.parent)
     if args.purge_expired_pages:

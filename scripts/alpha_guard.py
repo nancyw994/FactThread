@@ -10,6 +10,13 @@ Real runs need: scheduler on, provider ``cerebras`` only, no OpenRouter or paid 
 request/token budgets with a total cap of at most 100 requests, an explicit output cap per request, an explicit phase (1-3), unadopted experiments off
 (adaptive only in phase 2 with its own authorization flag), and token auth.
 
+Phase 2 sub-phases: phase 2 needs ``FACTTHREAD_ALPHA_SUBPHASE``. ``2A`` is baseline only: adaptive reading and its
+authorization flag, P4, CEM, E1 and every other unadopted experiment flag must be unset, and the cumulative caps
+``MAX_REQUESTS`` <= 23 and ``MAX_TOKENS`` <= 178785 (reservation-based) must be set. Any other sub-phase is refused
+unless it is exactly ``2B-authorized`` (cumulative caps 35 requests / 178785 tokens; adaptive then still needs
+``FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED``). A provider 5xx / timeout stop may not be switched off
+(``FACTTHREAD_SCHED_ON_SERVER_ERROR``, if set, must be ``stop``).
+
 Evidence isolation (Phase 1 remediation P0): real runs also need ``FACTTHREAD_EVIDENCE_MODE=live`` and their own page
 cache ``FACTTHREAD_PAGE_CACHE_DIR`` (absolute, outside the repository, outside production, not an offline cache, and
 either new or already marked ``live``), so the real alpha can never read the repository's dev/test/offline copies.
@@ -35,6 +42,10 @@ ADAPTIVE_AUTH = "FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED"
 BUDGET_KEYS = ("RPM", "TPM", "RPD", "TPD", "MAX_REQUESTS", "MAX_TOKENS")
 # cumulative token admission limit per phase (reservation-based, not an absolute cap) (MAX_TOKENS is persisted in the ledger; TPD is only a refilling bucket)
 PHASE_MAX_TOKENS = {"1": 100_000}
+SUBPHASE_ENV = "FACTTHREAD_ALPHA_SUBPHASE"
+# phase 2 sub-phase -> (cumulative MAX_REQUESTS cap, cumulative reservation-based MAX_TOKENS cap)
+SUBPHASE_CAPS = {"2A": (23, 178_785), "2B-authorized": (35, 178_785)}
+SERVER_ERROR_ENV = "FACTTHREAD_SCHED_ON_SERVER_ERROR"
 EVIDENCE_MODE_ENV = "FACTTHREAD_EVIDENCE_MODE"
 PAGE_CACHE_DIR_ENV = "FACTTHREAD_PAGE_CACHE_DIR"
 CACHE_MARKER = "EVIDENCE_CACHE.json"   # same name as pipeline/acquire_url.CACHE_MARKER
@@ -42,6 +53,35 @@ CACHE_MARKER = "EVIDENCE_CACHE.json"   # same name as pipeline/acquire_url.CACHE
 
 def _on(env: Mapping[str, str], name: str) -> bool:
     return str(env.get(name) or "").strip().lower() in {"1", "on", "true", "yes"}
+
+
+def _set(env: Mapping[str, str], name: str) -> bool:
+    """The variable is present with a value other than an explicit off (stricter than ``_on`` for baseline-only runs)."""
+    return str(env.get(name) or "").strip().lower() not in {"", "0", "off", "false", "no"}
+
+
+def subphase_errors(env: Mapping[str, str], phase: str, max_requests: float, max_tokens: float) -> list[str]:
+    """Phase 2 sub-phase rules (see the module docstring)."""
+    out: list[str] = []
+    if phase != "2":
+        return out
+    sub = str(env.get(SUBPHASE_ENV) or "").strip()
+    if sub not in SUBPHASE_CAPS:
+        out.append(f"{SUBPHASE_ENV} must be 2A (baseline) or 2B-authorized under phase 2 (got {sub!r}); an unknown sub-phase is refused")
+        return out
+    cap_requests, cap_tokens = SUBPHASE_CAPS[sub]
+    if not 0 < max_requests <= cap_requests:
+        out.append(f"FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS must be set and at most {cap_requests} (cumulative) in sub-phase {sub}")
+    if not 0 < max_tokens <= cap_tokens:
+        out.append(f"FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS must be set and at most {cap_tokens} (cumulative, reservation-based) in sub-phase {sub}")
+    if sub == "2A":
+        for name in (ADAPTIVE, ADAPTIVE_AUTH, *EXPERIMENTS_OFF):
+            if _set(env, name):
+                out.append(f"{name} must be unset in sub-phase 2A (baseline only)")
+        for name in sorted(env):
+            if name.startswith("FACTTHREAD_") and "EXPERIMENT" in name and name not in EXPERIMENTS_OFF and _set(env, name):
+                out.append(f"{name} is an experiment flag and must be unset in sub-phase 2A (baseline only)")
+    return out
 
 
 def active(env: Mapping[str, str] | None = None) -> bool:
@@ -159,8 +199,16 @@ def errors(env: Mapping[str, str] | None = None, *, port: int | None = None, roo
         max_tokens = float(str(env.get("FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS") or "").strip())
     except ValueError:
         max_tokens = 0.0
+    try:
+        request_cap = float(str(env.get("FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS") or "").strip())
+    except ValueError:
+        request_cap = 0.0
     if max_tokens > 0 and phase in PHASE_MAX_TOKENS and max_tokens > PHASE_MAX_TOKENS[phase]:
         out.append(f"FACTTHREAD_SCHED_CEREBRAS_MAX_TOKENS may not exceed {PHASE_MAX_TOKENS[phase]} in phase {phase}")
+    out += subphase_errors(env, phase, request_cap, max_tokens)
+    for name in (SERVER_ERROR_ENV, "FACTTHREAD_SCHED_CEREBRAS_ON_SERVER_ERROR"):
+        if str(env.get(name) or "").strip().lower() not in {"", "stop"}:
+            out.append(f"{name} must be stop (a provider 5xx or timeout always stops the alpha)")
     if _on(env, ADAPTIVE) and not (phase == "2" and _on(env, ADAPTIVE_AUTH)):
         out.append("adaptive reading is only allowed in phase 2 with FACTTHREAD_ALPHA_ADAPTIVE_AUTHORIZED=1")
     return out
