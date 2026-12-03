@@ -17,6 +17,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit, urlunsplit
 
 import cancellation
+import claim_understanding
 import extract_claims
 import ingest_document
 import orchestrator
@@ -465,6 +466,7 @@ class ArticleBook:
                 "cancelled": bool(article.get("cancelled")),
                 "cancelling": bool(article.get("cancel_requested")) and status == "running",
                 "cancel_record": article.get("cancel_record") if article.get("cancelled") else None,
+                "claim_understanding": article.get("claim_understanding"),
             }
             article_text_now = article["text"]
             document = article.get("source_document")
@@ -519,6 +521,8 @@ class ArticleBook:
             "cancelled": shown_article["cancelled"],
             "cancelling": shown_article["cancelling"],
             **({"cancel_record": shown_article["cancel_record"]} if shown_article.get("cancel_record") else {}),
+            # experimental, present only when FACTTHREAD_CLAIM_UNDERSTANDING produced it; not a verdict
+            **({"claim_understanding": shown_article["claim_understanding"]} if shown_article.get("claim_understanding") else {}),
             "can_cancel": status == "running" and shown_article.get("phase") == "check" and not shown_article["cancelling"],
             "claims": claims,
             "can_continue": unfinished and not cooling and status != "running",
@@ -534,9 +538,21 @@ class ArticleBook:
     def _extract(self, article: dict[str, Any]) -> None:
         token = cancellation.Token()   # accounting labels for the extraction requests of this article (never secrets)
         token.labels = {"run_id": f"article-{article['id']}-extract", "article_id": article["id"]}
+        # Experimental Structured Claim Understanding (FACTTHREAD_CLAIM_UNDERSTANDING, default off). Off: the
+        # extraction callable is used as is and nothing below changes. On: no extra request is made; a
+        # "claim_understanding" block that an extraction reply already carries is kept for validation.
+        understanding = claim_understanding.enabled()
+        semantic_blocks: list[Any] = []
+        complete = self.extract_complete
+        if understanding:
+            def complete(text: str, repair: Any, _inner: Callable[..., Any] = self.extract_complete) -> Any:
+                outcome = _inner(text, repair)
+                if isinstance(outcome, dict) and outcome.get("claim_understanding") is not None:
+                    semantic_blocks.append(outcome["claim_understanding"])
+                return outcome
         try:
             with cancellation.scope(token):
-                extracted = extract_claims.extract_claims(article["text"], self.extract_complete)
+                extracted = extract_claims.extract_claims(article["text"], complete)
             with self.lock:
                 article["extraction_calls"] = list(extracted.get("calls") or [])
             candidates = [_stored_candidate(item) for item in extracted.get("claims") or []]
@@ -557,7 +573,10 @@ class ArticleBook:
                 article["error"] = _safe_error(RuntimeError(str(extracted.get("error") or extraction_status)))
             self._save(article)
             return
+        understood = self._understand(article, candidates, semantic_blocks) if understanding else None
         with self.lock:
+            if understood is not None:
+                article["claim_understanding"] = understood   # set before the status flips, never after
             article["candidates"] = candidates
             article["selection"] = []
             article["records"] = {}
@@ -570,6 +589,22 @@ class ArticleBook:
                 article["text"], extracted.get("claims") or [], extracted.get("rejected") or []
             )
         self._save(article)
+
+    def _understand(self, article: dict[str, Any], candidates: list[dict[str, Any]], blocks: list[Any]) -> dict[str, Any]:
+        """Attach structured claims next to the candidates (never replacing them). Failures stay local."""
+        semantic = None
+        if blocks:
+            valid = [b for b in blocks if isinstance(b, dict) and isinstance(b.get("claims"), list)]
+            semantic = ({"schema": valid[0].get("schema"), "claims": [c for b in valid for c in b["claims"]]}
+                        if valid else blocks[-1])
+        try:
+            result = claim_understanding.understand_candidates(
+                article["text"], candidates, semantic_response=semantic, document=article.get("source_document"),
+                locate=ingest_document.locate)
+        except Exception as exc:  # noqa: BLE001 — experimental layer: extraction result stands without it
+            security.log_exception()
+            result = {"schema_version": claim_understanding.VERSION, "claims": [], "errors": [_safe_error(exc)]}
+        return result
 
     def _check(self, article: dict[str, Any]) -> None:
         selection = list(article.get("selection") or [])
@@ -744,6 +779,7 @@ class ArticleBook:
             # private: raw extraction output, usage, finish_reason, ledger request id (not part of the page snapshot)
             "extraction_calls": article.get("extraction_calls") or [],
             "uncovered_sentences": article.get("uncovered_sentences") or [],
+            **({"claim_understanding": article["claim_understanding"]} if article.get("claim_understanding") else {}),
         }
         _write_private(path, json.dumps(stored, indent=2, ensure_ascii=False) + "\n")
 
@@ -825,6 +861,8 @@ class ArticleBook:
                     "mode": orchestrator.mode(saved.get("mode")) if saved.get("mode") else None,
                     "cancelled": bool(saved.get("cancelled")),
                     "cancel_record": saved.get("cancel_record") if isinstance(saved.get("cancel_record"), dict) else None,
+                    **({"claim_understanding": saved["claim_understanding"]}
+                       if isinstance(saved.get("claim_understanding"), dict) else {}),
                 }
                 self.articles[path.stem] = restored
                 if backfilled_ranges:
