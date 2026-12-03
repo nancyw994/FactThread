@@ -239,6 +239,19 @@ decomposition NOT EVALUATED, shared-call architecture REVISE. PDF arms not run. 
 tests with synthetic replies only. Minimal real comparison proposed in `docs/CLAIM_UNDERSTANDING_V1.md` §10; not run,
 not authorized. No model call was made.
 
+## Slice 21d — Arm C adopted; Verification-Oriented Claim Understanding — **built offline, switch off** (2026-12-03)
+
+Comparison closed (t182u): Arm C (independent batched understanding) is the development architecture; Arm A / B
+stay historical. Current semantic output is not product-ready (atomic shortcut). Revised task in the same single
+batched request: `pipeline/claim_understanding_verify.py` + new prompt
+`config/prompts/claim_understanding_verification_exp1.md` (historical prompts unchanged), switch
+`FACTTHREAD_SCU_EXP_VERIFICATION_UNITS` default off. Context first (missing_context sent, resolved / unresolved),
+one or more verifiable fact units per claim or explicit unresolved / not_processed, no atomic answer;
+classification derived by code; generated / structurally_validated / semantic_quality_unverified reported apart.
+Narrow fix: subclaim words restored from the parent claim are no longer `context_resolved`. Offline synthetic tests
+only (interface, not model quality). Next minimal evaluation designed in `docs/CLAIM_UNDERSTANDING_V1.md` §11; not
+run, not authorized. No model call was made.
+
 ## Open decisions for Nancy
 
 1. (Resolved: the skeptic / multi-passage A/B ran on the free tier, results in `docs/evaluation.md` §3A.7.) Whether to label a larger confirmation set for the rescue rule S5. **Resolved: Nancy labelled the 40-claim held-out set; the Slice 7 iterative gain was confirmed (§3A.9b) and the flag stays default-on. The set is consumed for that decision.**

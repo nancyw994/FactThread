@@ -909,7 +909,7 @@ def _structure_unit(text: str, ranges: list[list[int]], normalized: str, *, pare
                     prefix: str, document: dict | None, locate: Callable | None,
                     semantic_context: list[dict[str, Any]] | None = None,
                     ambiguities: list[dict[str, Any]] | None = None, check_omission: bool = True,
-                    parent_start: int | None = None) -> dict[str, Any]:
+                    parent_start: int | None = None, parent_ranges: list[list[int]] | None = None) -> dict[str, Any]:
     quote = " ".join(text[a:b] for a, b in ranges)
     lexicon = name_lexicon(text)
     sibling = text[parent_start:ranges[0][0]] if parent_start is not None and ranges and parent_start < ranges[0][0] else ""
@@ -939,11 +939,22 @@ def _structure_unit(text: str, ranges: list[list[int]], normalized: str, *, pare
             elif match:
                 dep["resolution"].update(status="unsupported_resolution", resolved_to=match["resolved_to"], method="semantic")
         # additions restored from the same sentence are still allowed deterministically
-        context_texts += _resolve_dependencies(text, ranges, quote, normalized,
+        sentence_texts = _resolve_dependencies(text, ranges, quote, normalized,
                                                [d for d in deps if d["resolution"]["status"] == "unresolved"], lexicon)
     else:
-        context_texts += _resolve_dependencies(text, ranges, quote, normalized, deps, lexicon)
-    resolved_any = any(d["resolution"]["status"] == "resolved" for d in deps) or bool(context_texts)
+        sentence_texts = _resolve_dependencies(text, ranges, quote, normalized, deps, lexicon)
+    context_texts += sentence_texts
+    dep_resolved = any(d["resolution"]["status"] == "resolved" for d in deps)
+    # A subclaim whose added words all come from its own parent claim's quote (e.g. "The likelihood ... rose by"
+    # restored for "about 30% in months when ...") has not resolved any context: the parent claim already says it.
+    # Those words still support the fidelity check, but the unit is not labelled context_resolved and gets no span.
+    within_parent = False
+    if parent_ranges and sentence_texts and not dep_resolved:
+        parent_quote = " ".join(text[a:b] for a, b in parent_ranges)
+        added = _added_words(quote, normalized, [])
+        within_parent = bool(added) and all(_stem(w) in _stems(parent_quote) for w in added)
+    semantic_context_used = any(c["supported"] for c in semantic_context or [])
+    resolved_any = dep_resolved or semantic_context_used or (bool(sentence_texts) and not within_parent)
     nearby = ""
     if ranges:
         wa, wb = _window(text, ranges[0][0], ranges[-1][1])
@@ -956,7 +967,7 @@ def _structure_unit(text: str, ranges: list[list[int]], normalized: str, *, pare
         elif dep["resolution"]["status"] == "unsupported_resolution":
             warnings.append(_warn("resolution_not_in_context", _UNSUPPORTED,
                                   f"'{dep['text']}' was resolved to something its cited context does not mention"))
-    same_sentence_only = context_texts and not any(d["resolution"]["status"] == "resolved" for d in deps)
+    same_sentence_only = bool(context_texts) and not dep_resolved and not within_parent
     unit = {
         "claim_id": None,
         "parent_claim_id": parent_id,
@@ -1070,7 +1081,8 @@ def understand(text: str, claim: Mapping[str, Any], *, semantic: Mapping[str, An
         for sub in semantic["subclaims"]:
             unit = _structure_unit(text, sub["ranges"], sub["text"], parent_id=whole["claim_id"], role=sub["role"],
                                    prefix="cus-", document=document, locate=locate, semantic_context=sub["context"],
-                                   ambiguities=sub["ambiguities"], check_omission=False, parent_start=ranges[0][0])
+                                   ambiguities=sub["ambiguities"], check_omission=False, parent_start=ranges[0][0],
+                                   parent_ranges=ranges)
             unit["entities"] = sub["entities"]
             unit["relations"] = sub["relations"]
             asserted = sub["asserted"]

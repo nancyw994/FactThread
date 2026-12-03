@@ -320,3 +320,64 @@ grounding (does the context span actually name the referent, not only share word
 and latency (prompt, completion, reasoning, block share of completion; B's extraction headroom); (9) value for
 later Verification Planning (subclaims that would give a distinct, attributable search query). (3)–(7) and (9) are
 manual reviews; the code checks are inputs to that review, not its result.
+
+## 11. Architecture decision (t182u) and Verification-Oriented Claim Understanding — built offline, switch off
+
+**Decision.** The real comparison ran once (t181u: B 2 requests, C 1 request; report kept privately). Nancy closed
+it: **Arm C (independent batched understanding) is the development architecture.** Arm A and Arm B stay historical
+and are not optimized or compared again. Adopting the architecture does not adopt its output: in t181u C declared
+14 of 15 claims atomic (only one structured), resolved none of the four context references, and missed several
+compound claims. The failure mode is the atomic shortcut, not a missing block.
+
+**Revised task (same single batched request, new prompt file; historical prompts unchanged byte for byte).**
+`pipeline/claim_understanding_verify.py`, `config/prompts/claim_understanding_verification_exp1.md`, switch
+`FACTTHREAD_SCU_EXP_VERIFICATION_UNITS` (default off), entry `articles.provider_verification_understanding`
+(nothing in the product calls it).
+
+- Input = the Arm C payload plus each claim's extraction `missing_context` notes (existing candidate field).
+- Context first: each entry lists every reference a fact-checker could not read alone as `resolved` (exact quote
+  from the claim's own passages, referent present in that quote) or `unresolved`. A resolution whose quote is not in
+  the claim's passages, or whose referent is not in the quote, is recorded as unresolved, never as resolved.
+- Every claim returns one or more `fact_units` (a simple claim: exactly one), or explicitly `unresolved` (form B) or
+  `not_processed`. There is no atomic answer: an entry without fact units, such as the old
+  `{"logical_operator":"atomic","subclaims":[]}`, is `no_fact_units` and counts as no answer.
+- Split when parts can be true or false independently or need different evidence; do not split lists under one
+  quantifier, conditions, single comparisons, or every and / or / but.
+- Code derives the class (`single_fact`, `multi_fact:<operator>`, `context_unresolved`, `not_processed`,
+  `no_answer`) from the units that pass the existing `claim_understanding` checks. The extraction registry is never
+  changed. Reported separately: `generated` (≥ 1 unit returned), `structurally_validated` (exact quotes, no check
+  flag, no open context), `semantic_quality` = `unverified` for every generated entry.
+
+**Validation changes (narrow, only what t181u exposed).**
+- `claim_understanding._structure_unit`: words a subclaim restores from its own parent claim's quote are no longer
+  counted as context resolution (t181u C c6 was `context_resolved` with no context item; now `directly_grounded`).
+  A real resolution from another sentence is still `context_resolved`.
+- New contract only: a number in a unit must come from that unit's own quotes or cited context (catches numbers
+  swapped between conditions); a unit repeating negated words must keep a negation; a source disjunction split into
+  an `and` is flagged; a single unit on a claim the deterministic check calls a possible compound is flagged; extraction
+  `missing_context` notes with no context item are flagged; a negation repeated in each split part (shared
+  predicate) is not counted as a decomposition loss.
+- Per claim: unresolved context (reported by the model / found by checks) and uncovered facts are recorded.
+
+**Known deterministic false positives / negatives (review signals, not verdicts).** FP: "the increase … was about
+30%" style sentences called possible compounds; implicit comparison baselines ("fewer", "lower", "more likely")
+reported as open context even when a correct split keeps them as written; speaker detection picking "Most" or a
+truncated phrase. FN: dropped hedges not in the qualifier lists ("largely"); compound "X and Y showed …" not seen
+by the compound detector; definite references such as "the increase" / "the jump" not detected as dependencies
+(the model's own unresolved report and the missing_context flag are the only signals); over-splitting of a list
+is caught only when the source has a disjunction cue.
+
+**Next minimal real evaluation (design only; NOT run, NOT authorized, no budget requested).**
+- Fixed validated claim registry per document (isolates extraction randomness): the consumed black-bear range uses
+  the frozen arm-1 registry (15 claims) for regression; each new document needs a registry frozen before any
+  understanding call (one extraction run, or a hand-built registry).
+- Documents: the black-bear range (regression); two unconsumed documents for preliminary generalization (see the
+  t182u report for local candidates and the confirmation status).
+- One verification-understanding request per document; same model and parameters as Arm C.
+- Dimensions: context resolution correctness; material fact coverage (fact list written from the text before
+  reading replies); atomicity and verifiability; semantic fidelity; logical preservation; unsupported additions;
+  verification objective utility; token cost.
+- Planning baseline: for each claim, verification objective = the normalized claim, query = its words (plus the
+  extraction missing_context note as written). Compare per claim whether the fact units give distinct, attributable
+  objectives/queries the baseline cannot (independent outcomes, bound conditions, resolved referents). Offline,
+  no search.

@@ -19,6 +19,7 @@ from urllib.parse import urlsplit, urlunsplit
 import cancellation
 import claim_understanding
 import claim_understanding_exp
+import claim_understanding_verify
 import extract_claims
 import ingest_document
 import orchestrator
@@ -161,6 +162,40 @@ def provider_batched_understanding(text: str, candidates: list[dict[str, Any]]) 
         outcome = {"status": "request_failed", "error": _safe_error(exc)}
     return {"payload": payload, "outcome": outcome,
             "understanding": claim_understanding_exp.understand_batched(text, candidates, payload, outcome)}
+
+
+def provider_verification_understanding(text: str, candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    """Arm C architecture with the revised Verification-Oriented task (FACTTHREAD_SCU_EXP_VERIFICATION_UNITS,
+    default off): ONE request over already validated candidates, sent with their missing_context notes. Same model,
+    response format, completion cap and reasoning setting as extraction. Nothing in the product calls it. Off:
+    refused before any request. Never retried; a failure is recorded as request_failed."""
+    if not claim_understanding_verify.enabled():
+        raise RuntimeError(f"{claim_understanding_verify.VERIFY_ENV} is off; no verification understanding request is made")
+    import sys
+
+    scripts = str(ROOT / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import llm_client
+
+    llm_client.configure_providers(allow_openrouter_fallback=False, allow_paid=False)
+    payload = claim_understanding_verify.build_input(text, candidates)
+    system = claim_understanding_verify.prompt()
+    user = claim_understanding_verify.user(payload)
+    outcome: dict[str, Any]
+    try:
+        with cancellation.labels(purpose="claim_understanding_verification"):
+            result = llm_client.ask_llm_usage(
+                {"instructions": system}, user, model=ARTICLE_MODEL, response_format=EXTRACTION_RESPONSE_FORMAT,
+                max_completion_tokens=EXTRACTION_MAX_COMPLETION_TOKENS, include_reasoning=True,
+                reasoning_effort=EXTRACTION_REASONING_EFFORT)
+        outcome = {"content": result.get("content"), "finish_reason": result.get("finish_reason"),
+                   "content_source": result.get("content_source", "content"),
+                   "provider_call": _provider_call(result, "claim_understanding_verification")}
+    except Exception as exc:  # noqa: BLE001 — recorded as request_failed; never retried, never a second request
+        outcome = {"status": "request_failed", "error": _safe_error(exc)}
+    return {"payload": payload, "outcome": outcome,
+            "understanding": claim_understanding_verify.understand(text, candidates, payload, outcome)}
 
 
 def _local_budget_exhaustion(exc: BaseException) -> dict[str, Any] | None:
