@@ -133,10 +133,10 @@ semantic blocks); third-party text and those outputs stay in the private run dir
 * Omitted facts are found only inside a claim's own quote, plus sentences with measured quantities that no claim
   covers (`uncovered_material_facts`); omitted non-numeric facts across the article are not found.
 * Modality detection excludes modals in embedded wh-clauses only; other embeddings can be misread.
-* The semantic block format exists but no prompt asks for it yet; quality of model-produced blocks is unmeasured.
+* (V1) No prompt asked for the semantic block; §8 adds an experimental prompt version. Quality of model-produced blocks is unmeasured.
 * Extraction's cross-attempt dedup is still span-only (Extraction Reliability Sprint limitation); structured identity
   is computed here but not yet used to replace it.
-* User claims: API only; the single-claim check path does not call it.
+* User claims: (V1) API only — wired into the single-claim path in §8 (deterministic only).
 
 ## 7. Minimal future live evaluation (proposal — not run)
 
@@ -149,3 +149,82 @@ recall of `unsupported_addition` and `meaning_change` warnings against labels; s
 verifiable and correct; decomposition completeness; block rejection rate; extraction parity (candidates identical
 with and without the block). Adopt only if warnings reach ≥ 0.8 precision with ≥ 0.6 recall, rejection rate ≤ 20%,
 and no extraction regression; otherwise keep deterministic-only. Needs Nancy's GO.
+
+## 8. Experimental Integration (SCU V1, 2026-12-03) — offline only
+
+Nancy's conditional accept: V1 architecture and deterministic validation accepted; `FACTTHREAD_CLAIM_UNDERSTANDING`
+stays default off; no live evaluation. This phase wires the layer into the two product paths and adds the same-call
+semantic-generation interface. No model was called.
+
+### Flags
+
+| Flag | Default | Effect |
+|---|---|---|
+| `FACTTHREAD_CLAIM_UNDERSTANDING` | off | deterministic understanding on both paths; prompt, requests, candidates and verdicts unchanged |
+| `FACTTHREAD_CLAIM_UNDERSTANDING_SEMANTIC` | off | only together with the first: Article/PDF extraction uses the experimental prompt version and may carry a semantic block in the same reply |
+
+### Path 1: Article / PDF extraction (`web/articles.py`)
+
+`ArticleBook._extract` → `extract_claims.extract_claims(text, complete)` (unchanged; the callable is the original one
+when the flag is off) → each reply goes through `provider_extract` (one request; repair as before) → with the
+semantic flag, `claim_understanding.intake_semantic` classifies the reply's block → after extraction,
+`understand_candidates(text, candidates, document, locate, semantic_intake, link_by_quote=True)` → stored as
+`article["claim_understanding"]` (saved 0600 with the article, restored, returned by the snapshot, drawn as a
+collapsed panel under each candidate on `/article`). Spans are offsets into the article text; PDF/image pages come
+from `ingest_document.locate` for claim, subclaim and context spans. Candidates are computed before and never
+modified; a failure of the layer stores `status: "failed"` with no claims.
+
+### Path 2: typed claim (`web/check_server.py`)
+
+`App.start` (also used by conversations and the unified input) → for a new check run, `understand_user_claim(text)`
+→ stored in the run's `meta.claim_understanding` (persisted with the run, restored, returned by the snapshot, shown
+on `/` as a collapsed panel). The typed text is the only source (`source.kind: user_claim`, `span_basis:
+typed_text`, no pages, no article span is invented); an open reference stays `requires_context`. No model call is
+made: the interface accepts a semantic block only from a caller that already has one (recorded / synthetic, or a
+future block of a request the check already sends); the product passes none (`semantic_response.status:
+not_requested`, `model_calls_added: 0`). The search, judge and verdict code never read the block.
+
+### Semantic generation interface
+
+* Prompt versioning: the default prompt file `config/prompts/extract_claims.md` (article-claims-v3, sha256
+  `220814bc…6df6965`) is unchanged and is sent byte-for-byte when the semantic flag is off. With it on, the request
+  instructions are that text plus `config/prompts/claim_understanding_semantic_exp1.md`
+  (`SEMANTIC_PROMPT_VERSION = article-claims-v3+claim-understanding-semantic-exp1`); the extraction fingerprint then
+  includes the addendum version and hash, so experimental and default extractions are never reused for each other.
+  Same model, same `max_completion_tokens`, same reasoning setting, same response format, one request.
+* Size control: the addendum asks for the claims list first and the block last, to leave the block out rather than
+  shorten claims, entries only for claims that need them, ≤ 12 entries, ≤ 4 subclaims, ≤ 300 characters per
+  subclaim, ≤ 2 context items, no extra fields. Code enforces `SEMANTIC_LIMITS` (16,000 characters per block, 12
+  entries; per entry 4 subclaims / 300 characters / 2 context / 6 entities / 4 relations).
+* Failure states (`semantic_response.status`, per-reply rows in `semantic_response.intake`): `not_requested`
+  (semantic flag off; a block in a reply is ignored), `absent`, `truncated` (finish_reason=length; the extraction
+  already refuses the whole reply, nothing from it is used), `malformed`, `oversized` (set aside whole, never cut to a
+  part), `rejected` (no entry passed grounding), `partial`, `validated`. An entry is linked to a claim only by its
+  exact `source_quote` (model ids are ignored because extraction renumbers accepted claims). With the semantic flag,
+  `_parse_extract` never takes the semantic block, or any object nested in a parsed one, for the extraction itself.
+  Deterministic understanding is always produced; the result status is `ok`, `partial` (some candidates could not be
+  structured) or `failed`.
+
+### Model self-report is never treated as verified
+
+Fields a model may add about its own output (`grounding_status`, `verified`, `confidence`, `decomposition_status`,
+…) are kept in `model_self_report.reported` with `used: false` and listed `disagreements`; the record's statuses are
+always computed by code. Field origins are listed in every result (`field_origins`): `deterministic*`, `extraction`
+(model wording, quote checked), `semantic_validated` (model-generated; quotes / context / entities passed grounding
+checks; meaning not independently verified), `model_self_report` (never used), `unknown`.
+
+Checks added in this phase: a negation dropped from a part whose negated words it keeps (`negation_changed`), a
+comparison stated without its comparison (`comparison_dropped`), and both on the union of subclaims.
+
+### Minimal real smoke test (proposal — NOT run; needs Nancy's GO)
+
+New Private Alpha sub-phase, extraction requests only, cap 8 requests / 60,000 tokens. Two new inputs (one web
+article, one text PDF; not Voyager / Webb / NIST, not in any dev set). For each: one request with the default prompt
+and one with both flags on (low reasoning, completion cap 4096), each with at most one repair. Record finish
+reason, completion and reasoning tokens, block size and status, published candidates, and the stored understanding.
+Stop at once, without retrying, on: any finish_reason=length or empty content; a provider error or 429; the
+experimental reply publishing fewer candidates than the default reply for the same input, or any candidate failing
+the exact-quote check; a malformed or oversized block on the first input; any request or token beyond the cap or a
+ledger delta that differs from the reported usage; any outbound call other than the provider. No claim checks,
+search or judge calls are part of it. A pass only means the interface works on two inputs; it is not a quality
+measure.

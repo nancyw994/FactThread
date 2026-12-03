@@ -216,6 +216,18 @@ aggregation; one optional semantic response (synthetic or recorded now; later a 
 extra request). Development set `tests/fixtures/claim_understanding_dev_v1.json` (synthetic, not an evaluation set).
 No model call was made. Verification Planner and Claim-Evidence Mapping not started.
 
+## Slice 21b — SCU V1 Experimental Integration — **built offline, flags off** (2026-12-03)
+
+Nancy conditionally accepted V1 (architecture and deterministic validation); no live evaluation. Wired into both
+product paths behind `FACTTHREAD_CLAIM_UNDERSTANDING` (default off): Article/PDF extraction (stored with the
+article, pages from the document) and typed claims (`App.start`, deterministic only, typed text as the only source,
+stored in run meta). Same-call semantic generation behind `FACTTHREAD_CLAIM_UNDERSTANDING_SEMANTIC` (default off,
+needs the first): experimental prompt version = article-claims-v3 + `config/prompts/claim_understanding_semantic_exp1.md`
+(default prompt file unchanged), size limits, explicit failure states, link by exact quote, model self-report kept
+but never used. Tests: `tests/test_claim_understanding_product_paths.py` (synthetic replies through the full chain),
+`tests/test_claim_understanding_recorded.py` (saved real smoke replies; private files, skipped elsewhere). Smoke test
+proposal and stop conditions in `docs/CLAIM_UNDERSTANDING_V1.md` §8; not run. No model call was made.
+
 ## Open decisions for Nancy
 
 1. (Resolved: the skeptic / multi-passage A/B ran on the free tier, results in `docs/evaluation.md` §3A.7.) Whether to label a larger confirmation set for the rescue rule S5. **Resolved: Nancy labelled the 40-claim held-out set; the Slice 7 iterative gain was confirmed (§3A.9b) and the flag stays default-on. The set is consumed for that decision.**
