@@ -55,6 +55,23 @@ def _configured_output_limit() -> int:
 
 
 EXTRACTION_MAX_COMPLETION_TOKENS = _configured_output_limit()
+# Cerebras gpt-oss-120b documents low / medium (default) / high; "none" is not supported.
+REASONING_EFFORTS = ("low", "medium", "high")
+
+
+def _configured_reasoning_effort() -> str | None:
+    """FACTTHREAD_ARTICLE_REASONING_EFFORT for Article/PDF extraction only. Unset or empty: None (the parameter is
+    not sent; the provider default applies). Any other value than low / medium / high is refused (fail closed),
+    so a typo can never run the default while the record claims another setting."""
+    raw = os.environ.get("FACTTHREAD_ARTICLE_REASONING_EFFORT", "").strip().lower()
+    if not raw:
+        return None
+    if raw not in REASONING_EFFORTS:
+        raise RuntimeError("FACTTHREAD_ARTICLE_REASONING_EFFORT must be low, medium or high (or unset)")
+    return raw
+
+
+EXTRACTION_REASONING_EFFORT = _configured_reasoning_effort()
 
 
 def provider_extract(text: str, repair_errors: list[str] | None) -> dict[str, Any]:
@@ -75,15 +92,38 @@ def provider_extract(text: str, repair_errors: list[str] | None) -> dict[str, An
             + json.dumps(repair_errors, ensure_ascii=False)
         )
     purpose = "extraction_repair" if repair_errors else "extraction"
-    with cancellation.labels(purpose=purpose):   # ledger: reserved / actual tokens and settlement basis, by purpose
-        result = llm_client.ask_llm_usage(
-            {"instructions": PROMPT.read_text(encoding="utf-8")}, user,
-            model=ARTICLE_MODEL,
-            response_format=EXTRACTION_RESPONSE_FORMAT,
-            max_completion_tokens=EXTRACTION_MAX_COMPLETION_TOKENS,
-            include_reasoning=True,
-        )
+    try:
+        with cancellation.labels(purpose=purpose):   # ledger: reserved / actual tokens and settlement basis, by purpose
+            result = llm_client.ask_llm_usage(
+                {"instructions": PROMPT.read_text(encoding="utf-8")}, user,
+                model=ARTICLE_MODEL,
+                response_format=EXTRACTION_RESPONSE_FORMAT,
+                max_completion_tokens=EXTRACTION_MAX_COMPLETION_TOKENS,
+                include_reasoning=True,
+                reasoning_effort=EXTRACTION_REASONING_EFFORT,
+            )
+    except Exception as exc:  # noqa: BLE001 — only the wording of a local budget refusal changes; others re-raise
+        budget = _local_budget_exhaustion(exc)
+        if budget is None:
+            raise
+        return {"claims": [], "status": "request_failed", "budget_exhausted": budget,
+                "error": ("本地累计预算已用尽（budget_exhausted，"
+                          f"{'tokens' if budget.get('kind') == 'tokens' else 'requests'}: {budget.get('detail') or ''}）："
+                          "请求没有发送给模型提供方。这不是提供方的速率限制（429）。")}
     return _provider_outcome(result, purpose)
+
+
+def _local_budget_exhaustion(exc: BaseException) -> dict[str, Any] | None:
+    """The scheduler's own cumulative request/token budget refusal (nothing was sent), found on the error or its
+    causes. A provider 429 or a persisted stop is not this and keeps its existing handling and wording."""
+    seen = 0
+    while exc is not None and seen < 5:
+        marker = getattr(exc, "factthread_budget_exhausted", None)
+        if isinstance(marker, dict) and marker.get("kind") in {"tokens", "requests"}:
+            return dict(marker)
+        exc = exc.__cause__ or exc.__context__
+        seen += 1
+    return None
 
 
 def _provider_outcome(result: dict[str, Any], purpose: str) -> dict[str, Any]:
@@ -133,6 +173,7 @@ def _provider_call(result: dict[str, Any], purpose: str) -> dict[str, Any]:
         "usage": usage,
         "reasoning_tokens": _reasoning_tokens(usage),
         "max_completion_tokens": result.get("max_completion_tokens"),
+        "reasoning_effort_sent": result.get("reasoning_effort"),   # None: not sent (provider default)
         "model": result.get("model"),
         "provider": result.get("provider"),
         "http_status": result.get("http_status"),
@@ -178,6 +219,8 @@ def _extraction_fingerprint() -> str:
         "response_format": EXTRACTION_RESPONSE_FORMAT,
         "code_version": EXTRACTION_CODE_VERSION,
     }
+    if EXTRACTION_REASONING_EFFORT is not None:   # unset keeps the earlier fingerprint (same request as before)
+        config["reasoning_effort"] = EXTRACTION_REASONING_EFFORT
     return hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

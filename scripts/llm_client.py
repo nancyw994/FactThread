@@ -296,12 +296,14 @@ def ask_llm_usage(
     response_format: dict | None = None,
     max_completion_tokens: int | None = None,
     include_reasoning: bool = False,
+    reasoning_effort: str | None = None,
 ) -> dict:
     """Same call as ask_llm, plus the served model, token usage, cost, and elapsed seconds.
 
     ``content_source`` says where ``content`` came from: ``content`` (the answer), ``reasoning`` (the answer was empty
     and the reasoning text was substituted, the existing fallback) or ``empty``. ``include_reasoning`` adds the raw
     reasoning text (``reasoning_text``) for callers that store private diagnostics; it changes nothing that is sent.
+    ``reasoning_effort`` is sent only when given (None: the parameter is omitted and the provider default applies).
 
     cost_usd is "unknown" when the provider does not report a cost. It is not estimated and it is not recorded as zero.
     """
@@ -315,7 +317,7 @@ def ask_llm_usage(
     response, target = _complete(
         _messages(yaml_spec, text), model=model, temperature=temperature,
         include_usage=True, response_format=response_format,
-        max_completion_tokens=max_completion_tokens,
+        max_completion_tokens=max_completion_tokens, reasoning_effort=reasoning_effort,
     )
     elapsed = time.perf_counter() - started
     usage_data = _usage_dict(getattr(response, "usage", None))
@@ -349,6 +351,7 @@ def ask_llm_usage(
         "rate_limit_headers": target.get("rate_limit_headers") or {},
         "finish_reason": getattr(response.choices[0], "finish_reason", None),
         "max_completion_tokens": max_completion_tokens,
+        "reasoning_effort": reasoning_effort,   # what was sent (None: omitted, provider default)
         "cost_usd": cost if reported else "unknown",
         "elapsed_s": elapsed,
         "attempts": attempts,
@@ -777,6 +780,7 @@ def _complete(
     messages: list[dict[str, str]], model: str, temperature: float, include_usage: bool,
     response_format: dict | None = None,
     max_completion_tokens: int | None = None,
+    reasoning_effort: str | None = None,
 ):
     max_completion_tokens = _effective_max_completion(max_completion_tokens)
 
@@ -790,6 +794,8 @@ def _complete(
             kwargs["response_format"] = response_format
         if max_completion_tokens is not None:
             kwargs["max_completion_tokens"] = max_completion_tokens
+        if reasoning_effort is not None:   # only callers that ask for it (Article/PDF extraction); never by default
+            kwargs["reasoning_effort"] = reasoning_effort
         extra: dict = {}
         if target["provider"] == "openrouter":
             extra["models"] = target["models"]
