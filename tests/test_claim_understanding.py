@@ -280,5 +280,25 @@ class FlagTests(unittest.TestCase):
         self.assertTrue(cu.enabled({cu.ENV: "on"}))
 
 
+
+class CarryResolutionTest(unittest.TestCase):
+    def test_subclaim_resolution_recorded_on_whole_claim(self) -> None:
+        text = ("Kestrel 1 and Kestrel 2 left the bay in May. Now Kestrel 1 has reached the far reef. "
+                "On June 2, it became the first boat to cross the strait.")
+        quote = "On June 2, it became the first boat to cross the strait"
+        cand = {"id": "c1", "source_quote": quote, "fact_type": "checkable_fact",
+                "normalized_claim": "On June 2, Kestrel 1 became the first boat to cross the strait."}
+        det = cu.understand_candidates(text, [cand])["claims"][0]
+        self.assertEqual(det["context_dependencies"][0]["resolution"]["status"], "ambiguous")
+        sem = {"schema": cu.SEMANTIC_SCHEMA, "claims": [{"candidate_id": "c1", "logical_operator": "atomic", "subclaims": [
+            {"text": cand["normalized_claim"], "source_quotes": [quote], "role": "whole",
+             "context": [{"quote": "Now Kestrel 1 has reached the far reef", "resolves": "it", "resolved_to": "Kestrel 1"}]}]}]}
+        c = cu.understand_candidates(text, [cand], semantic_response=sem)["claims"][0]
+        dep = c["context_dependencies"][0]
+        self.assertEqual((dep["resolution"]["status"], dep["resolution"]["method"]), ("resolved", "via_subclaim"))
+        self.assertEqual(c["grounding_status"], "context_resolved")
+        self.assertNotIn("ambiguous_reference", [w["code"] for w in c["fidelity_warnings"]])
+        self.assertEqual(c["context_spans"][0]["text"], "Now Kestrel 1 has reached the far reef")
+
 if __name__ == "__main__":
     unittest.main()

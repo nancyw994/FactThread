@@ -906,6 +906,39 @@ _DROPS = frozenset({"quantifier_dropped", "superlative_dropped", "attribution_dr
                     "hedged_modality_dropped", "comparison_baseline_dropped", "numeric_qualifier_changed"})
 
 
+def _carry_resolutions(whole: dict[str, Any], ranges: list[list[int]], subclaims: list[dict[str, Any]]) -> None:
+    """A reference the whole claim could not resolve but a validated subclaim resolved (same reference, same
+    source position) is recorded as resolved on the whole claim too, with the subclaim's context spans, so the
+    record does not contradict itself. Nothing is resolved here that a subclaim did not already ground."""
+    if len(ranges) != 1:
+        return
+    base = ranges[0][0]
+    found: dict[tuple, dict[str, Any]] = {}
+    for sub in subclaims:
+        spans = sub.get("source_spans") or []
+        if len(spans) != 1:
+            continue
+        for dep in sub["context_dependencies"]:
+            if dep["resolution"]["status"] == "resolved":
+                found[(dep["kind"], dep["text"].lower(), spans[0]["start"] + dep["start"])] = dep["resolution"]
+    carried = set()
+    for dep in whole["context_dependencies"]:
+        if dep["resolution"]["status"] in {"resolved", "internal", "kept_verbatim"}:
+            continue
+        res = found.get((dep["kind"], dep["text"].lower(), base + dep["start"]))
+        if res is None:
+            continue
+        dep["resolution"] = dict(res, method="via_subclaim", previous_status=dep["resolution"]["status"])
+        carried.add(dep["text"])
+        for span in res.get("context_spans", []):
+            if span not in whole["context_spans"]:
+                whole["context_spans"].append(span)
+    if carried:
+        whole["fidelity_warnings"] = [w for w in whole["fidelity_warnings"]
+                                      if not (w["code"] == "ambiguous_reference" and
+                                              any(f"'{t}'" in w["detail"] for t in carried))]
+
+
 def understand(text: str, claim: Mapping[str, Any], *, semantic: Mapping[str, Any] | None = None,
                source_kind: str = "article", document: dict | None = None,
                locate: Callable | None = None) -> dict[str, Any]:
@@ -964,6 +997,7 @@ def understand(text: str, claim: Mapping[str, Any], *, semantic: Mapping[str, An
         subclaims, merged = dedupe(subclaims)
         if merged:
             semantic_state["notes"].append(f"{len(merged)} duplicate subclaim(s) merged by identity")
+        _carry_resolutions(whole, ranges, subclaims)
     # logical consistency between the semantic operator and the cues in the source
     if semantic is not None and semantic["status"] == "validated":
         if cues["conditional"] and operator not in {"if", UNKNOWN}:
@@ -1067,7 +1101,11 @@ def understand_candidates(text: str, candidates: list[Mapping[str, Any]], *, sem
     """All candidates of one article. A semantic response is optional; without one the result is deterministic-only."""
     parents = {}
     for c in candidates:
-        parents[str(c.get("id"))] = [list(r) for r in c.get("source_ranges") or []]
+        ranges = [list(r) for r in c.get("source_ranges") or []]
+        if not ranges and c.get("source_quote"):
+            located, error = _resolve(text, str(c["source_quote"]))
+            ranges = [] if error else [located]      # unlocatable quote: understand() reports it as an error
+        parents[str(c.get("id"))] = ranges
     validated = validate_semantic(semantic_response, text, parents) if semantic_response is not None else None
     claims, errors = [], []
     for c in candidates:
