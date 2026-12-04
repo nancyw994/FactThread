@@ -105,6 +105,40 @@ P4_DELTA: tuple[tuple[str, str], ...] = (
 )
 
 
+# Verification-units extension (``verification-units-1``, Nancy t201u: implementation prepared, default OFF, no model
+# call made). Its own flag, read only in ``system_prompt``; off: the prompt is byte-identical to before. It asks the SAME
+# Evidence-ID judge call to return material verification units with per-unit relations and evidence IDs; the units are
+# parsed and validated by ``evidence_reasoning`` (experimental), never by the shipped path.
+UNITS_ENV = "FACTTHREAD_EVIDENCE_UNITS"
+UNITS_VERSION = "verification-units-1"
+UNITS_RULES = (
+    "Verification units (" + UNITS_VERSION + "):\n"
+    "- Split the ORIGINAL claim into its material verification units: every assertion, qualifier, number, date, scope "
+    "limit, attribution and comparison that must hold for the whole claim to be true. Together the units must cover the "
+    "complete claim. Do not drop, narrow or generalise any part, and do not add assertions the claim does not make.\n"
+    "- For each unit give relation supported, contradicted or unverified, and the evidence_id values that decide it. A "
+    "unit without deciding evidence is unverified with an empty evidence_ids list. Missing evidence is unverified, not "
+    "contradicted.\n"
+    "- For an attributed statement, keep the attribution unit (who said it) separate from the underlying factual unit "
+    "(whether it is true). An original document can establish the attribution unit without establishing the underlying "
+    "fact.\n"
+    "- The verdict must agree with the units: supported only if every material unit is supported; refuted only if at "
+    "least one material unit is contradicted."
+)
+UNITS_DELTA: tuple[tuple[str, str], ...] = (
+    ("\nReturn only JSON:\n", "\n" + UNITS_RULES + "\n\nReturn only JSON:\n"),
+    ('"evidence_ids":["ev_..."],"limitations":["..."]}',
+     '"evidence_ids":["ev_..."],"limitations":["..."],"verification_units":[{"id":"U1","text":"...","material":true,'
+     '"relation":"supported|contradicted|unverified","evidence_ids":["ev_..."]}]}'),
+)
+
+
+def units_enabled(env: Mapping[str, str] | None = None) -> bool:
+    import recovery
+
+    return recovery._flag(UNITS_ENV, env)
+
+
 def p4_enabled(env: Mapping[str, str] | None = None) -> bool:
     import recovery
 
@@ -202,9 +236,10 @@ def model_packet(packet: Mapping[str, Any], spans: list[dict[str, Any]]) -> dict
 
 
 def system_prompt(shipped: str | None = None, *, env: Mapping[str, str] | None = None) -> str:
-    """Shipped prompt + ``PROMPT_DELTA``; + ``P4_DELTA`` only when ``FACTTHREAD_CITATION_PROMPT_EXPERIMENT`` is on."""
+    """Shipped prompt + ``PROMPT_DELTA``; + ``P4_DELTA`` only when ``FACTTHREAD_CITATION_PROMPT_EXPERIMENT`` is on;
+    + ``UNITS_DELTA`` only when ``FACTTHREAD_EVIDENCE_UNITS`` is on."""
     text = judge_evidence.JUDGE_PROMPT.read_text(encoding="utf-8") if shipped is None else shipped
-    for old, new in PROMPT_DELTA + (P4_DELTA if p4_enabled(env) else ()):
+    for old, new in PROMPT_DELTA + (P4_DELTA if p4_enabled(env) else ()) + (UNITS_DELTA if units_enabled(env) else ()):
         if text.count(old) != 1:
             raise EvidenceIdError(f"shipped judge prompt changed; delta target not found exactly once: {old[:60]!r}")
         text = text.replace(old, new)

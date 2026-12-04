@@ -392,8 +392,10 @@ class IsolationTests(unittest.TestCase):
     def test_no_environment_flag_and_none_in_env_files(self) -> None:
         # Since the P4 prompt experiment (2026-11-30) the module reads exactly one flag, the default-off
         # FACTTHREAD_CITATION_PROMPT_EXPERIMENT (via recovery._flag), and nothing else from the environment.
+        # t201u: plus the default-off FACTTHREAD_EVIDENCE_UNITS (verification-units prompt extension, same mechanism).
         source = (ROOT / "pipeline" / "evidence_ids.py").read_text(encoding="utf-8")
-        self.assertEqual(set(re.findall(r"FACTTHREAD_[A-Z_]+", source)), {"FACTTHREAD_CITATION_PROMPT_EXPERIMENT"})
+        self.assertEqual(set(re.findall(r"FACTTHREAD_[A-Z_]+", source)),
+                         {"FACTTHREAD_CITATION_PROMPT_EXPERIMENT", "FACTTHREAD_EVIDENCE_UNITS"})
         self.assertNotIn("getenv", source)
         self.assertNotIn("os.environ", source)
         for name in (".env.example",):
