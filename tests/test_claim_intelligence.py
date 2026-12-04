@@ -5,6 +5,7 @@ Passing says the guard, the fallbacks and the product wiring behave as designed,
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -181,24 +182,53 @@ class UnifiedTargetTests(unittest.TestCase):
             q("Q1", "Did the Ministry of Water say the reservoir will cut shortages by 30% by 2030?", serves=["The Ministry of Water said"]),
             q("Q2", "Will the reservoir cut shortages by 30% by 2030?")]), item(SAID))
         self.assertEqual(next(x for x in out["questions"] if x["id"] == "Q2")["role"], "primary")
-        self.assertIn("Q2:primary_question_may_test_content_not_statement", out["guard"]["risks"])
         self.assertFalse(any(x.get("origin") in ("rule", "rule_augment") for x in out["questions"]))
 
-    def test_statement_target_without_any_statement_question_is_baseline(self):
-        out = check(raw(SAID, "source_statement", [q("Q1", "Will the reservoir cut shortages by 30% by 2030?")]), item(SAID))
-        self.assertEqual(out["guard"]["outcome"], "baseline_fallback")
-        self.assertIn("Ministry of Water", out["questions"][0]["question"])
+    def test_no_statement_verb_whitelist(self):
+        # t197u: statement questions phrased with report/conclude/show (or none of the listed verbs) keep the model plan
+        for text in ("Did the Ministry of Water report that the reservoir will cut shortages by 30% by 2030?",
+                     "Did the Ministry of Water conclude that shortages fall by 30% by 2030?",
+                     "Will the reservoir cut shortages by 30% by 2030?"):
+            out = check(raw(SAID, "source_statement", [q("Q1", text, serves=["The Ministry of Water said"])]), item(SAID))
+            self.assertNotEqual(out["guard"]["outcome"], "baseline_fallback", text)
+            self.assertEqual(out["questions"][0]["question"], text)
+            self.assertFalse(any("content_not_statement" in r for r in out["warnings"]))
 
-    def test_target_type_ignoring_claim_attribution_is_baseline(self):
+    def test_object_type_differing_from_claim_wording_is_a_material_issue_not_a_fallback(self):
         claim = "Studies show that coastal towns lose more beach area than inland lakes do."
         out = check(raw(claim, "world_fact", [q("Q1", "Do coastal towns lose more beach area than inland lakes?")]), item(claim))
-        self.assertEqual(out["guard"]["outcome"], "baseline_fallback")
-        self.assertEqual(out["primary"]["object_type"], "research_finding")
-        self.assertEqual(len(out["questions"]), 1)
+        self.assertNotEqual(out["guard"]["outcome"], "baseline_fallback")
+        self.assertEqual(out["primary"]["object_type"], "world_fact")          # model plan kept, not relabelled
+        self.assertIn("object_type_differs_from_claim_wording", [u["code"] for u in out["unresolved_issues"]])
+        self.assertEqual(out["verdict_gate"]["state"], "requires_resolution")
 
-    def test_changed_claim_is_baseline(self):
-        self.assertEqual(check(raw("Something else.", "world_fact", [q("Q1", "x?")]), item(SIMPLE))["guard"]["outcome"],
-                         "baseline_fallback")
+    def test_inferred_attribution_is_visible_and_gates_the_verdict(self):
+        claim = "Unemployment among adult women was 3.6 percent in October."
+        out = check(raw(claim, "source_statement", [q("Q1", "Did the Labor Office report 3.6 percent for adult women in October?",
+                                                       serves=["3.6 percent"])], speaker="Labor Office"),
+                    item(claim, passages=[{"id": "P1", "text": "The Labor Office released its monthly report."}]))
+        u = {x["code"]: x for x in out["unresolved_issues"]}
+        self.assertTrue(u["attribution_not_in_claim_text"]["material"])
+        self.assertEqual(out["verdict_gate"]["blocking"], ["attribution_not_in_claim_text"])
+        self.assertEqual(out["verdict_gate"]["semantic_review"], "not_performed_by_guard")
+
+    def test_original_claim_is_application_data(self):
+        model_copy = SIMPLE.rstrip(".") + "!”"
+        out = check(raw(model_copy, "world_fact", [q("Q1", "When did the Harbor Bridge open?", serves=["opened in 1932"])]), item(SIMPLE))
+        self.assertNotEqual(out["guard"]["outcome"], "baseline_fallback")
+        self.assertEqual((out["original_claim"], out["original_claim_source"]), (SIMPLE, "application_input"))
+        self.assertEqual(out["original_claim_sha256"], hashlib.sha256(SIMPLE.encode()).hexdigest())
+        u = {x["code"]: x for x in out["unresolved_issues"]}
+        self.assertFalse(u["model_claim_copy_differs"]["material"])            # punctuation only
+        other = check(raw("Something else.", "world_fact", [q("Q1", "When did the Harbor Bridge open?", serves=["opened in 1932"])]), item(SIMPLE))
+        self.assertEqual(other["original_claim"], SIMPLE)
+        self.assertEqual(other["verdict_gate"]["state"], "requires_resolution")
+
+    def test_structural_violations_still_fall_back(self):
+        self.assertEqual(check(raw(SIMPLE, "not_a_type", [q("Q1", "x?")]), item(SIMPLE))["guard"]["reason"], "primary_target_missing")
+        self.assertEqual(check(raw(SIMPLE, "world_fact", []), item(SIMPLE))["guard"]["reason"], "no_questions")
+        bad = raw(SIMPLE, "world_fact", [q("Q1", "When did the Harbor Bridge open?")]); bad["claim_id"] = "other"
+        self.assertEqual(check(bad, item(SIMPLE))["guard"]["reason"], "claim_id_mismatch")
 
 
 class GroundingAndIntegrityTests(unittest.TestCase):
@@ -307,14 +337,15 @@ class SpeakerTests(unittest.TestCase):
         no = check(raw(self.UNCLOSED, "quotation", [q("Q1", "Did the speaker say these words?")], speaker="Governor Lee Park"),
                    item(self.UNCLOSED, passages=pas))
         self.assertEqual(no["primary"]["speaker_basis"], "unresolved")
-        self.assertTrue(any("model_speaker_not_grounded" in r for r in no["guard"]["risks"]))
+        self.assertIn("speaker_model_speaker_not_grounded", [u["code"] for u in no["unresolved_issues"]])
 
-    def test_judgment_naming_a_speaker_outside_the_target_is_replaced(self):
+    def test_judgment_naming_a_speaker_outside_the_target_is_kept_and_flagged(self):
         out = check(raw(self.UNCLOSED, "quotation", [q("Q1", "Did the speaker say these words?")], speaker="quoted speaker",
                         judgment={"supported_if": "Q1 identifies Governor Lee Park and the words", "refuted_if": "Q1 no",
                                   "insufficient_evidence_if": "no record"}), item(self.UNCLOSED))
-        self.assertTrue(any("names_speaker_not_in_target" in r for r in out["guard"]["repairs"]))
-        self.assertNotIn("Park", json.dumps(out["primary"]["judgment"]))
+        self.assertIn("judgment_names_person_not_in_target", [u["code"] for u in out["unresolved_issues"]])
+        self.assertIn("Park", json.dumps(out["primary"]["judgment"]))            # not rewritten
+        self.assertEqual(out["verdict_gate"]["state"], "requires_resolution")
 
 
 class ImplicitRelationTests(unittest.TestCase):

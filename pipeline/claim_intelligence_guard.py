@@ -1,9 +1,18 @@
-"""Deterministic guardrails for CIE model plans (LLM-first; t195u boundaries).
+"""Deterministic guardrails for CIE model plans (LLM-first; t195u boundaries, t197u minimal correction).
 
-Deterministic code only: keeps the original claim, checks source grounding (spans, context quotes, numbers), ID and
-reference integrity, the dependency graph, source identity (is an evidence item / reference the checked document?)
-and budget. Semantic doubts are recorded as guard["risks"]; they are not rewritten. When no reliable fine-grained
-plan remains, the claim falls back to the baseline plan (original claim as the primary target T0, one question)."""
+Hard rejection (whole plan -> baseline) only for demonstrable structural / execution violations: reply not an object,
+claim_id mismatch, primary object type outside the schema, no usable question, no primary question left for T0
+(and, in plan_claims, unparsable / truncated / failed requests). Provenance violations are handled per field: a
+question with an ungrounded number is dropped; a question or evidence item that is the checked document by identity
+becomes an input-fidelity step / input_source; a judgment that is structurally broken (missing condition, ungrounded
+number, references outside T0) or rests on the checked document by identity is replaced by the baseline template.
+
+The original claim is application data (item["claim"]); the model's copy is never used, only compared.
+
+Everything semantic (object type vs the claim's wording, inferred attribution, speaker conflicts, scope / figures not
+named, speakers named in the judgment) is NOT rejected and NOT rewritten: it is recorded as guard["unresolved"]
+(material issues gate a decisive verdict, see plan["verdict_gate"]) or guard["risks"] (warnings). Neither is evidence
+that the plan is correct; the guard performs no semantic review."""
 from __future__ import annotations
 
 import json
@@ -156,8 +165,6 @@ def adapt_v1(p: Mapping[str, Any], claim: str) -> dict[str, Any]:
 # such as "press release" or "study".
 _PROTOCOL_INPUT = re.compile(r"\b(?:the|this|that|same) (?:checked |input )?(?:article|passages?)\b|\bpassages?\s+P\d+\b|"
                              r"\binput (?:source|document|text)\b", re.I)
-_SAID_SUBJ = re.compile(r"\b(?:did|does|has|was|were)\s+(?P<subj>[^?]{1,70}?)\s+(?:say|said|state|stated|make|made|give|gave|"
-                        r"tell|told|write|wrote|announce|announced|claim|claimed|issue|issued)\b", re.I)
 _NAME = re.compile(r"\b[A-Z][a-z]+(?:\s+(?:[A-Z]\.|[A-Z][a-z]+|Jr\.?|Sr\.?)){1,4}")
 _GENERIC_SPEAKER = re.compile(r"^(?:the\s+)?(?:quoted |unnamed |named )?(?:speaker|source|person|official|author)s?\b|"
                               r"\b(unspecified|unknown|author of the claim|not stated|n/?a)\b", re.I)
@@ -235,7 +242,10 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
              effort: str | None = None) -> dict[str, Any]:
     claim = item["claim"]
     s = s or ci.signals(claim)
-    g = {"repairs": [], "dropped": [], "risks": [], "fallback": "none", "notes": []}
+    g = {"repairs": [], "dropped": [], "risks": [], "unresolved": [], "fallback": "none", "notes": []}
+
+    def issue(code, detail, material=True):
+        g["unresolved"].append({"code": code, "detail": detail, "material": material})
     passages = {p["id"]: norm(p["text"]) for p in item.get("passages") or []}
     doc = item.get("document") or {}
     sent = " ".join(passages.values()) + " " + norm(" ".join(str(v) for v in doc.values() if v))
@@ -248,15 +258,18 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
     def baseline(reason, **extra):
         plan = ci.rule_plan(item, s, status="baseline_fallback", reason=reason, risks=g["risks"],
                             speaker=grounded_speaker[0], speaker_basis=grounded_speaker[1])
-        plan["guard"].update({"dropped": list(g["dropped"]), **extra})
+        plan["guard"].update({"dropped": list(g["dropped"]), "unresolved": list(g["unresolved"]), **extra})
         return plan
 
     if not isinstance(raw, Mapping):
         return baseline("plan_not_object")
     if raw.get("claim_id") != item["claim_id"]:
         return baseline("claim_id_mismatch")
-    if norm(raw.get("original_claim")) != norm(claim):
-        return baseline("original_claim_changed")
+    copy = norm(raw.get("original_claim"))
+    if copy != norm(claim):   # the claim itself is application data; the model copy is only compared, never used
+        same_words = re.findall(r"\w+", copy.lower()) == re.findall(r"\w+", norm(claim).lower())
+        issue("model_claim_copy_differs", {"model_copy": raw.get("original_claim"), "punctuation_only": same_words},
+              material=not same_words)
     prim = dict(raw.get("primary") or {})
     otype = prim.get("object_type")
     if otype not in ci.OBJECT_TYPES:
@@ -266,13 +279,14 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
         return baseline("no_questions")
     # source grounding of the target: the claim's own explicit attribution / quote marks must not be dropped
     if otype not in s["expected_object_types"]:
-        return baseline(f"target_type_ignores_claim_attribution:{otype} (claim text shows {'/'.join(s['expected_object_types'][:2])})",
-                        also_found=[f"{q.get('id')}:ungrounded_number:{bad}" for q in qs_raw
-                                    for bad in [[c["value"] for c in classify_numbers(q["question"], grounded, claim_nums)
-                                                 if c["class"] == "invented"]] if bad])
+        issue("object_type_differs_from_claim_wording", {"model": otype, "claim_text_suggests": list(s["expected_object_types"][:2])})
     statement = otype in ci._STATEMENT_TYPES
     speaker, speaker_basis, sp_risks = resolve_speaker(s, prim.get("speaker"), claim, sent) if statement else (None, "not_applicable", [])
-    g["risks"] += sp_risks
+    for r in sp_risks:
+        issue("speaker_" + r.split("(")[0], r)
+    if statement and not (s.get("attribution") or {}).get("speaker"):
+        issue("attribution_not_in_claim_text", {"speaker": speaker, "basis": speaker_basis,
+                                                "note": "the claim text names no source; the statement framing is the model's"})
     if speaker:
         grounded_speaker[:] = [speaker, speaker_basis]
 
@@ -318,13 +332,6 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
         if bad:
             g["dropped"].append(f"{qid}:ungrounded_number:{bad}")
             continue
-        if statement and role == "primary":
-            m = _SAID_SUBJ.search(text)
-            if not m:
-                g["risks"].append(f"{qid}:primary_question_may_test_content_not_statement")
-            elif speaker and ci.speaker_keys(m.group("subj")) and not set(ci.speaker_keys(m.group("subj"))) & set(ci.speaker_keys(speaker)) \
-                    and not refers_to_input(m.group("subj"), ident) and not _PRIMARY_WORDS.search(m.group("subj")):
-                g["risks"].append(f"{qid}:names_other_speaker({m.group('subj')!r})")
         for qs in re.findall(r'"([^"]{20,})"', text):
             if anchor(qs, claim)[1] == "verbatim" and len(_words(qs)) >= 0.6 * len(_words(claim)) and otype != "quotation":
                 g["risks"].append(f"{qid}:asks_for_the_claim_wording_itself")
@@ -377,9 +384,6 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
 
     if not [q for q in kept if q["role"] == "primary"]:
         return baseline("no_primary_question_for_target")
-    if statement and all(f"{q['id']}:primary_question_may_test_content_not_statement" in g["risks"]
-                         for q in kept if q["role"] == "primary"):
-        return baseline("no_primary_question_addresses_the_statement_target")
 
     # budget (runtime constraint): primary first
     cap = ci.BUDGET[s["tier"]][2] + len([q for q in kept if q["role"] == "context"])
@@ -396,7 +400,7 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
                " ".join(q["question"] for q in kept if q["role"] == "primary"))
     missing = sorted(n for n in claim_nums if n not in _nums(pin) and not (n.isdigit() and len(n) == 4 and n in pin))
     if missing and not statement:
-        g["risks"].append(f"claim_figures_not_named_by_primary_questions:{missing}")
+        issue("claim_figures_not_named_by_primary_questions", missing)
 
     # T0 judgment: only primary (and context-resolution) questions of T0; grounded; not resting on the input
     j = prim.get("judgment") or {}
@@ -411,10 +415,10 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
         why = f"references_non_T0_or_missing:{sorted(set(_QID.findall(jtext)) - set(pids) - prereq)}"
     elif refers_to_input(jtext, ident):
         why = "verdict_rests_on_input_document"
-    elif statement:
+    if statement and not why:   # heuristic only: kept, made visible
         named = [n for n in _NAME.findall(jtext) if n not in claim and not (speaker and set(ci.speaker_keys(n)) & set(ci.speaker_keys(speaker)))]
         if named:
-            why = f"names_speaker_not_in_target:{named}"
+            issue("judgment_names_person_not_in_target", named)
     extra = [k for k in j if k not in {f"{v}_if" for v in ci.VERDICTS}] + list(prim.get("_extra_judgment_keys") or [])
     if extra:
         g["notes"].append(f"non_formal_verdict_keys_ignored:{extra}")

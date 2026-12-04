@@ -15,6 +15,7 @@ deterministic). Nothing in this module sends a request by itself: the caller inj
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -372,7 +373,17 @@ def finalize(item, s, targets, questions, grounding, status, guard, effort=None,
     primary.update({"target_id": t0["id"], "relations": t0.get("relations") or s["relations"],
                     "misleading": t0.get("misleading") or {"risk": "unknown", "conditions": ""},
                     "ambiguities": t0.get("ambiguities") or []})
-    return {"schema": PLAN_SCHEMA, "claim_id": item["claim_id"], "original_claim": item["claim"], "status": status,
+    unresolved = list(guard.get("unresolved") or [])
+    material = [u["code"] for u in unresolved if u.get("material")]
+    claim = item["claim"]
+    return {"schema": PLAN_SCHEMA, "claim_id": item["claim_id"],
+            # application data: the claim exactly as the caller gave it (never the model's copy)
+            "original_claim": claim, "original_claim_source": "application_input",
+            "original_claim_sha256": hashlib.sha256(claim.encode("utf-8")).hexdigest(), "status": status,
+            "unresolved_issues": unresolved, "warnings": list(guard.get("risks") or []),
+            # material unresolved issues must be resolved before a decisive verdict; "no_known_blocker" is NOT a correctness signal
+            "verdict_gate": {"state": "requires_resolution" if material else "no_known_blocker", "blocking": material,
+                             "semantic_review": "not_performed_by_guard"},
             "targets": targets, "primary": primary,
             "further": [t for t in targets[1:]], "grounding": grounding,
             "questions": questions, "order": order, "implicit_relations": implicit_relations(item["claim"], s),
