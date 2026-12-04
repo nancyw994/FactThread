@@ -259,6 +259,8 @@ def adjudicate(claim: str, plan: Mapping[str, Any] | None, ret: Mapping[str, Any
         reasons.append(f"claim_parts_not_covered:{gaps['uncovered_parts']}")
     if base == "supported" and any(s["stance"] == "counter" for s in eligible):
         reasons.append("counter_evidence_present")
+    if base == "supported" and not any(e["relation"] == "supported" for e in cm["inputs"]["edges"]):
+        reasons.append("no_eligible_supporting_edge")
     if base == "refuted" and not any(e["relation"] == "contradicted" for e in cm["inputs"]["edges"]):
         reasons.append("no_eligible_contradicting_edge")
     withheld = base in DECISIVE and bool(reasons)
@@ -266,7 +268,7 @@ def adjudicate(claim: str, plan: Mapping[str, Any] | None, ret: Mapping[str, Any
     return {"base_label": base, "base_source": base_src, "label": label, "decisive": label in DECISIVE,
             "withheld": withheld, "withheld_reasons": reasons if withheld else [], "gate_reasons": reasons,
             "independent_sources": [s["reg_host"] for s in independent],
-            "note": "a decisive label needs: no material plan issue, sufficient independent non-input evidence, all claim parts covered"}
+            "note": "a decisive label needs: no material plan issue, sufficient independent non-input evidence, all claim parts covered, and an eligible edge in the same direction"}
 
 
 def apply_to_assessment(assessment: Mapping[str, Any], result: Mapping[str, Any]) -> dict[str, Any]:

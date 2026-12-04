@@ -128,6 +128,12 @@ class Path_(NoNetworkTestCase):
         r = er.run(it, plan_for(it), corpus, recorded_assessment={"label": "supported"}, env=ON)
         self.assertTrue(r["adjudication"]["withheld"])
 
+    def test_recorded_supported_without_supporting_edge_is_withheld(self):
+        it = item()
+        corpus = [doc("nasa", "https://www.nasa.gov/hubble", "Hubble Space Telescope history and science." + FILL)]
+        r = er.run(it, plan_for(it), corpus, recorded_assessment={"label": "supported"}, env=ON)
+        self.assertTrue(r["adjudication"]["withheld"])
+
     def test_apply_to_assessment_preserves_original(self):
         it = item()
         rec = {"label": "supported", "rule": "R4"}
