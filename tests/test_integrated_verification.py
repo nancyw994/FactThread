@@ -125,7 +125,10 @@ class FlagAndBaselineTests(NoNetworkTestCase):
         import ast
 
         for f in [*(ROOT / "pipeline").glob("*.py"), *(ROOT / "web").glob("*.py"), *(ROOT / "scripts").glob("*.py")]:
-            if f.name in ("integrated_verification.py", "integrated_product.py") and f.parent.name in ("pipeline", "web"):
+            # external_search.py / eval_search_ab.py (t237u): the Tavily adapter and its evaluation harness are part of the experimental
+            # integrated path (they import its exception classes, lazily); nothing else may name it.
+            if f.name in ("integrated_verification.py", "integrated_product.py", "external_search.py", "eval_search_ab.py") \
+                    and f.parent.name in ("pipeline", "web"):
                 continue
             self.assertNotRegex(f.read_text(encoding="utf-8"), r"\bintegrated_verification\b", f.name)
         tree = ast.parse((ROOT / "web" / "integrated_product.py").read_text(encoding="utf-8"))
