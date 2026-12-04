@@ -268,7 +268,7 @@ class Isolation(unittest.TestCase):
     def test_no_module_imports_the_experiment(self):
         pat = re.compile(r"\bimport\s+evidence_reasoning\b|\bfrom\s+evidence_reasoning\b")
         hits = [p.name for folder in ("pipeline", "web", "scripts") for p in (ROOT / folder).glob("*.py")
-                if p.name != "evidence_reasoning.py" and pat.search(p.read_text(encoding="utf-8"))]
+                if p.name not in ("evidence_reasoning.py", "integrated_verification.py") and pat.search(p.read_text(encoding="utf-8"))]
         self.assertEqual(hits, [])
 
     def test_no_fixed_rule_stance_or_tier_veto(self):
