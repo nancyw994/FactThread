@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 import traceback
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit, urlunsplit
 
 import cancellation
+import claim_intelligence
 import claim_understanding
 import claim_understanding_exp
 import claim_understanding_verify
@@ -264,6 +266,44 @@ def _reasoning_tokens(usage: dict[str, Any]) -> Any:
     return details.get("reasoning_tokens") if isinstance(details, dict) else None
 
 
+def provider_claim_intelligence(system: str, user: str, request: dict[str, Any]) -> dict[str, Any]:
+    """Claim Intelligence planning request (FACTTHREAD_CLAIM_INTELLIGENCE=llm, default off). One request per tier
+    batch, completion cap and reasoning effort chosen by claim complexity; no fallback route, no paid route, never
+    retried. Refused when the flag is not llm."""
+    if claim_intelligence.mode() != "llm":
+        raise RuntimeError(f"{claim_intelligence.ENV} is not llm; no claim intelligence request is made")
+    import sys
+
+    scripts = str(ROOT / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import llm_client
+
+    llm_client.configure_providers(allow_openrouter_fallback=False, allow_paid=False)
+    with cancellation.labels(purpose="claim_intelligence_plan"):
+        result = llm_client.ask_llm_usage(
+            {"instructions": system}, user, model=ARTICLE_MODEL, response_format=EXTRACTION_RESPONSE_FORMAT,
+            max_completion_tokens=int(request["max_completion_tokens"]), reasoning_effort=request["reasoning_effort"])
+    return {"content": result.get("content"), "finish_reason": result.get("finish_reason"),
+            "provider_call": _provider_call(result, "claim_intelligence_plan")}
+
+
+def claim_intelligence_items(text: str, candidates: list[dict[str, Any]], document: dict[str, Any] | None = None,
+                             title: str | None = None) -> list[dict[str, Any]]:
+    """Each candidate's normalized claim plus the paragraph(s) holding its source quote (the only context sent)."""
+    paras = [p for p in re.split(r"\n\s*\n|\n", text or "") if p.strip()]
+    items = []
+    for c in candidates:
+        quote = re.sub(r"\s+", " ", c.get("source_quote") or "").strip()
+        hit = [i for i, p in enumerate(paras) if quote and quote[:60] in re.sub(r"\s+", " ", p)]
+        idx = sorted({j for i in hit[:1] for j in (i - 1, i) if 0 <= j < len(paras)})
+        items.append({"claim_id": c.get("id"), "claim": c.get("normalized_claim") or quote,
+                      "document": {"title": title or (document or {}).get("title"), "publisher": (document or {}).get("publisher"),
+                                   "date": (document or {}).get("date")},
+                      "passages": [{"id": f"P{j}", "text": paras[j][:2000]} for j in idx]})
+    return items
+
+
 def _provider_call(result: dict[str, Any], purpose: str) -> dict[str, Any]:
     """Private diagnostic record of one extraction request (stored with the article, never shown on the page)."""
     attempts = result.get("attempts") or []
@@ -368,7 +408,9 @@ class ArticleBook:
         rng: Callable[[], float] | None = None,
         documents: Callable[[str], dict[str, Any] | None] | None = None,
         fetch_lookup: Callable[[str], dict[str, Any] | None] | None = None,
+        plan_complete: Callable[[str, str, dict[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
+        self.plan_complete = plan_complete or provider_claim_intelligence   # used only when FACTTHREAD_CLAIM_INTELLIGENCE=llm
         self.fetch_lookup = fetch_lookup
         self.documents = documents
         self.view = view
@@ -571,6 +613,7 @@ class ArticleBook:
                 "cancelling": bool(article.get("cancel_requested")) and status == "running",
                 "cancel_record": article.get("cancel_record") if article.get("cancelled") else None,
                 "claim_understanding": article.get("claim_understanding"),
+                "verification_plan": article.get("verification_plan"),
             }
             article_text_now = article["text"]
             document = article.get("source_document")
@@ -627,6 +670,8 @@ class ArticleBook:
             **({"cancel_record": shown_article["cancel_record"]} if shown_article.get("cancel_record") else {}),
             # experimental, present only when FACTTHREAD_CLAIM_UNDERSTANDING produced it; not a verdict
             **({"claim_understanding": shown_article["claim_understanding"]} if shown_article.get("claim_understanding") else {}),
+            # experimental, present only when FACTTHREAD_CLAIM_INTELLIGENCE produced it; not a verdict
+            **({"verification_plan": shown_article["verification_plan"]} if shown_article.get("verification_plan") else {}),
             "can_cancel": status == "running" and shown_article.get("phase") == "check" and not shown_article["cancelling"],
             "claims": claims,
             "can_continue": unfinished and not cooling and status != "running",
@@ -706,9 +751,12 @@ class ArticleBook:
             understood = self._understand_required(article, candidates, intake)
         else:
             understood = self._understand(article, candidates, intake if semantic else None) if understanding else None
+        planned = self._plan(article, candidates) if claim_intelligence.enabled() else None
         with self.lock:
             if understood is not None:
                 article["claim_understanding"] = understood   # set before the status flips, never after
+            if planned is not None:
+                article["verification_plan"] = planned        # experimental (FACTTHREAD_CLAIM_INTELLIGENCE); not a verdict
             article["candidates"] = candidates
             article["selection"] = []
             article["records"] = {}
@@ -735,6 +783,17 @@ class ArticleBook:
             security.log_exception()
             result = claim_understanding.failed_result(_safe_error(exc))
         return result
+
+    def _plan(self, article: dict[str, Any], candidates: list[dict[str, Any]]) -> dict[str, Any]:
+        """Claim Intelligence verification plans for the extracted candidates (default off). Never blocks or changes
+        extraction, checks, evidence or verdicts; a failure is stored as status failed."""
+        try:
+            items = claim_intelligence_items(article["text"], candidates, article.get("source_document"))
+            complete = self.plan_complete if claim_intelligence.mode() == "llm" else None
+            return claim_intelligence.plan_claims(items, complete)
+        except Exception as exc:  # noqa: BLE001 — experimental layer
+            security.log_exception()
+            return {"mode": claim_intelligence.mode(), "status": "failed", "error": _safe_error(exc), "plans": {}}
 
     def _understand_required(self, article: dict[str, Any], candidates: list[dict[str, Any]],
                              intake: list[dict[str, Any]]) -> dict[str, Any]:
@@ -922,6 +981,7 @@ class ArticleBook:
             "extraction_calls": article.get("extraction_calls") or [],
             "uncovered_sentences": article.get("uncovered_sentences") or [],
             **({"claim_understanding": article["claim_understanding"]} if article.get("claim_understanding") else {}),
+            **({"verification_plan": article["verification_plan"]} if article.get("verification_plan") else {}),
         }
         _write_private(path, json.dumps(stored, indent=2, ensure_ascii=False) + "\n")
 
@@ -1005,6 +1065,8 @@ class ArticleBook:
                     "cancel_record": saved.get("cancel_record") if isinstance(saved.get("cancel_record"), dict) else None,
                     **({"claim_understanding": saved["claim_understanding"]}
                        if isinstance(saved.get("claim_understanding"), dict) else {}),
+                    **({"verification_plan": saved["verification_plan"]}
+                       if isinstance(saved.get("verification_plan"), dict) else {}),
                 }
                 self.articles[path.stem] = restored
                 if backfilled_ranges:

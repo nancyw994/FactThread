@@ -51,6 +51,7 @@ import articles as article_mode  # noqa: E402
 import article_report  # noqa: E402
 import claim_card  # noqa: E402
 import claim_understanding  # noqa: E402
+import claim_intelligence  # noqa: E402
 import run_accounting  # noqa: E402
 import search_evidence  # noqa: E402
 import verdicts as verdict_rules  # noqa: E402
@@ -638,6 +639,9 @@ class App:
         understood = _user_claim_understanding(text)   # None when FACTTHREAD_CLAIM_UNDERSTANDING is off
         if understood is not None:
             meta["claim_understanding"] = understood
+        planned = _user_claim_plan(text)   # None when FACTTHREAD_CLAIM_INTELLIGENCE is off (default)
+        if planned is not None:
+            meta["verification_plan"] = planned
         job = self._new_job(text, kind="check", conversation_id=conversation_id, idempotency_key=key, meta=meta)
         self._spawn(job, previous=_rekey(earlier.get("pipeline"), job["id"]) if earlier else None)
         return self.snapshot(job["id"])
@@ -684,7 +688,8 @@ class App:
             view["created_at"] = job.get("created_at")
             view["mode"] = _job_mode(job)
             meta = job.get("meta") or {}
-            for field in ("answer", "reuse", "as_of", "notices", "cancel", "request_accounting", "claim_understanding"):
+            for field in ("answer", "reuse", "as_of", "notices", "cancel", "request_accounting", "claim_understanding",
+                          "verification_plan"):
                 if meta.get(field) is not None:
                     view[field] = meta[field]
             upload_id = job.get("upload_id")
@@ -1714,6 +1719,22 @@ def _user_claim_understanding(text: str) -> dict[str, Any] | None:
     except Exception as exc:  # noqa: BLE001 — experimental layer: never blocks or changes the check
         security.log_exception()
         return claim_understanding.failed_result(_safe_error(exc), source_kind="user_claim")
+
+
+def _user_claim_plan(text: str, complete: Callable[..., Any] | None = None) -> dict[str, Any] | None:
+    """Experimental Claim Intelligence verification plan for a typed claim (FACTTHREAD_CLAIM_INTELLIGENCE, default
+    off). rules: deterministic, no model call. llm: one planning request unless the claim is simple. The typed text is
+    the only input. Stored next to the run; the check, its evidence and its verdict do not read it."""
+    if not claim_intelligence.enabled():
+        return None
+    try:
+        if complete is None and claim_intelligence.mode() == "llm":
+            complete = article_mode.provider_claim_intelligence
+        out = claim_intelligence.plan_claims([{"claim_id": "typed", "claim": text}], complete)
+        return {"mode": out["mode"], "plan": out["plans"].get("typed"), "requests": out["requests"]}
+    except Exception as exc:  # noqa: BLE001 — experimental layer: never blocks or changes the check
+        security.log_exception()
+        return {"mode": claim_intelligence.mode(), "status": "failed", "error": _safe_error(exc)}
 
 
 def _job_id() -> str:
