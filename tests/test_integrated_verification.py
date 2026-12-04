@@ -119,10 +119,27 @@ class FlagAndBaselineTests(NoNetworkTestCase):
             iv.verify({"claim": QCLAIM}, None, search=Search(), fetch=Fetch({}), complete=None, env={})
 
     def test_no_shipped_module_imports_the_integrated_path(self):
+        # Product wiring (t224u, branch product/integrated-1.1-ui): exactly one module, web/integrated_product.py, may name
+        # it, and only as one lazy import inside _iv(), reached only with FACTTHREAD_UI_INTEGRATED_VERIFICATION on
+        # (tests/test_integrated_product.py). Nothing in pipeline/ or scripts/ and no other web module names it.
+        import ast
+
         for f in [*(ROOT / "pipeline").glob("*.py"), *(ROOT / "web").glob("*.py"), *(ROOT / "scripts").glob("*.py")]:
-            if f.name == "integrated_verification.py":
+            if f.name in ("integrated_verification.py", "integrated_product.py") and f.parent.name in ("pipeline", "web"):
                 continue
             self.assertNotRegex(f.read_text(encoding="utf-8"), r"\bintegrated_verification\b", f.name)
+        tree = ast.parse((ROOT / "web" / "integrated_product.py").read_text(encoding="utf-8"))
+        hits = []
+        for fn in ast.walk(tree):
+            if isinstance(fn, ast.FunctionDef):
+                for node in ast.walk(fn):
+                    if isinstance(node, (ast.Import, ast.ImportFrom)) and any(
+                            "integrated_verification" in (a.name or "") for a in node.names) or (
+                            isinstance(node, ast.ImportFrom) and "integrated_verification" in (node.module or "")):
+                        hits.append(fn.name)
+        top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))
+               and any("integrated_verification" in a.name for a in n.names)]
+        self.assertEqual((hits, top), (["_iv"], []))
 
     def test_prompt_delta_applied_once_and_base_prompt_untouched(self):
         base = evidence_ids.system_prompt(env={evidence_ids.UNITS_ENV: "on"})

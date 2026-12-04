@@ -43,6 +43,7 @@ import citation_audit  # noqa: E402
 import compound  # noqa: E402
 import provenance  # noqa: E402
 import injection  # noqa: E402
+import integrated_product  # noqa: E402  (FACTTHREAD_UI_INTEGRATED_VERIFICATION, default off)
 import ingest_document  # noqa: E402
 import iterative  # noqa: E402
 import orchestrator  # noqa: E402
@@ -103,6 +104,7 @@ JUDGE_LABELS = {
     "validation_failed": "引用未通过",
     "model_error": "判断失败",
     "pending": "等待重试",
+    "clarification_required": "需要澄清",   # Integrated 1.1 outcome (UI flag on only)
 }
 READ_LABELS = {
     "ok": "已读取",
@@ -146,6 +148,11 @@ def public_view(
     downgraded = assessment.get("rule") == "R10" or assessment.get("reason_code") == "compound_part_uncovered"
     if downgraded:
         verdict = "insufficient_evidence"
+    integrated = integrated_product.is_integrated(record)   # only records written with the UI 1.1 flag on
+    if integrated:
+        assessment = integrated_product.assessment(record, assessment, active=active)
+        if assessment.get("rule") == "IV1.1":
+            verdict = assessment.get("label") if assessment.get("workflow_state") == "completed" else None
     pending = judge_status == "rate_limited"
     budget = record.get("budget_exhausted") if pending and isinstance(record.get("budget_exhausted"), dict) else None
     stopped = bool(budget and budget.get("kind") == "stopped")   # a persisted scheduler stop (429 / 5xx / timeout)
@@ -222,6 +229,8 @@ def public_view(
     }
     if budget:
         view["budget_exhausted"] = {"kind": budget.get("kind"), "detail": budget.get("detail")}
+    if integrated:
+        integrated_product.decorate(view, record)
     return view
 
 
@@ -610,7 +619,7 @@ class App:
         if existing and existing["status"] not in ACTIVE:
             record = existing["pipeline"]["claims"][0]
             self._apply_shared_cooldown(record)
-            stale = record.get("pipeline_version") != search_evidence.PIPELINE_VERSION
+            stale = record.get("pipeline_version") != integrated_product.expected_version(search_evidence.PIPELINE_VERSION)
             if stale:
                 with self.lock:
                     existing["status"] = "running"
@@ -744,24 +753,29 @@ class App:
         provider: dict[str, Any] = {"status": "stopped_before_next_request", "error": None}
         try:
             with cancellation.scope(token):
-                result = search_evidence.investigate(
-                    [{"id": job["id"], "claim": job["claim"]}],
-                    search=cancellation.guard(plan.get("search", self.search)),
-                    getter=cancellation.guard(plan.get("getter", self.getter)),
-                    judge="llm",
-                    allow_openrouter_fallback=self.allow_openrouter,
-                    allow_paid=self.allow_paid,
-                    cache_dir=plan.get("cache_dir", self.cache_dir),
-                    complete=cancellation.guard(self.complete),
-                    sleeper=cancellation.sleeper(self.sleeper or acquire_url.time.sleep),
-                    rng=self.rng or acquire_url.random.random,
-                    previous=previous,
-                    checkpoint=self.jobs_dir / f"{job['id']}.json",
-                    progress=progress,
-                    iterative=flags["iterative"],
-                    compound_policy=compound.enabled(),
-                    skeptic=bool(plan.get("skeptic")) or flags["skeptic"],
-                )
+                if integrated_product.enabled():   # UI flag (default off): the frozen Integrated 1.1 verifier
+                    with self.lock:
+                        job.setdefault("meta", {})["verifier"] = integrated_product.VERSION
+                    result = integrated_product.run(self, job, plan_overrides=plan, progress=progress)
+                else:
+                    result = search_evidence.investigate(
+                        [{"id": job["id"], "claim": job["claim"]}],
+                        search=cancellation.guard(plan.get("search", self.search)),
+                        getter=cancellation.guard(plan.get("getter", self.getter)),
+                        judge="llm",
+                        allow_openrouter_fallback=self.allow_openrouter,
+                        allow_paid=self.allow_paid,
+                        cache_dir=plan.get("cache_dir", self.cache_dir),
+                        complete=cancellation.guard(self.complete),
+                        sleeper=cancellation.sleeper(self.sleeper or acquire_url.time.sleep),
+                        rng=self.rng or acquire_url.random.random,
+                        previous=previous,
+                        checkpoint=self.jobs_dir / f"{job['id']}.json",
+                        progress=progress,
+                        iterative=flags["iterative"],
+                        compound_policy=compound.enabled(),
+                        skeptic=bool(plan.get("skeptic")) or flags["skeptic"],
+                    )
                 provider = _provider_from_result(result)
                 cancellation.check()  # cancelled while the last request was on the wire: discard it
         except cancellation.Cancelled as exc:
