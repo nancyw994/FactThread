@@ -37,6 +37,31 @@ One corrective version for the failures seen in the t204u live smoke test (analy
                  then original-source, plan-question and unverified-unit queries, leftover-token queries last;
                  candidates are allocated round-robin across queries; established unit/evidence relations are kept in
                  a ledger, so a later reply cannot silently erase them (a change is recorded).
+
+Stabilization pass ``integrated-verification-1.1`` (t216u; same flag, still default OFF; no new module):
+
+* search      one engine per call through the installed ddgs ENGINE CLASSES (the same HTTP client, payloads and
+              parsers the shipped ``lib.search_web`` 'auto' path uses), not through the ``DDGS.text`` facade, which turns
+              an HTTP error status and an unparseable page into the same "No results found." as a real empty result.
+              Every engine call is classified ``ok`` / ``genuine_zero`` / ``backend_failure`` / ``parse_failure`` /
+              ``unclassified_zero`` (facade only); configuration (unknown, disabled or excluded engine, region without a
+              language) fails at construction instead of ddgs silently falling back to backend='auto'. A rate-limited
+              engine is benched for the rest of the run (never retried); the others continue.
+* reading     short readable documents are read whole within the existing D6k budgets (full-short threshold = the
+              global evidence budget); pieces of long documents are widened to complete sentences (a single line break
+              - a PDF hard wrap - does not end a sentence), one relevant neighbouring sentence, and the header/qualifier
+              line above them. Every piece is still an exact slice with an Evidence ID.
+* sufficiency authority, directness, relevance and independence are separate fields. An authenticated primary source
+              (the speaker's / publisher's own record, fetched from its own host) is sufficient for propositions within
+              its authority - attribution always, facts when it is an official source - even when it is the input
+              document. The input document is never counted as independent confirmation of itself.
+* one state   ``VerificationState`` owns the ledger, provenance, adjudication and the outcome; ``verify()`` returns it
+              as ``verification``. Keyword component coverage and open plan-quality issues are diagnostics, not gates.
+              Gates kept: citation authenticity (shipped exact-slice / Evidence-ID gate), valid unit structure, units vs
+              verdict consistency, contradiction materiality, evidence sufficiency, the judge's attribution check, and
+              intent clarification.
+* outcome     ``no_evidence_acquired`` / ``execution_failure`` / ``clarification_required`` / ``completed`` are separate
+              states; ``completed`` with label insufficient_evidence is a finished judgment, not a failure.
 """
 from __future__ import annotations
 
@@ -51,11 +76,10 @@ import acquire_url
 import adaptive_reading
 import evidence_ids
 import evidence_reasoning as er
-import iterative
 import judge_evidence
 import search_evidence
 
-VERSION = "integrated-verification-1"
+VERSION = "integrated-verification-1.1"
 ENV = "FACTTHREAD_INTEGRATED_VERIFICATION"
 DECISIVE = ("supported", "refuted")
 
@@ -81,14 +105,35 @@ def _canon(obj: Any) -> str:
 
 # =============================================================================================== 1. retrieval
 SEARCH_REGION = "us-en"
-SEARCH_BACKENDS = ("duckduckgo", "bing", "brave", "mojeek", "yahoo")
-EXCLUDED_BACKENDS = ("wikipedia", "grokipedia")   # wikipedia derives its host from the region language
-MAX_ENGINES_PER_QUERY = 3
+# Preference order. Checked against the INSTALLED ddgs text-engine registry when a search object is built: an unknown,
+# disabled or excluded engine is a configuration error. (ddgs 9.16.1 has 'bing' disabled; given only disabled names,
+# ddgs logs a warning and silently runs backend='auto' - Wikipedia + Grokipedia + every engine.)
+SEARCH_BACKENDS = ("duckduckgo", "brave", "mojeek", "yahoo", "startpage")
+EXCLUDED_BACKENDS = ("wikipedia", "grokipedia")   # encyclopedia engines; wikipedia derives its host from the region language
+MAX_ENGINES_PER_QUERY = len(SEARCH_BACKENDS)      # a query is reported as failed only after every configured engine
 _RATE = re.compile(r"(?i)\b(429|rate.?limit|ratelimit|too many requests)\b")
+_TIMEOUT = re.compile(r"(?i)timed? ?out|timeout")
+# Page-text heuristics per engine. NOT verified against live engine pages (offline pass): they only separate
+# 'genuine_zero' from 'parse_failure' for an HTTP-200 page from which the engine's own parser extracted nothing.
+NO_RESULTS_MARKERS = {
+    "duckduckgo": re.compile(r"(?i)class=\"no-results|>\s*no\s+results\.?\s*<|no results found for"),
+    "brave": re.compile(r"(?i)no results found|not many great matches"),
+    "mojeek": re.compile(r"(?i)no pages found matching"),
+    "yahoo": re.compile(r"(?i)we did not find results for|did not match any"),
+    "startpage": re.compile(r"(?i)did not match any|no results found"),
+}
+CHALLENGE_MARKER = re.compile(r"(?i)captcha|unusual traffic|are you a robot|anomaly-modal|challenge-form|cf-chl|"
+                              r"verify you are human|access denied")
+ENGINE_OUTCOMES = ("ok", "genuine_zero", "backend_failure", "parse_failure", "unclassified_zero")
+SEARCH_OUTCOMES = ENGINE_OUTCOMES + ("configuration_error",)
 
 
 class SearchRateLimited(RuntimeError):
     pass
+
+
+class SearchConfigurationError(ValueError):
+    """Raised when the search object is built, never during a run: nothing is sent with a broken configuration."""
 
 
 def _region_ok(region: str) -> bool:
@@ -96,45 +141,141 @@ def _region_ok(region: str) -> bool:
     return len(parts) == 2 and parts[1] not in ("wt", "") and parts[0] != "wt"
 
 
+def _ddgs_registry() -> Mapping[str, Any]:
+    from ddgs.engines import ENGINES   # import only; builds the engine registry, sends nothing
+    return ENGINES["text"]
+
+
+def check_engines(backends: Iterable[str], registry: Mapping[str, Any]) -> list[str]:
+    names = [str(b) for b in backends]
+    excluded = [b for b in names if b in EXCLUDED_BACKENDS]
+    unknown = [b for b in names if b not in registry]
+    disabled = [b for b in names if b in registry and getattr(registry[b], "disabled", False)]
+    problems = ([f"excluded: {excluded}"] if excluded else []) + ([f"not in the installed ddgs: {unknown}"] if unknown else []) + \
+               ([f"disabled in the installed ddgs: {disabled}"] if disabled else [])
+    if problems or not names:
+        raise SearchConfigurationError("search engine configuration error (" + ("; ".join(problems) or "no engine") +
+                                       "); available: " + ", ".join(sorted(k for k in registry if k not in EXCLUDED_BACKENDS)))
+    return names
+
+
+def ddgs_engine_transport(timeout: int = 20, registry: Mapping[str, Any] | None = None) -> Callable[..., dict[str, Any]]:
+    """Live transport: the installed ddgs engine class for ``backend`` (its HTTP client, payload and parser), one call,
+    with every HTTP status and the last page text kept. The only override is ``request``: ddgs' own version returns
+    None for any non-200 status, which is what hid the status codes. Not called by tests (network)."""
+    def call(backend: str, query: str, region: str, limit: int) -> dict[str, Any]:
+        eng = (registry or _ddgs_registry())[backend](timeout=timeout)
+        seen: dict[str, Any] = {"status_codes": [], "body": None}
+
+        def request(*a: Any, **k: Any) -> str | None:
+            resp = eng.http_client.request(*a, **k)
+            seen["status_codes"].append(resp.status_code)
+            seen["body"] = resp.text
+            return resp.text if resp.status_code == 200 else None
+        eng.request = request
+        try:
+            rows = list(eng.search(query, region=region, safesearch="off") or [])
+            err = None
+        except Exception as exc:  # noqa: BLE001 - recorded and classified, never raised past the engine
+            rows, err = [], f"{type(exc).__name__}: {exc}"
+        rows = [r if isinstance(r, dict) else {"title": getattr(r, "title", ""), "href": getattr(r, "href", ""),
+                                                "body": getattr(r, "body", "")} for r in rows]
+        return {"rows": rows[: max(int(limit), 1) * 2], "error": err, **seen}
+    return call
+
+
+def _facade_transport(factory: Callable[[], Any]) -> Callable[..., dict[str, Any]]:
+    """An injected DDGS-like object (``.text(query, region, safesearch, max_results, backend)``). The facade does not
+    expose HTTP statuses or page text, so an empty answer can only be ``unclassified_zero``."""
+    def call(backend: str, query: str, region: str, limit: int) -> dict[str, Any]:
+        try:
+            rows = list(factory().text(query, region=region, safesearch="off", max_results=limit, backend=backend) or [])
+            return {"rows": rows, "error": None, "status_codes": None, "body": None}
+        except Exception as exc:  # noqa: BLE001
+            return {"rows": [], "error": f"{type(exc).__name__}: {exc}", "status_codes": None, "body": None}
+    return call
+
+
+def classify_engine_call(backend: str, resp: Mapping[str, Any]) -> tuple[str, str]:
+    """(outcome, detail) for one engine call. ``status_codes`` None = the transport cannot see HTTP (facade)."""
+    rows, err, codes, body = resp.get("rows") or [], resp.get("error"), resp.get("status_codes"), resp.get("body")
+    if any((r.get("href") or r.get("url")) for r in rows if isinstance(r, dict)):
+        return "ok", f"{len(rows)} row(s)"
+    if err:
+        if _RATE.search(err):
+            return "backend_failure", "rate_limited: " + err[:200]
+        if codes is None and "no results" in err.lower():
+            return "unclassified_zero", "ddgs facade said 'No results found' (HTTP status and page not visible)"
+        if _TIMEOUT.search(err):
+            return "backend_failure", "timeout: " + err[:200]
+        return "backend_failure", "exception: " + err[:300]
+    if codes is None:
+        return "unclassified_zero", "no rows (HTTP status and page not visible)"
+    if not codes:
+        return "backend_failure", "no HTTP request was made"
+    bad = [c for c in codes if c != 200]
+    if bad:
+        code = bad[-1]
+        return "backend_failure", (f"rate_limited: HTTP {code}" if code in (202, 429) else f"HTTP {code}")
+    text = body or ""
+    if CHALLENGE_MARKER.search(text):
+        return "backend_failure", "bot challenge page (HTTP 200)"
+    marker = NO_RESULTS_MARKERS.get(backend)
+    if marker is not None and marker.search(text):
+        return "genuine_zero", "the engine page says it found no results"
+    if not text.strip():
+        return "backend_failure", "empty page (HTTP 200)"
+    return "parse_failure", f"HTTP 200 page of {len(text)} chars: no result extracted and no no-results marker"
+
+
+def search_outcome(engines: list[Mapping[str, Any]]) -> str:
+    """One outcome for a query: ok if any hit; genuine_zero only if EVERY engine said so; otherwise the failure that
+    makes the empty answer untrustworthy (parse_failure > backend_failure > unclassified_zero)."""
+    outs = [e["outcome"] for e in engines]
+    if any(e.get("hits") for e in engines):
+        return "ok"
+    if outs and all(o == "genuine_zero" for o in outs):
+        return "genuine_zero"
+    for o in ("parse_failure", "backend_failure", "unclassified_zero", "genuine_zero"):
+        if o in outs:
+            return o
+    return "backend_failure"
+
+
 class IntegratedSearch:
-    """``search(query, limit) -> (hits, error)`` over ddgs, one engine per call. Engines are tried in order until
-    ``limit`` unique hits or ``max_engines`` calls; an engine error is recorded and the next engine is tried; hits
-    already found are kept. ``error`` is set only when no engine returned anything. A rate-limit answer raises
-    ``SearchRateLimited`` (the caller stops; nothing is retried). ``attempts`` counts engine calls (network
-    requests), ``calls`` keeps the per-engine record."""
+    """``search(query, limit) -> (hits, error)``, one engine per call, engines in order until ``limit`` unique hits or
+    ``max_engines`` calls. Each call is classified (``classify_engine_call``); hits already found are kept. ``error``
+    is set only when nothing was found and names the query outcome and every engine's outcome. A rate-limited engine
+    is benched for the rest of this object's life (no retry); ``SearchRateLimited`` only when every engine is benched.
+    ``attempts`` counts engine calls, ``calls`` keeps the per-query record (persisted by ``verify``)."""
 
     def __init__(self, ddgs_factory: Callable[[], Any] | None = None, *, backends: Iterable[str] = SEARCH_BACKENDS,
-                 region: str = SEARCH_REGION, max_engines: int = MAX_ENGINES_PER_QUERY, timeout: int = 20):
-        self.backends = [b for b in backends if b not in EXCLUDED_BACKENDS]
-        if not self.backends:
-            raise ValueError("no search backend left after excluding " + ", ".join(EXCLUDED_BACKENDS))
+                 region: str = SEARCH_REGION, max_engines: int = MAX_ENGINES_PER_QUERY, timeout: int = 20,
+                 transport: Callable[..., dict[str, Any]] | None = None, registry: Mapping[str, Any] | None = None):
         if not _region_ok(region):
-            raise ValueError(f"search region {region!r} has no real language part (wt-wt -> wt.wikipedia.org)")
+            raise SearchConfigurationError(f"search region {region!r} has no real language part (wt-wt -> wt.wikipedia.org)")
+        self.backends = check_engines(backends, registry if registry is not None else _ddgs_registry())
         self.region, self.max_engines, self.timeout = region, max_engines, timeout
-        self.factory = ddgs_factory
+        if transport is not None:
+            self.transport, self.transport_kind = transport, "injected"
+        elif ddgs_factory is not None:
+            self.transport, self.transport_kind = _facade_transport(ddgs_factory), "ddgs_facade"
+        else:
+            self.transport, self.transport_kind = ddgs_engine_transport(timeout, registry), "ddgs_engine_classes"
         self.calls: list[dict[str, Any]] = []
+        self.benched: dict[str, str] = {}
         self.attempts = 0
-
-    def _client(self) -> Any:
-        if self.factory is not None:
-            return self.factory()
-        from ddgs import DDGS   # imported only when a live search is actually made
-        return DDGS(timeout=self.timeout)
 
     def __call__(self, query: str, limit: int) -> tuple[list[dict[str, str]], str | None]:
         hits: list[dict[str, str]] = []
         seen: set[str] = set()
         engines: list[dict[str, Any]] = []
-        for backend in self.backends[: self.max_engines]:
+        for backend in [b for b in self.backends if b not in self.benched][: self.max_engines]:
             self.attempts += 1
-            try:
-                rows = list(self._client().text(query, region=self.region, safesearch="off", max_results=limit,
-                                                backend=backend) or [])
-                err = None
-            except Exception as exc:  # noqa: BLE001 - one engine failing is a recorded partial failure
-                rows, err = [], f"{type(exc).__name__}: {exc}"
+            resp = self.transport(backend, query, self.region, limit)
+            outcome, detail = classify_engine_call(backend, resp)
             new = 0
-            for row in rows:
+            for row in resp.get("rows") or []:
                 url = row.get("href") or row.get("url") or ""
                 key = search_evidence._url_key(url) if url else ""
                 if not url or key in seen:
@@ -143,19 +284,35 @@ class IntegratedSearch:
                 body = (row.get("body") or "")[:400]
                 hits.append({"title": row.get("title") or url, "url": url, "quote": body, "snippet": body, "engine": backend})
                 new += 1
-            no_results = bool(err and "no results" in err.lower())
-            engines.append({"backend": backend, "status": "ok" if err is None else ("no_results" if no_results else "error"),
-                            "hits": new, "error": None if no_results else err})
-            if err and _RATE.search(err):
-                self.calls.append({"query": query, "region": self.region, "engines": engines, "hits": len(hits)})
-                raise SearchRateLimited(f"search engine {backend} rate-limited: {err}")
+            if detail.startswith("rate_limited"):
+                self.benched[backend] = detail
+            codes = resp.get("status_codes")
+            engines.append({"backend": backend, "outcome": outcome, "detail": detail, "hits": new,
+                            "status_codes": list(codes) if codes is not None else None,
+                            "page_chars": len(resp["body"]) if resp.get("body") is not None else None,
+                            "status": "ok" if outcome == "ok" else ("no_results" if outcome.endswith("zero") else "error"),
+                            "error": resp.get("error")})
             if len(hits) >= limit:
                 break
-        self.calls.append({"query": query, "region": self.region, "engines": engines, "hits": len(hits)})
+        outcome = search_outcome(engines) if engines else "backend_failure"
+        self.calls.append({"query": query, "region": self.region, "transport": self.transport_kind, "engines": engines,
+                           "hits": len(hits), "outcome": outcome, "benched": dict(self.benched)})
         if hits:
             return hits[:limit], None
-        errors = [f"{e['backend']}: {e['error']}" for e in engines if e["error"]]
-        return [], ("integrated search found nothing (" + ("; ".join(errors) if errors else "no engine returned results") + ")")
+        if set(self.backends) <= set(self.benched):
+            raise SearchRateLimited("every search engine is rate-limited for this run: " +
+                                    "; ".join(f"{b}: {d}" for b, d in self.benched.items()))
+        return [], (f"integrated search found nothing [{outcome}] (" +
+                    "; ".join(f"{e['backend']}: {e['outcome']} - {e['detail']}" for e in engines) + ")")
+
+
+def search_record(search: Any) -> dict[str, Any]:
+    """Per-query outcomes of an ``IntegratedSearch`` (or nothing for an injected callable without ``calls``)."""
+    calls = list(getattr(search, "calls", None) or [])
+    return {"transport": getattr(search, "transport_kind", "injected_callable"), "attempts": getattr(search, "attempts", None),
+            "queries": [{"query": c["query"], "outcome": c.get("outcome"), "hits": c.get("hits"),
+                         "engines": [{k: e.get(k) for k in ("backend", "outcome", "detail", "hits", "status_codes", "page_chars")}
+                                     for e in c.get("engines") or []]} for c in calls]}
 
 
 def allocate_candidates(query_hits: list[tuple[str, list[dict[str, Any]]]], *, total: int,
@@ -299,6 +456,123 @@ def expand_context(body: str, start: int, end: int) -> tuple[int, list[str]]:
     return new_start, added
 
 
+# ---- sentence completion (long documents)
+READING = {**adaptive_reading.PRODUCT, "short_page_chars": judge_evidence.EVIDENCE_CHAR_LIMIT}
+"""The shipped D6k configuration with one change: a readable document that fits the existing global evidence budget
+(12,000 chars, token budget unchanged) is read whole instead of only when it is under 6,000 chars."""
+SENTENCE_WINDOW = 400          # max chars a piece edge moves to reach a sentence boundary
+NEIGHBOR_MAX_CHARS = 400       # max length of the one neighbouring sentence added on each side
+_ABBREV = re.compile(r"(?:\b[A-Z]\.|\b(?:Mr|Mrs|Ms|Dr|Jr|Sr|St|No|Nos|vs|etc|Inc|Co|Corp|Ltd|Gov|Sen|Rep|Gen|Fig|Vol|"
+                     r"approx|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.)$")
+_SENT_END = re.compile(r"[.!?][\"”’)\]]*(?=\s)|\r?\n[ \t\r]*\n")
+_BLANK = re.compile(r"\n[ \t\r]*\n")
+_ANAPHOR = re.compile(r"^\W*(it|this|these|that|those|they|such|the figure|the rate|the number|the estimate)\b", re.I)
+
+
+def _sentence_ends(text: str) -> list[int]:
+    """Offsets just after each sentence end in ``text``: terminal punctuation followed by whitespace (not after an
+    abbreviation or initial), or a blank line. A single line break is a wrap, not a boundary."""
+    out = []
+    for m in _SENT_END.finditer(text):
+        if m.group(0)[0] == "." and _ABBREV.search(text[: m.start() + 1]):
+            continue
+        out.append(m.end())
+    return out
+
+
+def _starts_sentence(body: str, start: int) -> bool:
+    before = body[:start]
+    if not before.strip() or re.search(r"\n[ \t\r]*\n[ \t\r]*$", before):
+        return True
+    t = before.rstrip()
+    t2 = t.rstrip("\"”’)]")
+    return bool(t2) and t2[-1] in ".!?:" and not (t2[-1] == "." and _ABBREV.search(t2))
+
+
+def _ends_sentence(body: str, end: int) -> bool:
+    if end >= len(body) or not body[end:].strip():
+        return True
+    t = body[:end].rstrip().rstrip("\"”’)]")
+    if re.match(r"[ \t\r]*\n[ \t\r]*\n", body[end:]):
+        return True
+    return bool(t) and t[-1] in ".!?:" and not (t[-1] == "." and _ABBREV.search(t))
+
+
+def complete_sentences(body: str, start: int, end: int) -> tuple[int, int]:
+    """Bounds widened to whole sentences (each side at most ``SENTENCE_WINDOW`` chars; a side with no boundary in its
+    window stays where it is). The result is still an exact slice ``body[ns:ne]``."""
+    ns, ne = start, end
+    if not _starts_sentence(body, start):
+        lo = max(0, start - SENTENCE_WINDOW)
+        ends = _sentence_ends(body[lo:start])
+        if ends:
+            ns = lo + ends[-1]
+        elif lo == 0:
+            ns = 0
+        while ns < start and body[ns].isspace():
+            ns += 1
+    if not _ends_sentence(body, end):
+        hi = min(len(body), end + SENTENCE_WINDOW)
+        ends = _sentence_ends(body[end:hi] + (" " if hi == len(body) else ""))
+        if ends:
+            ne = min(len(body), end + ends[0])
+        elif hi == len(body):
+            ne = len(body)
+        while ne > end and body[ne - 1].isspace():
+            ne -= 1
+    return ns, ne
+
+
+def _neighbors(claim: str, body: str, start: int, end: int) -> tuple[int, int, list[str]]:
+    """One neighbouring sentence on each side, inside the same paragraph and at most ``NEIGHBOR_MAX_CHARS``: the one
+    before when it shares a number, date or name with the claim or the piece opens with a referring word ("This",
+    "It", "The rate" ...); the one after when it shares a number, date or name with the claim."""
+    terms = adaptive_reading.facets(claim)
+    added: list[str] = []
+    ns, ne = start, end
+    lo = max(0, start - NEIGHBOR_MAX_CHARS - 2)
+    pre = body[lo:start]
+    if pre.strip():
+        ends = _sentence_ends(pre.rstrip() + " ")
+        cut = ends[-2] if len(ends) >= 2 else (0 if lo == 0 else None)
+        if cut is not None:
+            cand_start = lo + cut
+            while cand_start < start and body[cand_start].isspace():
+                cand_start += 1
+            sent = body[cand_start:start].strip()
+            if sent and len(sent) <= NEIGHBOR_MAX_CHARS and not _BLANK.search(body[cand_start:start]) and (
+                    (terms & adaptive_reading.facets(sent)) or _ANAPHOR.search(body[start:end])):
+                ns = cand_start
+                added.append("before")
+    post = body[end:end + NEIGHBOR_MAX_CHARS + 2]
+    if post.strip() and not re.match(r"[ \t\r]*\n[ \t\r]*\n", post):
+        ends = _sentence_ends(post + (" " if end + len(post) >= len(body) else ""))
+        if ends:
+            cand_end = end + ends[0]
+            sent = body[end:cand_end].strip()
+            if sent and not _BLANK.search(body[end:cand_end]) and (terms & adaptive_reading.facets(sent)):
+                ne = min(len(body), cand_end)
+                while ne > end and body[ne - 1].isspace():
+                    ne -= 1
+                added.append("after")
+    return ns, ne, added
+
+
+def widen(claim: str, body: str, start: int, end: int) -> tuple[int, int, list[dict[str, Any]]]:
+    """Sentence completion -> one relevant neighbouring sentence per side -> header/qualifier lines above."""
+    steps: list[dict[str, Any]] = []
+    ns, ne = complete_sentences(body, start, end)
+    if (ns, ne) != (start, end):
+        steps.append({"kind": "sentence", "from": [start, end], "to": [ns, ne]})
+    ns2, ne2, added = _neighbors(claim, body, ns, ne)
+    if added:
+        steps.append({"kind": "neighbor", "sides": added, "from": [ns, ne], "to": [ns2, ne2]})
+    hs, header = expand_context(body, ns2, ne2)
+    if header:
+        steps.append({"kind": "header", "added": header, "from": [ns2, ne2], "to": [hs, ne2]})
+    return hs, ne2, steps
+
+
 def _source_row(pg: Mapping[str, Any], policy: Mapping[str, Any]) -> dict[str, Any]:
     url = pg.get("final_url") or pg.get("url")
     is_input = pg.get("provenance") == "input_document"
@@ -310,44 +584,69 @@ def _source_row(pg: Mapping[str, Any], policy: Mapping[str, Any]) -> dict[str, A
 
 def read(claim: str, corpus: list[Mapping[str, Any]], item: Mapping[str, Any], policy: Mapping[str, Any], *,
          pinned: Iterable[Mapping[str, Any]] = ()) -> dict[str, Any]:
-    """Adaptive reading (the frozen ``evidence_reasoning.read_evidence``: shipped D6k packet) -> context widening ->
-    pinned spans (evidence already established, or fetched-but-unselected paragraphs) -> Evidence IDs. Pieces never
-    exceed ``judge_evidence.EVIDENCE_CHAR_LIMIT`` together: unpinned pieces are dropped from the end first."""
+    """Adaptive reading (shipped ``adaptive_reading.build_packet`` with ``READING``: whole short documents) -> pieces of
+    long documents widened (``widen``) -> pinned spans (established evidence, fetched-but-unselected paragraphs) ->
+    Evidence IDs. Together the pieces stay within ``judge_evidence.EVIDENCE_CHAR_LIMIT``: if widening overflows it,
+    widening is undone from the last piece first; only then are unpinned pieces dropped from the end."""
     readable = [p for p in corpus if p.get("body") and p.get("fetch_status") not in UNREADABLE]
-    base = er.read_evidence(claim, readable, item, policy) if readable else None
     pages = {p["source_id"]: er._page(p) for p in readable}
+    packet = adaptive_reading.build_packet(claim, list(pages.values()), **READING) if pages else None
+    base = adaptive_reading.judge_passages(packet) if packet else []
     bodies = {sid: p["body"] for sid, p in pages.items()}
     pieces: list[dict[str, Any]] = []
     widened: list[dict[str, Any]] = []
-    for x in (base or {}).get("passages") or []:
+    full_docs: list[str] = []
+    for x in base:
         body = bodies[x["source_id"]]
-        ns, added = expand_context(body, x["start"], x["end"])
-        if added:
-            widened.append({"source_id": x["source_id"], "old_start": x["start"], "new_start": ns, "added": added})
+        whole = len(body.strip()) and (x["end"] - x["start"]) >= 0.95 * len(body.strip())
+        if whole:
+            full_docs.append(x["source_id"])
+            ns, ne, steps = x["start"], x["end"], []
+        else:
+            ns, ne, steps = widen(claim, body, x["start"], x["end"])
+        if steps:
+            widened.append({"source_id": x["source_id"], "old": [x["start"], x["end"]], "new": [ns, ne], "steps": steps})
         pieces.append({"source_id": x["source_id"], "url": x.get("url") or pages[x["source_id"]]["final_url"],
-                       "start": ns, "end": x["end"], "quote": body[ns:x["end"]], "pinned": False})
+                       "start": ns, "end": ne, "quote": body[ns:ne], "pinned": False,
+                       "orig": (x["start"], x["end"]), "whole_document": bool(whole)})
     for p in pinned:
         sid = p.get("source_id")
         if sid not in bodies or bodies[sid][p["start"]:p["end"]] != p.get("quote"):
             continue
         pieces.append({"source_id": sid, "url": pages[sid]["final_url"], "start": p["start"], "end": p["end"],
-                       "quote": p["quote"], "pinned": True, "pin_reason": p.get("pin_reason") or "pinned"})
-    # merge overlapping pieces of one source (union stays an exact slice)
-    pieces.sort(key=lambda q: (q["source_id"], q["start"]))
-    merged: list[dict[str, Any]] = []
-    for q in pieces:
-        last = merged[-1] if merged else None
-        if last and last["source_id"] == q["source_id"] and q["start"] <= last["end"]:
-            last["end"] = max(last["end"], q["end"])
-            last["quote"] = bodies[q["source_id"]][last["start"]:last["end"]]
-            last["pinned"] = last["pinned"] or q["pinned"]
-            continue
-        merged.append(dict(q))
-    order = {sid: i for i, sid in enumerate(dict.fromkeys([x["source_id"] for x in (base or {}).get("passages") or []] +
-                                                          [q["source_id"] for q in merged]))}
-    merged.sort(key=lambda q: (order[q["source_id"]], q["start"]))
+                       "quote": p["quote"], "pinned": True, "pin_reason": p.get("pin_reason") or "pinned",
+                       "orig": (p["start"], p["end"]), "whole_document": False})
+    order = {sid: i for i, sid in enumerate(dict.fromkeys([x["source_id"] for x in base] + [q["source_id"] for q in pieces]))}
+
+    def merge(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        items = sorted(items, key=lambda q: (q["source_id"], q["start"]))
+        out: list[dict[str, Any]] = []
+        for q in items:
+            last = out[-1] if out else None
+            if last and last["source_id"] == q["source_id"] and q["start"] <= last["end"]:
+                last["end"] = max(last["end"], q["end"])
+                last["quote"] = bodies[q["source_id"]][last["start"]:last["end"]]
+                last["pinned"] = last["pinned"] or q["pinned"]
+                last["whole_document"] = last["whole_document"] or q["whole_document"]
+                continue
+            out.append(dict(q))
+        out.sort(key=lambda q: (order[q["source_id"]], q["start"]))
+        return out
+
+    merged = merge(pieces)
+    reverted: list[dict[str, Any]] = []
+    limit = judge_evidence.EVIDENCE_CHAR_LIMIT
+    if sum(len(q["quote"]) for q in merged) > limit:          # undo widening from the last piece first
+        for q in reversed(pieces):
+            if sum(len(z["quote"]) for z in merge(pieces)) <= limit:
+                break
+            if not q["pinned"] and (q["start"], q["end"]) != q["orig"]:
+                reverted.append({"source_id": q["source_id"], "from": [q["start"], q["end"]], "to": list(q["orig"])})
+                q["start"], q["end"] = q["orig"]
+                q["quote"] = bodies[q["source_id"]][q["start"]:q["end"]]
+        merged = merge(pieces)
     dropped = []
-    while sum(len(q["quote"]) for q in merged) > judge_evidence.EVIDENCE_CHAR_LIMIT:
+    while sum(len(q["quote"]) for q in merged) > limit:
         idx = next((i for i in range(len(merged) - 1, -1, -1) if not merged[i]["pinned"]), len(merged) - 1)
         dropped.append({k: merged[idx][k] for k in ("source_id", "start", "end")})
         merged.pop(idx)
@@ -361,9 +660,11 @@ def read(claim: str, corpus: list[Mapping[str, Any]], item: Mapping[str, Any], p
     meta = [{k: p.get(k) for k in ("source_id", "content_sha256", "final_url")} for p in pages.values()]
     spans, rejected = evidence_ids.build_spans(passages, bodies, pages=meta)
     return {"passages": passages, "sources": sources, "spans": spans, "rejected_spans": rejected, "bodies": bodies,
-            "page_meta": meta, "pages": pages, "pages_read": len(pages), "widened": widened, "dropped_for_budget": dropped,
-            "pinned": [q for q in merged if q["pinned"]],
-            "reading": None if not passages else {"version": adaptive_reading.VERSION + "+context-1", "pieces": len(passages),
+            "page_meta": meta, "pages": pages, "pages_read": len(pages), "widened": widened, "widening_reverted": reverted,
+            "dropped_for_budget": dropped, "pinned": [q for q in merged if q["pinned"]],
+            "whole_documents": [sid for sid in dict.fromkeys(full_docs) if any(q["source_id"] == sid and q["whole_document"] for q in merged)],
+            "omitted_by_reader": list((packet or {}).get("omitted") or []),
+            "reading": None if not passages else {"version": adaptive_reading.VERSION + "+whole-short+sentences-1", "pieces": len(passages),
                                                   "evidence_chars": sum(len(x["quote"]) for x in passages),
                                                   "packet_digest": evidence_ids.packet_digest(spans) if spans else None}}
 
@@ -569,26 +870,34 @@ def claim_components(claim: str, plan: Mapping[str, Any] | None) -> list[dict[st
     return comps
 
 
-def coverage(components: list[dict[str, Any]], units: list[dict[str, Any]]) -> dict[str, Any]:
+def _mentions(c: Mapping[str, Any], units: list[Mapping[str, Any]]) -> bool:
     texts = [_norm(u["text"]) for u in units]
     kinds = {u.get("kind") for u in units}
-    missing, covered = [], []
-    for c in components:
-        t = _norm(c["text"])
-        if c["kind"] == "number":
-            ok = any(re.search(r"(?<![\d.,])" + re.escape(t) + r"(?![\d])", x) for x in texts)
-        elif c["kind"] == "quotation":
-            head = " ".join(t.split()[:6])
-            ok = "quotation" in kinds or any(head in x for x in texts)
-        elif c["kind"] == "attribution":
-            ok = "attribution" in kinds or any(t in x for x in texts) or any(
-                re.search(r"\b(reported|said|stated|published|announced) by\b", x) for x in texts)
-        else:
-            ok = any(t in x for x in texts)
-        (covered if ok else missing).append(c)
-    return {"covered": [c["id"] for c in covered], "missing": [c["id"] for c in missing],
-            "missing_blocking": [c["id"] for c in missing if c["blocking"]],
-            "missing_nonblocking": [c["id"] for c in missing if not c["blocking"]]}
+    t = _norm(c["text"])
+    if c["kind"] == "number":
+        return any(re.search(r"(?<![\d.,])" + re.escape(t) + r"(?![\d])", x) for x in texts)
+    if c["kind"] == "quotation":
+        head = " ".join(t.split()[:6])
+        return "quotation" in kinds or any(head in x for x in texts)
+    if c["kind"] == "attribution":
+        return "attribution" in kinds or any(t in x for x in texts) or any(
+            re.search(r"\b(reported|said|stated|published|announced) by\b", x) for x in texts)
+    return any(t in x for x in texts)
+
+
+def coverage(components: list[dict[str, Any]], units: list[dict[str, Any]]) -> dict[str, Any]:
+    """DIAGNOSTIC ONLY (never a gate): which deterministic claim components the judge's units mention, and which of
+    those sit in a DECISIVE unit (supported / contradicted). A mention is a keyword match, not a verification; a
+    component that appears only in unverified units is listed under ``not_in_decisive_units``."""
+    decisive = [u for u in units if u.get("relation") in ("supported", "contradicted")]
+    mentioned = [c for c in components if _mentions(c, units)]
+    in_decisive = [c for c in components if _mentions(c, decisive)]
+    rest = [c for c in components if c not in in_decisive]
+    return {"gate": False, "mentioned": [c["id"] for c in mentioned], "in_decisive_units": [c["id"] for c in in_decisive],
+            "not_in_decisive_units": [c["id"] for c in rest], "not_mentioned": [c["id"] for c in components if c not in mentioned],
+            "covered": [c["id"] for c in in_decisive], "missing": [c["id"] for c in rest],
+            "missing_blocking": [c["id"] for c in rest if c["blocking"]],
+            "missing_nonblocking": [c["id"] for c in rest if not c["blocking"]]}
 
 
 # =============================================================================================== 3. provenance
@@ -714,24 +1023,63 @@ def classify_sources(rd: Mapping[str, Any], plan: Mapping[str, Any] | None, span
 ORIGINAL_CLASSES = ("speaker_own", "original_publisher", "input_document_from_speaker_or_publisher")
 
 
-def sufficiency(rows: list[dict[str, Any]], direct_ids: set[str], *, proposition: str) -> dict[str, Any]:
-    """One rule for support AND contradiction. ``direct_ids`` = sources the judge cited for the decisive units of this
-    proposition. Attribution: the speaker's/publisher's own record (input document included: an original document
-    establishes what it says), or a republication that declares that original, or >= 2 independent provenance groups.
-    Underlying fact: a non-input original or official-organisation source, or >= 2 independent non-input groups.
-    Domain tiers only feed the 'official_org_hint' class; they never decide alone that evidence is insufficient."""
-    direct = [r for r in rows if r["source_id"] in direct_ids]
-    groups = sorted({r["group"] for r in direct if not r["is_input"]})
+FACT_AUTHORITY_MAX_TIER = 2     # frozen source-policy tiers 1-2 = official / authoritative organisations
+
+
+def source_authority(row: Mapping[str, Any], proposition: str) -> str | None:
+    """Authority of one source for one kind of proposition, independent of whether it is the input document.
+    attribution: the speaker's / publisher's own record (fetched from its own host), or a republication declaring it.
+    fact: that record when it is an official source (policy tier <= 2), a republication declaring that original, or
+    another official organisation's page. A non-official primary record has authority over what it SAYS only."""
+    primary = row["class"] in ORIGINAL_CLASSES
+    official = (row.get("tier_hint") or 99) <= FACT_AUTHORITY_MAX_TIER
     if proposition == "attribution":
-        strong = [r for r in direct if r["class"] in ORIGINAL_CLASSES or r["republishes_original"]]
+        if primary:
+            return "primary_record"
+        return "republished_primary_record" if row.get("republishes_original") else None
+    if primary and official:
+        return "primary_official_record"
+    if row.get("republishes_original"):
+        return "republished_primary_record"
+    if row["class"] == "official_org_hint":
+        return "official_organisation"
+    return None
+
+
+def sufficiency(rows: list[dict[str, Any]], direct_ids: set[str], *, proposition: str,
+                unit: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """One rule for support AND contradiction, with the four dimensions kept apart:
+    * directness   only sources the judge cited for this unit (``direct_ids``) count;
+    * relevance    the judge's own consistency field: ``scope_differs`` / ``not_addressed`` on a decisive unit means the
+                   cited evidence does not address the claim at its scope -> not sufficient;
+    * authority    ``source_authority`` - an authenticated primary source is enough for propositions within its
+                   authority, INCLUDING when it is the input document;
+    * independence distinct provenance groups of non-input sources. The input document never counts as independent
+                   confirmation of its own assertions; without an authoritative source >= 2 independent groups are needed.
+    Domain tiers only enter through ``source_authority``; they never decide alone that evidence is insufficient."""
+    direct = [r for r in rows if r["source_id"] in direct_ids]
+    cons = (unit or {}).get("consistency")
+    relevant = cons not in ("scope_differs", "not_addressed")
+    per = [{"source_id": r["source_id"], "class": r["class"], "reg_host": r.get("reg_host"), "is_input": bool(r["is_input"]),
+            "authority": source_authority(r, proposition), "direct": True, "counts_as_independent": not r["is_input"],
+            "group": r["group"]} for r in direct]
+    groups = sorted({r["group"] for r in direct if not r["is_input"]})
+    strong = [p for p in per if p["authority"]]
+    ok = relevant and (bool(strong) or len(groups) >= 2)
+    if not direct:
+        basis = "no cited source"
+    elif not relevant:
+        basis = f"cited evidence does not address the claim at its scope (judge consistency: {cons})"
+    elif strong:
+        st = strong[0]
+        basis = (f"{st['authority']}: {st['class']} {st['reg_host']}" +
+                 (" (input document: authoritative, not counted as independent)" if st["is_input"] else ""))
     else:
-        strong = [r for r in direct if not r["is_input"] and (r["class"] in ("speaker_own", "original_publisher", "official_org_hint")
-                                                               or r["republishes_original"])]
-    ok = bool(strong) or len(groups) >= 2
-    basis = (f"{strong[0]['class']}{' (republication of ' + str(strong[0]['republication_of']) + ')' if strong[0]['republishes_original'] else ''}: {strong[0]['reg_host']}"
-             if strong else f"{len(groups)} independent provenance group(s)")
-    return {"proposition": proposition, "sufficient": ok, "basis": basis, "direct_sources": [r["source_id"] for r in direct],
-            "independent_groups": groups, "strong_sources": [r["source_id"] for r in strong]}
+        basis = f"{len(groups)} independent provenance group(s); no authoritative source"
+    return {"proposition": proposition, "sufficient": ok, "basis": basis, "relevant": relevant,
+            "direct_sources": [r["source_id"] for r in direct], "authority_sources": [p["source_id"] for p in strong],
+            "independent_groups": groups, "independent_group_count": len(groups),
+            "strong_sources": [p["source_id"] for p in strong], "sources": per}
 
 
 # =============================================================================================== 5. runtime state
@@ -745,7 +1093,12 @@ class VerificationState:
     deterministic claim components."""
 
     def __init__(self, claim: str, plan: Mapping[str, Any] | None):
+        self.claim = claim
         self.components = claim_components(claim, plan)
+        self.ledger = EvidenceLedger()
+        self.provenance: dict[str, Any] = {"sources": [], "unit_sufficiency": {}}
+        self.adjudication: dict[str, Any] | None = None
+        self.outcome: dict[str, Any] | None = None
         self.questions: list[dict[str, Any]] = []
         self.events: list[dict[str, Any]] = []
         for q in (plan or {}).get("questions") or []:
@@ -786,8 +1139,18 @@ class VerificationState:
                         q.update(status="addressed_by_judge", unit=uid, note=u.get("note"), round=round_no)
                         break
 
+    def record(self, prov: Mapping[str, Any], adj: Mapping[str, Any]) -> None:
+        self.provenance, self.adjudication = dict(prov), dict(adj)
+
     def as_dict(self) -> dict[str, Any]:
-        return {"components": self.components, "questions": self.questions, "events": self.events}
+        """The one authoritative verification record: original claim, outcome, label, units, sources, per-unit
+        sufficiency, questions, adjudication (reasons + diagnostics) and component diagnostics."""
+        adj = self.adjudication or {}
+        return {"original_claim": self.claim, "outcome": self.outcome, "label": adj.get("label"),
+                "adjudication": self.adjudication, "units": self.ledger.units, "ledger_events": self.ledger.events,
+                "established_evidence_ids": list(self.ledger.spans), "sources": self.provenance.get("sources") or [],
+                "unit_sufficiency": self.provenance.get("unit_sufficiency") or {},
+                "components": self.components, "questions": self.questions, "events": self.events}
 
 
 class EvidenceLedger:
@@ -893,7 +1256,7 @@ def assess(claim: str, plan: Mapping[str, Any] | None, rd: Mapping[str, Any], le
         if u["relation"] not in ("supported", "contradicted"):
             continue
         direct = {src_by_eid[e] for e in u["evidence_ids"] if e in src_by_eid}
-        per_unit[uid] = sufficiency(rows, direct, proposition=_unit_prop(u, speaker))
+        per_unit[uid] = sufficiency(rows, direct, proposition=_unit_prop(u, speaker), unit=u)
     return {"sources": rows, "unit_sufficiency": per_unit}
 
 
@@ -902,7 +1265,7 @@ def adjudicate(claim: str, plan: Mapping[str, Any] | None, state: VerificationSt
     latest = sem.get("verdict") if sem.get("status") == "judged" else None
     reasons: list[str] = []
     diagnostics: dict[str, Any] = {"approximation": [], "source_discrepancies": [], "uncertainty": []}
-    for k in diagnostics:
+    for k in list(diagnostics):
         diagnostics[k] = list(((sem.get("units") or {}).get("diagnostics") or {}).get(k) or [])
     if latest is None:
         reasons.append(f"no_semantic_judgment({sem.get('reason') or sem.get('status')})")
@@ -914,9 +1277,7 @@ def adjudicate(claim: str, plan: Mapping[str, Any] | None, state: VerificationSt
               "supported" if material and all(u["relation"] == "supported" for u in material.values()) else "insufficient_evidence")
     if latest is not None and latest != merged and (latest in DECISIVE or merged in DECISIVE):
         reasons.append(f"merged_units_disagree_with_latest_verdict({latest} vs {merged})")
-    cov = coverage(state.components, list(ledger.units.values()))
-    if latest in DECISIVE and cov["missing_blocking"]:
-        reasons.append(f"units_do_not_cover_claim_components:{cov['missing_blocking']}")
+    cov = coverage(state.components, list(ledger.units.values()))      # diagnostic only
     if latest == "refuted":
         contra = [u for u in material.values() if u["relation"] == "contradicted"]
         assessed = [u for u in contra if u.get("material_difference") is not None or u.get("consistency") is not None]
@@ -943,13 +1304,54 @@ def adjudicate(claim: str, plan: Mapping[str, Any] | None, state: VerificationSt
     if intent:
         reasons.append("clarification_required:" + ",".join(q["id"] for q in intent))
     other = [q for q in state.questions if q["origin"] == "plan_issue" and q["kind"] == "plan_quality" and q["status"] == "open"]
-    if other:
-        reasons.append("material_plan_issue_open:" + ",".join(q["id"] for q in other))
+    diagnostics["open_plan_issues"] = [q["id"] for q in other]          # the plan is guidance, not a gate
     withheld = latest in DECISIVE and bool(reasons)
     label = "insufficient_evidence" if withheld or latest is None else latest
     return {"label": label, "latest_judge_verdict": latest, "merged_unit_verdict": merged, "decisive": label in DECISIVE,
             "withheld": withheld, "reasons": reasons, "coverage": cov, "diagnostics": diagnostics,
             "clarification_required": bool(intent), "ledger_events": list(ledger.events)}
+
+
+OUTCOMES = ("completed", "clarification_required", "no_evidence_acquired", "execution_failure")
+
+
+def acquisition(search: Any, corpus: list[Mapping[str, Any]], rd: Mapping[str, Any]) -> dict[str, Any]:
+    """What retrieval produced, kept apart from any judgment: per-query search outcomes and per-page fetch status."""
+    rec = search_record(search)
+    outs = [q["outcome"] for q in rec["queries"]]
+    return {"search_outcomes": {o: outs.count(o) for o in dict.fromkeys(outs)},
+            "search_all_empty": bool(outs) and all(o != "ok" for o in outs),
+            "pages": [{"url": p.get("original_url") or p.get("url"), "status": p.get("fetch_status"), "reason": p.get("error"),
+                       "provenance": p.get("provenance"), "document_kind": p.get("document_kind"),
+                       "chars": len(p.get("body") or "")} for p in corpus],
+            "readable_documents": rd.get("pages_read", 0), "evidence_items": len(rd.get("spans") or [])}
+
+
+def decide_outcome(sem: Mapping[str, Any], rd: Mapping[str, Any], adj: Mapping[str, Any], acq: Mapping[str, Any]) -> dict[str, Any]:
+    """no_evidence_acquired: nothing readable reached the judge (search/fetch causes listed).
+    execution_failure: evidence existed but no valid judgment was produced (no adapter, reply rejected by the gates).
+    clarification_required: a judgment may exist, but what the claim asserts needs the user (intent).
+    completed: a validated judgment; insufficient_evidence here is a finished judgment, not a failure."""
+    st = sem.get("status")
+    clar = bool(adj.get("clarification_required"))
+    if not rd.get("spans"):
+        causes = []
+        if acq.get("search_all_empty"):
+            causes.append("search: " + ", ".join(f"{k} x{v}" for k, v in acq["search_outcomes"].items()))
+        causes += [f"fetch {p['url']}: {p['status']} ({p['reason']})" for p in acq.get("pages") or []
+                   if p.get("status") in UNREADABLE or not p.get("chars")]
+        if not causes:
+            causes.append("no readable passage in the fetched documents")
+        status = "no_evidence_acquired"
+    elif st != "judged":
+        status = "execution_failure"
+        causes = [f"judge {st}: {sem.get('reason') or [r.get('validation_errors') for r in sem.get('requests') or []]}"]
+    elif clar:
+        status, causes = "clarification_required", [r for r in adj.get("reasons") or [] if r.startswith("clarification_required")]
+    else:
+        status, causes = "completed", []
+    return {"status": status, "label": adj.get("label"), "decisive": bool(adj.get("decisive")), "withheld": bool(adj.get("withheld")),
+            "clarification_required": clar, "causes": causes}
 
 
 _SAID = re.compile(r"(?:\bsaid|\bsays|\bstated)\s+((?:[A-Z][\w.'-]*,?\s?){1,8})|((?:[A-Z][\w.'-]*\s){1,6})(?:said|says)\b")
@@ -1023,9 +1425,16 @@ def find_gaps(state: VerificationState, ledger: EvidenceLedger, adj: Mapping[str
                 if u["relation"] == "contradicted":
                     gaps.append({"type": "contradiction_scope", "unit": uid, "text": u["text"], "seek": publisher or who})
         if r.startswith("evidence_not_sufficient"):
-            for uid in re.findall(r"(U\w+)\(", r):
-                u = ledger.units.get(uid)
-                if u:
+            suff = state.provenance.get("unit_sufficiency") or {}
+            for uid in re.findall(r"(U[\w@]+)\(", r):
+                u, su = ledger.units.get(uid), suff.get(uid) or {}
+                if not u:
+                    continue
+                if not su.get("relevant", True):
+                    gaps.append({"type": "scope_mismatch", "unit": uid, "text": u["text"], "seek": None})
+                elif any(x["class"] in ORIGINAL_CLASSES for x in su.get("sources") or []):
+                    gaps.append({"type": "independent_corroboration_needed", "unit": uid, "text": u["text"], "seek": None})
+                else:
                     gaps.append({"type": "original_source_needed", "unit": uid, "text": u["text"], "seek": who or publisher})
     for uid, u in ledger.units.items():
         if u.get("material") and u["relation"] == "unverified":
@@ -1072,8 +1481,8 @@ def fetched_not_selected(gaps: list[dict[str, Any]], rd: Mapping[str, Any], corp
 
 
 def gap_queries(gaps: list[dict[str, Any]], claim: str, done: Iterable[str], rd: Mapping[str, Any]) -> list[dict[str, str]]:
-    """Targeted queries first (original source of a contradicted/insufficient unit, open plan questions, unverified
-    units); the leftover-token queries of ``iterative.round_queries`` only fill remaining slots."""
+    """Gap-targeted queries only (original source of a contradicted/insufficient unit, independent corroboration,
+    open plan questions, unverified units), most specific gap first, at most ``MAX_QUERIES_PER_ROUND``."""
     qs: list[dict[str, str]] = []
     for g in gaps:
         if g.get("searchable") is False or not g.get("text"):
@@ -1081,9 +1490,8 @@ def gap_queries(gaps: list[dict[str, Any]], claim: str, done: Iterable[str], rd:
         base = f"{g['seek']} {g['text']}" if g.get("seek") else g["text"]
         for q in search_evidence.build_queries(base, limit=1):
             qs.append({"query": q, "gap": g["type"], "target": g.get("unit") or g.get("question") or ""})
-    record = {"claim": claim, "queries": [{"query": q} for q in done], "compound": None}
-    for q in iterative.round_queries(record, [s["quote"] for s in rd["spans"]]):
-        qs.append({"query": q, "gap": "leftover_tokens", "target": ""})
+    # (V1 filled the remaining slots with iterative.round_queries' leftover claim tokens; t212u showed those as
+    # token residue such as "Alaska State 7 8 14". Removed: only gap-targeted queries are sent.)
     seen = {str(x).strip().lower() for x in done}
     out: list[dict[str, str]] = []
     for q in qs:
@@ -1151,11 +1559,15 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
     plan = copy.deepcopy(plan)                       # the caller's plan object is never touched
     policy = er._policy()
     acc = Accounting()
-    state, ledger = VerificationState(claim, plan), EvidenceLedger()
+    state = VerificationState(claim, plan)
+    ledger = state.ledger                            # owned by the one verification state
 
     # ---- round 1
     queries = search_evidence.build_queries(claim)[:MAX_ROUND1_QUERIES]
-    qh, search_errors = _search_all(search, queries, acc, MAX_CANDIDATES_PER_ROUND)
+    try:
+        qh, search_errors = _search_all(search, queries, acc, MAX_CANDIDATES_PER_ROUND)
+    except SearchRateLimited as exc:                 # every engine benched: round 1 continues with the input document only
+        qh, search_errors = [], [f"rate-limited: {exc}"]
     cands = seed_input(allocate_candidates(qh, total=MAX_CANDIDATES_PER_ROUND * 2), input_source_url)
     chosen = cands[: (1 if input_source_url else 0) + MAX_ROUND1_PAGES]
     corpus = [_fetch(fetch, c, acc, "input_document" if c.get("seeded") else "round1") for c in chosen]
@@ -1167,6 +1579,7 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
     prov = assess(claim, plan, rd, ledger) if rd["sources"] else {"sources": [], "unit_sufficiency": {}}
     state.update(ledger, prov["unit_sufficiency"], 1)
     adj = adjudicate(claim, plan, state, ledger, sem, prov)
+    state.record(prov, adj)
     initial = {"semantic": sem, "adjudication": adj}
 
     # ---- bounded investigation
@@ -1207,7 +1620,8 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
             done += [q["query"] for q in gq]
             step["search_errors"] = errs
             if errs and len(errs) == len(gq):
-                stop = "search_unavailable"
+                outs = [c.get("outcome") for c in (getattr(search, "calls", None) or [])[-len(gq):]]
+                stop = "no_search_results" if outs and all(o == "genuine_zero" for o in outs) else "search_unavailable"
                 break
             alloc = allocate_candidates(qh2, total=MAX_CANDIDATES_PER_ROUND, seen=seen)
             step["candidates"] = [{"url": c["url"], "query": c["query"], "rank": c["rank"]} for c in alloc]
@@ -1241,6 +1655,7 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
         prov = assess(claim, plan, rd, ledger) if rd["sources"] else prov
         state.update(ledger, prov["unit_sufficiency"], r + 1)
         adj = adjudicate(claim, plan, state, ledger, sem, prov)
+        state.record(prov, adj)
         step.update(verdict=sem.get("verdict"), label=adj["label"], reasons=adj["reasons"])
         if sem.get("status") != "judged":
             stop = "judge_failed"
@@ -1249,15 +1664,19 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
     if plan is not None and _canon(plan) != plan_sha:
         raise AssertionError("the Claim Intelligence plan changed during verification")
     readings = quotation_readings(claim, plan, rd, ledger, prov)
+    acq = acquisition(search, corpus, rd)
+    state.outcome = decide_outcome(sem, rd, adj, acq)
     return {"version": VERSION, "claim_id": cid, "original_claim": claim, "verification_target": "original_claim",
             "notes": notes, "plan_used_as_guidance": plan is not None, "plan_sha256": plan_sha, "plan_unchanged": True,
             "round1": {"queries": queries, "search_errors": search_errors, "candidates": [c["url"] for c in cands],
                        "selected": [c["url"] for c in chosen], "input_seeded": bool(input_source_url),
                        "unreadable": _unreadable(corpus[: len(chosen)])},
-            "reading": rd["reading"], "widened": rd["widened"], "pinned": [{k: p[k] for k in ("source_id", "start", "end")} for p in rd["pinned"]],
+            "reading": rd["reading"], "widened": rd["widened"], "whole_documents": rd.get("whole_documents"),
+            "pinned": [{k: p[k] for k in ("source_id", "start", "end")} for p in rd["pinned"]],
             "evidence": [{k: s[k] for k in ("evidence_id", "source_id", "url", "start", "end", "quote") if k in s} for s in rd["spans"]],
-            "initial": initial, "semantic": sem, "provenance": prov, "ledger": ledger.as_dict(), "state": state.as_dict(),
-            "investigation": {"rounds": rounds, "stop": stop}, "adjudication": adj, "label": adj["label"],
+            "initial": initial, "semantic": sem,
+            "verification": state.as_dict(), "label": adj["label"], "outcome": state.outcome,
+            "investigation": {"rounds": rounds, "stop": stop}, "acquisition": acq, "search": search_record(search),
             "quotation_readings": readings, "accounting": dict(acc.c),
             "search_attempts": getattr(search, "attempts", None)}
 
