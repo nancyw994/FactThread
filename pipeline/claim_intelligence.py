@@ -77,17 +77,66 @@ _COMPARE = re.compile(r"\b(more|less|fewer|higher|lower|larger|smaller|greater|f
                       r"versus|vs\.?|third-|second-|first-|warmest|largest|highest|lowest|record)\b", re.I)
 
 
+_QSPAN = re.compile(r'[\u201c"]([^\u201d"]*)(?:[\u201d"]|$)')
+_LAYER = re.compile(
+    r"(?P<speaker>[Tt]he\s+[a-z][\w'-]*(?:\s+[a-z][\w'-]*)?|(?:[Tt]he\s+)?(?:[A-Z][\w.&'-]*\s+){0,4}(?:[A-Z][\w.&'-]*|"
+    r"government|officials?|agency|ministry|company|researchers|scientists|experts|studies|study|authorities|police|"
+    r"spokes(?:man|woman|person)))"
+    r"(?:,[^,]{0,80},)?\s+(?:on\s+\w+\s+)?(?:said|says|told|stated|believes?|believed|thinks?|claimed|claims|argued|insisted|"
+    r"denied|warned|explained|sought to assure|assured|maintains?|contends?|acknowledged|confirmed)\b")
+_SPEAKER_STOP = {"the", "and", "said", "says", "this", "that", "with", "from", "secretary", "state", "chief", "minister",
+                 "president", "spokesman", "spokeswoman", "spokesperson", "official", "officials"}
+
+
+def quoted_spans(claim: str) -> list[tuple[int, int]]:
+    """Character ranges inside quotation marks (an unclosed opening quote runs to the end of the claim)."""
+    return [(m.start(), m.end()) for m in _QSPAN.finditer(claim)]
+
+
+def _outside(pos: int, spans: list[tuple[int, int]]) -> bool:
+    return not any(a <= pos < b for a, b in spans)
+
+
+def speaker_keys(speaker: str | None) -> list[str]:
+    """Distinctive words of a speaker name (titles and function words removed) for consistency checks."""
+    words = [w.lower().strip(".") for w in re.findall(r"[A-Za-z][A-Za-z.'-]{2,}", re.sub(r"\([^)]*\)", " ", speaker or ""))]
+    return [w for w in words if w not in _SPEAKER_STOP and len(w) >= 3]
+
+
 def attribution(claim: str) -> dict[str, Any] | None:
+    """Who the claim attributes its content to. Cues inside quoted words belong to the quoted speaker's statement,
+    not to the claim's attribution, and are ignored."""
+    spans = quoted_spans(claim)
     a = cu.attribution(claim)
     if a.get("status") == "attributed":
-        return {"speaker": a["speaker"], "cue": a["cue"], "kind": "according_to" if a["cue"].lower().startswith("according") else "said"}
-    m = _SPEECH.search(claim)
-    if m:
-        return {"speaker": m.group("speaker").strip(), "cue": m.group(0), "kind": "speech_act"}
-    m = _RESEARCH_ATTR.search(claim)
-    if m:
-        return {"speaker": m.group(1), "cue": m.group(0), "kind": "research"}
+        pos = claim.find(a["cue"])
+        if pos < 0 or _outside(pos, spans):
+            return {"speaker": a["speaker"], "cue": a["cue"], "kind": "according_to" if a["cue"].lower().startswith("according") else "said"}
+    for pat, kind in ((_SPEECH, "speech_act"), (_RESEARCH_ATTR, "research")):
+        for m in pat.finditer(claim):
+            if _outside(m.start(), spans):
+                sp = m.group("speaker").strip() if kind == "speech_act" else m.group(1)
+                return {"speaker": sp, "cue": m.group(0), "kind": kind}
+    for m in _LAYER.finditer(claim):     # '"...," the mayor said.' / 'X told reporters'
+        if _outside(m.start(), spans) and speaker_keys(m.group("speaker")):
+            return {"speaker": m.group("speaker").strip(), "cue": m.group(0), "kind": "said"}
     return None
+
+
+def attribution_layers(claim: str) -> list[str]:
+    """Outer-to-inner speakers outside quotes, e.g. 'X said ... Y believes ...' -> [X, Y]."""
+    spans = quoted_spans(claim)
+    out: list[str] = []
+    first = attribution(claim)
+    if first:
+        out.append(first["speaker"])
+    for m in _LAYER.finditer(claim):
+        sp = m.group("speaker").strip()
+        if not _outside(m.start(), spans) or not speaker_keys(sp):
+            continue
+        if not any(set(speaker_keys(sp)) & set(speaker_keys(o)) for o in out):
+            out.append(sp)
+    return out
 
 
 def signals(claim: str) -> dict[str, Any]:
@@ -101,11 +150,14 @@ def signals(claim: str) -> dict[str, Any]:
             rel.append({"type": kind, "cues": sorted(set(h.lower() for h in hits))[:4]})
     s = {"attribution": attr, "quotation": quote, "research": bool(_RESEARCH.search(claim)), "numbers": nums,
          "relations": rel,
+         "layers": attribution_layers(claim),
          "patterns": {"formal_act": bool(_FORMAL.search(claim)),
                       "overall_vs_subgroup": bool(_OVERALL.search(claim) or (_SUBGROUP.search(claim) and _STAT.search(claim))),
                       "statistical_scope": bool(_STAT.search(claim)),
                       "time_range": bool(_RELTIME.search(claim)),
-                      "attribution_vs_truth": bool(attr or quote)}}
+                      "attribution_vs_truth": bool(attr or quote),
+                      "comparison_scope": any(r["type"] == "comparison" for r in rel)}}
+    s["patterns"]["attribution_layers"] = len(s["layers"]) >= 2
     s["expected_object_types"] = expected_object_types(s)
     s["tier"] = tier(claim, s)
     return s
@@ -177,31 +229,129 @@ def _primary_sources(otype: str, s: Mapping[str, Any]) -> list[str]:
             }.get(otype, ["primary record from the body that produces the fact (official data, filing, decision text)"])
 
 
+# Implicit-logic coverage. A model question counts as a candidate cover only when ONE question names every facet of
+# the relation (e.g. the overall side, the subgroup side and the contrast). Lexical facets are not semantic proof, so
+# every cover is recorded with semantic_check "unresolved"; nothing here claims a relation was verified.
+_STATEMENT_TYPES = ("source_statement", "quotation")
+_CONTENT_PATTERNS = ("overall_vs_subgroup", "comparison_scope", "statistical_scope", "formal_act")
+_FACETS = {
+    "overall_vs_subgroup": [r"\b(overall|all\b|whole|entire|total|combined|general population|any type)",
+                            r"\b(subgroups?|sub-groups?|subtypes?|sub-types?|subpopulations?|stratif\w*|specific (?:group|type)s?|"
+                            r"particular (?:group|type)s?|by (?:age|sex|type|group)|among|each group|tumou?r types?)",
+                            r"\b(vs\.?|versus|compared|differ\w*|other|separately|rather than|whether|as well as|both|while)\b"],
+    "formal_act": [r"\b(adopted|official|formal|final|negotiated|decision text|agreed text|text itself)\b",
+                   r"\b(separate|side|announcements?|pledges?|initiatives?|coalition|unilateral|outside|participants?)\b",
+                   r"\b(or|versus|vs\.?|rather than|instead|only|distinct|not)\b"],
+    "time_range": [r"\b(date|period|day|when|time range|as of|year|month|timeframe|time frame)\b"],
+}
+_STAT_FACETS = [r"\b(population|participants|sample|cohort|group)\b", r"\b(relative|absolute|measure|metric|rate|ratio|risk)\b",
+                r"\b(comparison group|baseline|reference|control|compared)\b", r"\b(period|year|follow-up|time)\b",
+                r"\b(confiden\w*|significan\w*|p-?value|interval)\b"]
+_BASIS = r"\b(same|comparable|measured|measure|basis|definition|scope|period|baseline|unit|method|like-for-like|denominator)\b"
+_COMPARAND = re.compile(r"\b(?:than|compared (?:with|to)|versus|vs\.?|relative to)\s+((?:[\w'-]+\s*){1,5})", re.I)
+_SMALL = set("the a an of to in on for and or by with from that this those these who which was were is are be as at it".split())
+
+
+def _comparands(claim: str) -> list[str]:
+    return [w for m in _COMPARAND.finditer(claim) for w in re.findall(r"[a-z][a-z'-]{2,}", m.group(1).lower()) if w not in _SMALL]
+
+
+def _facets(pattern: str, claim: str, s: Mapping[str, Any]) -> list[str]:
+    if pattern == "comparison_scope":
+        comp = _comparands(claim)
+        first = r"\b(" + "|".join(map(re.escape, comp)) + r")" if comp else r"\b(rank\w*|compared|than|versus|relative|other)\b"
+        return [first, _BASIS]
+    if pattern == "attribution_layers":
+        return [r"\b(" + "|".join(map(re.escape, speaker_keys(sp))) + r")" for sp in s.get("layers") or [] if speaker_keys(sp)]
+    return _FACETS.get(pattern, [])
+
+
+def _matches(pattern: str, claim: str, s: Mapping[str, Any], text: str) -> bool:
+    t = text.lower()
+    if pattern == "statistical_scope":
+        return sum(bool(re.search(f, t)) for f in _STAT_FACETS) >= 2
+    facets = _facets(pattern, claim, s)
+    return bool(facets) and all(re.search(f, t) for f in facets)
+
+
+def _check_question(pattern: str, claim: str, s: Mapping[str, Any], speaker: str | None) -> str:
+    if pattern == "overall_vs_subgroup":
+        return ("Does the stated result hold for exactly the population or subgroup the claim names, and does the overall "
+                "result differ from the result for any subgroup or subtype (or vice versa) in a way that changes how the "
+                "claim should be read?")
+    if pattern == "comparison_scope":
+        return ("Are both sides of the comparison measured on the same basis (same measure, definition, population and "
+                "period), so the stated comparison holds as worded?")
+    if pattern == "statistical_scope":
+        return "What population, measure (relative or absolute), comparison group and period does each figure refer to?"
+    if pattern == "formal_act":
+        return ("Is the content in the formal act's adopted/official text itself, or only in a separate announcement, side "
+                "initiative or participant statement?")
+    if pattern == "time_range":
+        return "Which exact date or period does the claim's time reference denote?"
+    layers = s.get("layers") or []
+    return (f"Does the original record attribute the statement to {layers[0]} and, within it, the stated view to "
+            f"{', '.join(layers[1:])}, exactly as the claim layers them?") if len(layers) >= 2 else ""
+
+
+def coverage(claim: str, s: Mapping[str, Any], questions: list[Mapping[str, Any]], otype: str,
+             speaker: str | None = None, next_id: int = 1) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """-> (rule checks to add, coverage records). For a source_statement/quotation target, content patterns are an
+    optional further investigation (they never decide the verdict); time and attribution layers stay primary."""
+    add, records = [], []
+    for pattern in ("attribution_layers", "formal_act", "overall_vs_subgroup", "comparison_scope", "statistical_scope", "time_range"):
+        if not s["patterns"].get(pattern):
+            continue
+        role = "further" if otype in _STATEMENT_TYPES and pattern in _CONTENT_PATTERNS else "primary"
+        by = [q["id"] for q in questions if q.get("role") in ("primary", "further") and _matches(pattern, claim, s, q["question"])]
+        if by:
+            records.append({"pattern": pattern, "status": "model_question_names_all_facets", "question_ids": by,
+                            "semantic_check": "unresolved"})
+            continue
+        q = _check_question(pattern, claim, s, speaker)
+        if not q:
+            records.append({"pattern": pattern, "status": "not_checkable", "question_ids": [], "semantic_check": "unresolved"})
+            continue
+        qid = f"R{next_id + len(add)}"
+        add.append({"id": qid, "role": role, "kind": "implied", "question": q, "serves": [], "depends_on": [],
+                    "origin": "rule_augment", "pattern": pattern,
+                    "evidence": {"primary": _primary_sources(otype if role == "primary" else _content_type(s), s),
+                                 "corroborating": [], "counter": []}})
+        records.append({"pattern": pattern, "status": "rule_check_added", "question_ids": [qid], "role": role,
+                        "semantic_check": "pending_evidence"})
+    return add, records
+
+
 def augment_questions(claim: str, s: Mapping[str, Any], existing_text: str, next_id: int) -> list[dict[str, Any]]:
-    """General implicit checks; added only when the plan has nothing covering that pattern."""
-    t = existing_text.lower()
-    out = []
-    checks = [
-        ("formal_act", r"side (initiative|deal|agreement|pledge)|separate (announcement|initiative|statement|pledge)|"
-         r"outside the (formal|official|negotiated)|unilateral|participant statement|(adopted|negotiated|final|official) "
-         r"(text|decision text|agreement text)|(in|by) the (formal|official) (decision|text|agreement) itself",
-         "Is the content attributed to the formal act in the adopted/official text itself, or only in a separate "
-         "announcement, side initiative or participant statement?", "primary"),
-        ("overall_vs_subgroup", r"overall|subgroup|subtype|sub-group|whole population|all .{0,20}combined|population",
-         "Does the result hold for exactly the population or subgroup the claim names, and does a different result "
-         "for the overall population or another subgroup change how the claim should be read?", "primary"),
-        ("statistical_scope", r"relative|absolute|baseline|comparison group|denominator|population|period|measure|"
-         r"confiden|significan|sample|definition",
-         "What population, measure (relative or absolute), comparison group and period does each figure refer to?", "primary"),
-        ("time_range", r"\bdate\b|period|\bwhen\b|which day|time range|as of|year",
-         "Which exact date or period does the claim's time reference denote?", "primary"),
-    ]
-    for key, cover, q, role in checks:
-        if s["patterns"].get(key) and not re.search(cover, t):
-            out.append({"id": f"R{next_id + len(out)}", "role": role, "kind": "implied", "question": q,
-                        "serves": [], "depends_on": [], "origin": "rule_augment", "pattern": key,
-                        "evidence": {"primary": _primary_sources(_default_type(s), s), "corroborating": [], "counter": []}})
-    return out
+    """Back-compatible wrapper: checks for patterns no single existing question covers."""
+    qs = [{"id": f"X{i}", "role": "primary", "question": t} for i, t in enumerate([existing_text])]
+    return coverage(claim, s, qs, _default_type(s), None, next_id)[0]
+
+
+def _content_type(s: Mapping[str, Any]) -> str:
+    return "research_finding" if s.get("research") else "world_fact"
+
+
+def statement_question(speaker: str | None) -> str:
+    return (f"Did {speaker} make this statement, in these words or this meaning, and where/when?" if speaker
+            else "Who made this statement, and did they make it in these words or this meaning, where and when?")
+
+
+def judgment_template(otype: str, pids: list[str], speaker: str | None = None) -> dict[str, str]:
+    """Verdict conditions over the PRIMARY target only; further/context questions never appear here."""
+    ids = ", ".join(pids) or "The primary questions"
+    if otype in _STATEMENT_TYPES:
+        who = speaker or "the speaker the claim names"
+        return {"supported_if": f"{ids} show {who} made the statement as the claim attributes it (words or meaning, context, time).",
+                "refuted_if": f"{ids} show {who} did not make it, or made a materially different statement.",
+                "insufficient_evidence_if": "No original or reliable record of the statement can be found."}
+    if otype == "research_finding":
+        return {"supported_if": f"{ids} show the original study reports the finding as stated (population, measure, comparison, qualifiers).",
+                "refuted_if": f"{ids} show the original study reports something materially different for the same scope.",
+                "insufficient_evidence_if": "The original study or its results cannot be found or do not address the finding."}
+    return {"supported_if": f"{ids} establish every element of the claim as stated (qualifiers, scope, attribution kept).",
+            "refuted_if": f"{ids} show an element contradicted for the same scope, period and source.",
+            "insufficient_evidence_if": "A primary question cannot be answered from primary or corroborating evidence."}
 
 
 def _default_type(s: Mapping[str, Any]) -> str:
@@ -214,17 +364,18 @@ def _default_type(s: Mapping[str, Any]) -> str:
 
 
 def rule_plan(item: Mapping[str, Any], s: Mapping[str, Any] | None = None, status: str = "rules_simple",
-              reason: str | None = None) -> dict[str, Any]:
-    """Deterministic plan: simple claims (no model) and whole-plan fallback. One literal question on the whole claim
-    (attribution kept), general implicit checks, three formal verdict conditions over the original claim."""
+              reason: str | None = None, speaker: str | None = None, speaker_basis: str | None = None) -> dict[str, Any]:
+    """Deterministic plan: simple claims (no model) and whole-plan fallback. Obeys the same target rules as the guard:
+    one primary question on the whole claim for the claim's own verification object and speaker, general implicit
+    checks (content checks are further for attributed claims), judgment over primary questions only."""
     claim = item["claim"]
     s = s or signals(claim)
     otype = _default_type(s)
     a = s["attribution"]
-    speaker = a["speaker"] if a else None
-    if otype in ("source_statement", "quotation"):
-        q1 = (f"Did {speaker} make this statement, in these words or this meaning, and where/when?" if speaker
-              else "Who made this statement, and did they make it in these words, where and when?")
+    if speaker is None and a:
+        speaker, speaker_basis = a["speaker"], "claim_text"
+    if otype in _STATEMENT_TYPES:
+        q1 = statement_question(speaker)
     elif otype == "research_finding":
         q1 = "What does the original study report for the finding stated in the claim?"
     else:
@@ -232,30 +383,53 @@ def rule_plan(item: Mapping[str, Any], s: Mapping[str, Any] | None = None, statu
     qs = [{"id": "Q1", "role": "primary", "kind": "literal", "question": q1, "serves": [claim], "depends_on": [],
            "origin": "rule", "evidence": {"primary": _primary_sources(otype, s), "corroborating": ["independent reports citing the primary source"],
                                           "counter": ["primary records or official corrections that state otherwise"]}}]
-    qs += augment_questions(claim, s, q1, 2)
+    add, cov = coverage(claim, s, qs, otype, speaker, 2)
+    qs += add
     further = []
-    if otype in ("source_statement", "quotation"):
-        further.append({"object": "whether the content of the statement is true", "question_ids": [], "affects_verdict": False,
+    if otype in _STATEMENT_TYPES:
+        further.append({"object": "whether the content of the statement is true",
+                        "question_ids": [q["id"] for q in qs if q["role"] == "further"], "affects_verdict": False,
                         "note": "separate investigation; the verdict is about what was said"})
+    pids = [q["id"] for q in qs if q["role"] == "primary"]
+    target = {"object_type": otype, "speaker": speaker if otype in _STATEMENT_TYPES else None,
+              "speaker_basis": (speaker_basis or ("unresolved" if not speaker else "claim_text")) if otype in _STATEMENT_TYPES else "not_applicable"}
     return finalize(item, s, {
-        "object_type": otype, "speaker": speaker, "proposition": claim,
-        "relations": s["relations"],
-        "judgment": {"supported_if": "Q1 shows the claim as stated (all elements, qualifiers and attribution) holds.",
-                     "refuted_if": "Q1 shows a stated element is contradicted for the same scope, period and source.",
-                     "insufficient_evidence_if": "The primary source for Q1 cannot be found or does not address the claim."},
+        "object_type": otype, "speaker": target["speaker"], "proposition": claim, "target": target,
+        "relations": s["relations"], "judgment": judgment_template(otype, pids, target["speaker"]),
         "misleading": {"risk": "unknown", "conditions": ""}}, qs, further, {"claim_facts": [claim], "context_inferences": [], "assumptions": []},
         status=status, guard={"hard": [], "repairs": [], "dropped": [], "fallback": "whole" if status == "rules_fallback" else "none",
-                              "reason": reason})
+                              "reason": reason, "outcome": "whole_fallback" if status == "rules_fallback" else "rules"},
+        coverage=cov, input_source=input_source_role(item, otype, target["speaker"]))
 
 
-def finalize(item, s, primary, questions, further, grounding, status, guard, effort=None) -> dict[str, Any]:
+def input_source_role(item: Mapping[str, Any], otype: str, speaker: str | None) -> dict[str, Any]:
+    """What the checked document may prove. It can resolve context and show what it itself says; it is never
+    independent proof of the world facts it describes. It is direct proof of a statement only when the claim's speaker
+    is the document's own publisher; otherwise it is a report of the statement (direct-source status unresolved)."""
+    doc = item.get("document") or {}
+    if not any(doc.get(k) for k in ("title", "publisher")):
+        return {"present": False, "role": "none"}
+    pub = set(speaker_keys(doc.get("publisher")))
+    if otype in _STATEMENT_TYPES:
+        role = "direct_source_of_statement" if pub and pub & set(speaker_keys(speaker)) else "report_of_statement(direct_source_unresolved)"
+    else:
+        role = "context_only(not_proof_of_described_facts)"
+    return {"present": True, "title": doc.get("title"), "publisher": doc.get("publisher"), "role": role,
+            "may_be_used_for": ["context_resolution", "input_fidelity"] + (["statement_proof"] if role.startswith("direct") else []),
+            "never_used_for": ["independent proof of the world facts it describes"]}
+
+
+def finalize(item, s, primary, questions, further, grounding, status, guard, effort=None, coverage=None,
+             input_source=None) -> dict[str, Any]:
     order = topo_order(questions)
     must = sorted(set(s["numbers"]))
     for q in questions:
         q.setdefault("retrieval", {"must_match": [n for n in must if any(n in sp for sp in q.get("serves") or [])]})
+        q["affects_verdict"] = q.get("role") == "primary"
     return {"schema": PLAN_SCHEMA, "claim_id": item["claim_id"], "original_claim": item["claim"], "status": status,
             "primary": primary, "further": further, "grounding": grounding,
             "questions": questions, "order": order,
+            "implicit_coverage": coverage or [], "input_source": input_source or {"present": False, "role": "none"},
             "complexity": {"tier": s["tier"], "reasoning_effort": effort or BUDGET[s["tier"]][0],
                            "patterns": [k for k, v in s["patterns"].items() if v]},
             "guard": guard}

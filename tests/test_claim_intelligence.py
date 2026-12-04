@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -141,17 +142,20 @@ class AnchorAndNumberTests(unittest.TestCase):
 
 
 class CircularAndAttributionTests(unittest.TestCase):
-    def test_circular_question_dropped_and_article_demoted(self):
+    def test_input_question_becomes_context_step_and_article_demoted(self):
         it = item(STUDY)
         out = check(raw(STUDY, "research_finding", [
             q("Q1", "Does the article state that walkers had fewer falls?"),
             q("Q2", "What does the original study report for falls among daily walkers?",
               primary=("the article", "original paper results table"))]), it)
-        self.assertNotIn("Q1", [x["id"] for x in out["questions"]])
+        q1 = next(x for x in out["questions"] if x["id"] == "Q1")
+        self.assertEqual((q1["role"], q1["purpose"], q1["affects_verdict"]), ("context", "input_fidelity", False))
+        self.assertEqual(q1["evidence"]["primary"], [])
         q2 = next(x for x in out["questions"] if x["id"] == "Q2")
         self.assertEqual(q2["evidence"]["primary"], ["original paper results table"])
         self.assertIn("the article", q2["evidence"]["input_source"])
-        self.assertIn("Q1:circular_question", out["guard"]["dropped"])
+        self.assertIn("Q1:converted_to_context(input_fidelity)", out["guard"]["repairs"])
+        self.assertNotIn("Q1", json.dumps(out["primary"]["judgment"]))
 
     def test_attributed_claim_truth_question_moves_to_further_and_judgment_replaced(self):
         it = item(SAID)
@@ -164,7 +168,7 @@ class CircularAndAttributionTests(unittest.TestCase):
         self.assertEqual(out["primary"]["object_type"], "source_statement")             # relabelled, not rejected
         self.assertEqual([x["id"] for x in out["questions"] if x["role"] == "primary"][0], "Q1")
         self.assertTrue(any("Q2" in f["question_ids"] and f["affects_verdict"] is False for f in out["further"]))
-        self.assertIn("judgment_replaced(uses_further:['Q2'])", out["guard"]["repairs"])
+        self.assertIn("judgment_replaced(uses_non_primary:['Q2'])", out["guard"]["repairs"])
         self.assertNotIn("Q2", json.dumps(out["primary"]["judgment"]))
 
     def test_core_intent_wrong_is_whole_fallback(self):
@@ -189,7 +193,7 @@ class DependencyAndJudgmentTests(unittest.TestCase):
               q("Q3", "What average commute time was recorded on the old bus route?",
                 serves=["compared with the old bus route"])]
         out = check(raw(claim, "world_fact", qs), item(claim))
-        self.assertEqual(out["status"], "llm")                          # forward reference is legal
+        self.assertFalse([r for r in out["guard"]["repairs"] if "deps" in r or "cycle" in r])   # forward ref is legal
         self.assertLess(out["order"].index("Q3"), out["order"].index("Q2"))
         cyc = copy.deepcopy(qs); cyc[2]["depends_on"] = ["Q2"]
         out = check(raw(claim, "world_fact", cyc), item(claim))
@@ -222,6 +226,162 @@ class DependencyAndJudgmentTests(unittest.TestCase):
             self.assertIn("must_match", x["retrieval"])
             self.assertIn("primary", x["evidence"])
         self.assertEqual(out["order"][0], out["questions"][0]["id"])
+
+
+def statement_raw(claim, otype, qs, **kw):
+    return raw(claim, otype, qs, **kw)
+
+
+class TargetConsistencyTests(unittest.TestCase):
+    """Defect 1: original claim, object, speaker, questions, evidence and judgment stay one target."""
+    QUOTED = "\u201cThis new survey shows that most riders prefer the night bus and demands a review,\u201d the mayor said."
+    UNCLOSED = "\u201cThis new survey shows that most riders prefer the night bus and demands a review."
+
+    def test_cue_inside_quote_is_not_the_claims_attribution(self):
+        s = ci.signals(self.UNCLOSED)
+        self.assertIsNone(s["attribution"])                              # "survey shows" belongs to the quoted words
+        self.assertEqual(s["expected_object_types"][0], "quotation")
+        s2 = ci.signals(self.QUOTED)
+        self.assertEqual(s2["attribution"]["speaker"].lower(), "the mayor")
+
+    def test_fallback_obeys_the_same_target(self):
+        plan = ci.rule_plan(item(self.UNCLOSED), status="rules_fallback")
+        q1 = plan["questions"][0]
+        self.assertNotRegex(q1["question"], r"(?i)did (the )?(survey|study)")
+        self.assertTrue(q1["question"].startswith("Who made this statement"))
+        self.assertEqual(plan["primary"]["target"]["speaker_basis"], "unresolved")
+        for q in plan["questions"][1:]:
+            if q.get("pattern") in ("statistical_scope", "comparison_scope", "overall_vs_subgroup", "formal_act"):
+                self.assertEqual((q["role"], q["affects_verdict"]), ("further", False))
+        self.assertEqual(sorted(set(re.findall(r"\b[QR]\d+", json.dumps(plan["primary"]["judgment"])))),
+                         [q["id"] for q in plan["questions"] if q["role"] == "primary"])
+
+    def test_inserted_question_uses_the_context_speaker(self):
+        it = item(self.UNCLOSED, passages=[{"id": "P1", "text": "Mayor Dana Ortiz said the city would act."}])
+        out = check(raw(self.UNCLOSED, "quotation", [
+            q("Q1", "Does passage P1 contain the quoted sentence?"),
+            q("Q2", "Do riders really prefer the night bus?")], speaker="Mayor Dana Ortiz (quoted in the release)"), it)
+        self.assertEqual((out["primary"]["target"]["speaker"], out["primary"]["target"]["speaker_basis"]),
+                         ("Mayor Dana Ortiz", "context"))
+        prim = [x for x in out["questions"] if x["role"] == "primary"]
+        self.assertTrue(prim and all("Ortiz" in x["question"] for x in prim if x.get("origin") == "rule"))
+        self.assertFalse(any(x.get("pattern") == "statistical_scope" and x["role"] == "primary" for x in out["questions"]))
+        jt = json.dumps(out["primary"]["judgment"])
+        for x in out["questions"]:
+            if x["role"] != "primary":
+                self.assertNotRegex(jt, rf"\b{x['id']}\b")
+                self.assertFalse(x["affects_verdict"])
+
+    def test_question_naming_another_speaker_is_not_primary(self):
+        out = check(raw(SAID, "source_statement", [
+            q("Q1", "Did the Ministry of Water say the reservoir will cut shortages by 30% by 2030?", serves=["The Ministry of Water said"]),
+            q("Q2", "Did the Regional Farmers Union say the reservoir will cut shortages?")]), item(SAID))
+        q2 = next(x for x in out["questions"] if x["id"] == "Q2")
+        self.assertEqual(q2["role"], "further")
+        self.assertTrue(any("speaker_mismatch" in r for r in out["guard"]["repairs"]))
+
+
+class EvidenceRoleTests(unittest.TestCase):
+    """Defect 2: circularity decided from the question's subject and the target, not from fixed sentences."""
+    CHASE_LIKE = 'The bank said the outage was caused by "a configuration error" and was "not an attack."'
+
+    def test_generic_source_containment_is_input_fidelity(self):
+        out = check(raw(self.CHASE_LIKE, "source_statement", [
+            q("Q1", 'Does the source contain the exact statement that the bank said it was caused by "a configuration error"?'),
+            q("Q2", "Do independent analyses confirm the outage was a configuration error?")]), item(self.CHASE_LIKE))
+        q1 = next(x for x in out["questions"] if x["id"] == "Q1")
+        self.assertEqual((q1["role"], q1["purpose"]), ("context", "input_fidelity"))
+        prim = [x for x in out["questions"] if x["role"] == "primary"]
+        self.assertTrue(any(x["id"] == "R0" and "bank" in x["question"] for x in prim))
+        self.assertEqual(next(x for x in out["questions"] if x["id"] == "Q2")["role"], "further")
+
+    def test_claim_wording_in_external_text_is_only_a_wording_check(self):
+        claim = "No clear link was found between screen time and sleep quality overall."
+        out = check(raw(claim, "research_finding", [
+            q("Q1", f'Does the study report the sentence "{claim}"?'),
+            q("Q2", "What effect size and confidence interval does the study give for screen time and sleep quality?")]), item(claim))
+        q1 = next(x for x in out["questions"] if x["id"] == "Q1")
+        self.assertEqual((q1["role"], q1["purpose"]), ("context", "wording_check"))
+        self.assertTrue(any(x["id"] == "R0" and x["role"] == "primary" for x in out["questions"]))
+
+    def test_named_original_record_is_not_the_input(self):
+        claim = "Researchers found that 12 of 40 sampled wells exceeded the nitrate limit."
+        doc_item = {**item(claim), "document": {"title": "County water news", "publisher": "County Water Office"}}
+        out = check(raw(claim, "research_finding", [
+            q("Q1", "Does the County Water Office monitoring data table report 12 of 40 wells above the nitrate limit?",
+              serves=["12 of 40 sampled wells exceeded the nitrate limit"])]), doc_item)
+        self.assertEqual(next(x for x in out["questions"] if x["id"] == "Q1")["role"], "primary")
+
+    def test_publishers_own_statement_is_direct_source(self):
+        claim = "The County Water Office said the reservoir is 80% full."
+        doc_item = {**item(claim), "document": {"title": "Reservoir update", "publisher": "County Water Office"}}
+        out = check(raw(claim, "source_statement", [
+            q("Q1", "Does the release say the County Water Office stated the reservoir is 80% full?",
+              serves=["The County Water Office said"])]), doc_item)
+        self.assertTrue(out["input_source"]["role"].startswith("direct_source"))
+        self.assertEqual(next(x for x in out["questions"] if x["id"] == "Q1")["role"], "primary")
+        self.assertIn("independent proof of the world facts it describes", out["input_source"]["never_used_for"])
+
+    def test_third_party_report_is_not_direct_source_and_never_proves_world_fact(self):
+        out = check(raw(STUDY, "research_finding", [q("Q1", "What does the original study report for falls?")]), item(STUDY))
+        self.assertEqual(out["input_source"]["role"], "context_only(not_proof_of_described_facts)")
+        out = check(raw(SAID, "source_statement", [q("Q1", "Did the Ministry of Water say this?")]), item(SAID))
+        self.assertIn("unresolved", out["input_source"]["role"])
+
+
+class ImplicitCoverageTests(unittest.TestCase):
+    """Defect 3: a keyword in a question is not coverage; unresolved semantics are labelled as such."""
+    OVERALL = "No clear association was found between coffee intake and heart disease overall."
+
+    def test_one_side_keyword_does_not_cover_overall_vs_subgroup(self):
+        out = check(raw(self.OVERALL, "research_finding", [
+            q("Q1", "What association did the study report between coffee intake and overall heart disease risk?",
+              serves=["heart disease overall"])]), item(self.OVERALL))
+        rec = next(c for c in out["implicit_coverage"] if c["pattern"] == "overall_vs_subgroup")
+        self.assertEqual(rec["status"], "rule_check_added")
+
+    def test_all_facets_in_one_question_is_a_candidate_not_a_verification(self):
+        out = check(raw(self.OVERALL, "research_finding", [
+            q("Q1", "What association did the study report overall, and does it differ for any subgroup such as women?",
+              serves=["heart disease overall"])]), item(self.OVERALL))
+        rec = next(c for c in out["implicit_coverage"] if c["pattern"] == "overall_vs_subgroup")
+        self.assertEqual((rec["status"], rec["semantic_check"]), ("model_question_names_all_facets", "unresolved"))
+
+    def test_facets_spread_over_questions_do_not_count(self):
+        out = check(raw(self.OVERALL, "research_finding", [
+            q("Q1", "What overall association did the study report?", serves=["heart disease overall"]),
+            q("Q2", "Which subgroups did the study analyse?")]), item(self.OVERALL))
+        self.assertEqual(next(c for c in out["implicit_coverage"] if c["pattern"] == "overall_vs_subgroup")["status"],
+                         "rule_check_added")
+
+    def test_formal_word_alone_does_not_cover_formal_vs_announcement(self):
+        out = check(raw(FORMAL, "world_fact", [q("Q1", "Was the formal decision adopted with a coal plan?")]), item(FORMAL))
+        self.assertEqual(next(c for c in out["implicit_coverage"] if c["pattern"] == "formal_act")["status"], "rule_check_added")
+
+    def test_attribution_layers(self):
+        claim = "Lopez said the delay was minor, explaining that the transit agency believes the fault was in a signal relay."
+        s = ci.signals(claim)
+        self.assertGreaterEqual(len(s["layers"]), 2)
+        out = check(raw(claim, "source_statement", [q("Q1", "Did Lopez say the delay was minor?", serves=["Lopez said"])]), item(claim))
+        rec = next(c for c in out["implicit_coverage"] if c["pattern"] == "attribution_layers")
+        self.assertEqual((rec["status"], rec["role"]), ("rule_check_added", "primary"))
+
+    def test_comparison_scope_names_the_comparand(self):
+        claim = "Electric buses in the city cost 20% less to run than diesel buses in 2024."
+        out = check(raw(claim, "world_fact", [q("Q1", "What did electric buses cost to run in 2024?", serves=["Electric buses"])]),
+                    item(claim))
+        self.assertEqual(next(c for c in out["implicit_coverage"] if c["pattern"] == "comparison_scope")["status"], "rule_check_added")
+        out = check(raw(claim, "world_fact", [q("Q1", "Were electric and diesel running costs measured on the same basis in 2024?",
+                                                serves=["than diesel buses"])]), item(claim))
+        self.assertEqual(next(c for c in out["implicit_coverage"] if c["pattern"] == "comparison_scope")["status"],
+                         "model_question_names_all_facets")
+
+    def test_outcome_labels(self):
+        clean = check(raw(SIMPLE, "world_fact", [q("Q1", "When did the Harbor Bridge open?", serves=["opened in 1932"])]), item(SIMPLE))
+        self.assertEqual(clean["guard"]["outcome"], "raw_accepted")
+        spans = check(raw(SIMPLE, "world_fact", [q("Q1", "When did the Harbor Bridge open?", serves=["Harbor Bridge … 1932"])]),
+                      item(SIMPLE))
+        self.assertEqual(spans["guard"]["outcome"], "repaired")
 
 
 class OrchestrationTests(unittest.TestCase):

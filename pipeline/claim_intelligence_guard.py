@@ -160,6 +160,97 @@ def adapt_v1(p: Mapping[str, Any], claim: str) -> dict[str, Any]:
                                                                         (p.get("complexity") or {}).get("tier"))}
 
 
+# ------------------------------------------------------------------------------------------------ target / roles
+_INPUT_EXPLICIT = re.compile(r"\b(article|passage|news release|press release|excerpt|snippet|input|story|news report)\b|\bP\d+\b|"
+                             r"\b(?:the|this|that|same|above|given|provided|cited) (?:source|text|document|report|piece|item|release)\b|"
+                             r"^(?:the |this |that )?same\b", re.I)
+_TEXT_VERB = r"(?:contain|contains|include|includes|report|reports|state|states|say|says|quote|quotes|mention|mentions|" \
+             r"show|shows|feature|features|carry|carries|print|prints|present|presents|use|uses|indicate|indicates|appear|" \
+             r"provide|provides|give|gives|offer|offers|cite|cites|confirm|confirms|support|supports)"
+_SUBJECT = re.compile(r"^\s*(?:does|did|do|is|was|has|have)\s+(?P<subj>.{1,90}?)\s+" + _TEXT_VERB + r"\b", re.I)
+_WORDING = re.compile(r"\b(sentence|statement|wording|words|phrase|verbatim|exact|quotation|quoted|line)\b", re.I)
+_SAID_SUBJ = re.compile(r"\b(?:did|does|has|was|were)\s+(?P<subj>[^?]{1,70}?)\s+(?:say|said|state|stated|make|made|give|gave|"
+                        r"tell|told|write|wrote|announce|announced|claim|claimed|issue|issued)\b", re.I)
+_GENERIC_SUBJ = re.compile(r"^(?:the\s+)?(?:quoted speaker|unnamed speaker|speaker|source|person|official|he|she|they|it|someone|anyone|this person|"
+                           r"the quoted (?:person|speaker)|the named (?:person|speaker|source))$", re.I)
+
+
+def resolve_speaker(s: Mapping[str, Any], model_speaker: Any, claim: str, sent: str) -> tuple[str | None, str, list[str]]:
+    """Target speaker: the claim's own attribution wins; otherwise the model's speaker if the sent context names it;
+    otherwise the model's speaker marked unverified, or unresolved. Conflicts are recorded, never silently mixed."""
+    notes = []
+    det = (s.get("attribution") or {}).get("speaker")
+    ms = re.sub(r"\s*\([^)]*\)", "", norm(model_speaker)).strip(" ,;") or None
+    if ms and (re.search(r"\b(unspecified|unknown|author of the claim|not stated|n/?a|unnamed)\b", ms, re.I)
+               or _GENERIC_SUBJ.match(ms)):
+        ms = None
+    if det:
+        if ms and ci.speaker_keys(ms) and not set(ci.speaker_keys(ms)) & set(ci.speaker_keys(det)):
+            notes.append(f"speaker_conflict(model={ms!r}, claim={det!r}) -> claim text kept")
+        return det, "claim_text", notes
+    if ms:
+        keys = ci.speaker_keys(ms)
+        found = [k for k in keys if k in (sent + " " + claim).lower()]
+        if keys and len(found) * 2 >= len(keys):
+            return ms, "context", notes
+        return ms, "model_unverified", notes
+    return None, "unresolved", notes
+
+
+def _is_input_subject(subj: str, doc: Mapping[str, Any]) -> bool:
+    """Is this text (a question's subject or an evidence entry) the checked document itself? Explicit references to
+    the article/passage/release/'the source' are; a named original record (study, paper, data, transcript) is not,
+    even when it shares the publisher's name; otherwise a publisher/title match is."""
+    if _INPUT_EXPLICIT.search(subj):
+        return True
+    if _PRIMARY_WORDS.search(subj):
+        return False
+    keys = set(ci.speaker_keys(" ".join(str(doc.get(k) or "") for k in ("title", "publisher"))))
+    return bool(keys & set(ci.speaker_keys(subj)))
+
+
+def question_target(text: str, claim: str, otype: str, doc: Mapping[str, Any], input_role: str) -> str | None:
+    """None when the question pursues the verification target. Otherwise what it really checks:
+    input_fidelity  - asks what the checked document itself says (it cannot prove its own described facts);
+    wording_check   - asks whether some text carries the claim's own words although the target is not a quotation.
+    Decided from the question's subject (which text is asked about) and the target, not from fixed sentences."""
+    m = _SUBJECT.search(text)
+    subj = m.group("subj") if m else ""
+    if m and _is_input_subject(subj, doc):
+        if otype in ci._STATEMENT_TYPES and input_role.startswith("direct"):
+            return None            # the publisher's own document is direct proof of its own statement
+        return "input_fidelity"
+    if m and otype not in ("quotation",) and _WORDING.search(text):
+        quoted = re.findall(r'"([^"]{12,})"', text)
+        if otype not in ci._STATEMENT_TYPES or any(anchor(x, claim)[1] in ("verbatim", "ellipsis") and
+                                                   len(_words(x)) >= 0.5 * len(_words(claim)) for x in quoted):
+            return "wording_check"
+    return None
+
+
+def speaker_mismatch(text: str, speaker: str | None) -> str | None:
+    """A 'did X say' question naming someone other than the target speaker."""
+    m = _SAID_SUBJ.search(text)
+    if not m or not speaker:
+        return None
+    subj = m.group("subj").strip()
+    if _GENERIC_SUBJ.match(subj) or not ci.speaker_keys(subj) or _INPUT_EXPLICIT.search(subj) or _PRIMARY_WORDS.search(subj):
+        return None
+    return None if set(ci.speaker_keys(subj)) & set(ci.speaker_keys(speaker)) else subj
+
+
+def outcome(g: Mapping[str, Any]) -> str:
+    """raw_accepted | repaired (model content kept, form fixed) | partial_fallback (some fields replaced by rules or
+    removed) | whole_fallback."""
+    if g.get("fallback") == "whole":
+        return "whole_fallback"
+    partial = ("dropped", "added", "judgment_replaced", "primary_evidence_filled", "moved_to_", "converted_to_context",
+               "relabelled", "speaker_mismatch")
+    if g.get("dropped") or any(any(k in r for k in partial) for r in g.get("repairs") or []):
+        return "partial_fallback"
+    return "repaired" if g.get("repairs") else "raw_accepted"
+
+
 # ------------------------------------------------------------------------------------------------ validate
 def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, Any] | None = None,
              effort: str | None = None) -> dict[str, Any]:
@@ -170,10 +261,14 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
     doc = item.get("document") or {}
     meta = norm(" ".join(str(v) for v in doc.values() if v))
     sent = " ".join(passages.values()) + " " + meta
+    prim = dict((raw.get("primary") if isinstance(raw, Mapping) else None) or {})
+    speaker, speaker_basis, sp_notes = resolve_speaker(s, prim.get("speaker"), claim, sent)
 
-    def whole(reason):
-        return ci.rule_plan(item, s, status="rules_fallback", reason=reason) | {
-            "guard": {"hard": [reason], "repairs": [], "dropped": [], "fallback": "whole", "reason": reason}}
+    def whole(reason, **extra):
+        plan = ci.rule_plan(item, s, status="rules_fallback", reason=reason, speaker=speaker, speaker_basis=speaker_basis)
+        plan["guard"] = {"hard": [reason], "repairs": [], "dropped": [], "fallback": "whole", "reason": reason,
+                         "outcome": "whole_fallback", "notes": sp_notes, **extra}
+        return plan
 
     if not isinstance(raw, Mapping):
         return whole("plan_not_object")
@@ -181,39 +276,41 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
         return whole("claim_id_mismatch")
     if norm(raw.get("original_claim")) != norm(claim):
         return whole("original_claim_changed")
-    prim = dict(raw.get("primary") or {})
     otype = prim.get("object_type")
     if otype not in ci.OBJECT_TYPES:
         return whole("primary_object_missing")
     qs_raw = [dict(q) for q in raw.get("questions") or [] if isinstance(q, Mapping) and q.get("question")]
     if not qs_raw:
         return whole("no_questions")
+    claim_nums = _nums(claim)
+    grounded = claim_nums | _nums(sent)
 
     # 1 intent: object type vs deterministic expectation (the label AND what the questions pursue)
     exp = s["expected_object_types"]
     a = s["attribution"]
     if otype not in exp:
-        key = [w.lower() for w in re.findall(r"[A-Za-z]{4,}", (a or {}).get("speaker") or "")] + (["stud"] if (a or {}).get("kind") == "research" else [])
+        key = ci.speaker_keys((a or {}).get("speaker") or speaker) + (["stud"] if (a or {}).get("kind") == "research" else [])
         pursues_source = any(_SAID_Q.search(q["question"]) or any(k in q["question"].lower() for k in key) for q in qs_raw)
         if pursues_source:
             g["repairs"].append(f"object_type_relabelled:{otype}->{exp[0]}")
             otype = exp[0]
         else:
-            plan = whole(f"core_intent_wrong:{otype} (expected {'/'.join(exp)})")
-            cn = _nums(claim)
-            plan["guard"]["also_found"] = [f"{q.get('id')}:invented_condition:{bad}" for q in qs_raw
-                                           for bad in [[c["value"] for c in classify_numbers(q["question"], cn | _nums(sent), cn)
-                                                        if c["class"] == "invented"]] if bad]
-            return plan
+            return whole(f"core_intent_wrong:{otype} (expected {'/'.join(exp)})",
+                         also_found=[f"{q.get('id')}:invented_condition:{bad}" for q in qs_raw
+                                     for bad in [[c["value"] for c in classify_numbers(q["question"], grounded, claim_nums)
+                                                  if c["class"] == "invented"]] if bad])
+    statement = otype in ci._STATEMENT_TYPES
+    if not statement:
+        speaker, speaker_basis = None, "not_applicable"
+    g["notes"] += sp_notes if statement else []
+    src = ci.input_source_role(item, otype, speaker)
 
-    claim_nums = _nums(claim)
-    grounded = claim_nums | _nums(sent)
     # 2 grounding: context inferences must quote the sent text; otherwise they become assumptions
     gr = raw.get("grounding") or {}
     ctx, assumptions = [], list(gr.get("assumptions") or [])
     for c in gr.get("context_inferences") or []:
-        q = norm(c.get("quote"))
-        if q and q.strip('"') and (q in sent or q.strip('"') in sent or q in norm(claim)):
+        qt = norm(c.get("quote"))
+        if qt and qt.strip('"') and (qt in sent or qt.strip('"') in sent or qt in norm(claim)):
             ctx.append({k: c.get(k) for k in ("ref", "resolved_to", "status", "passage_id", "quote")})
             if c.get("status") in ("inference",):
                 grounded |= _nums(c.get("resolved_to") or "")
@@ -223,22 +320,29 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
         elif c.get("status") == "unresolved":
             ctx.append({"ref": c.get("ref"), "status": "unresolved"})
 
-    # 3 questions, one by one
-    kept = []
+    # 3 questions, one by one: target role first, then numbers, spans, evidence roles
+    kept, converted_primary = [], []
     for q in qs_raw:
         qid = str(q.get("id"))
         text = norm(q["question"])
         role = q.get("role") if q.get("role") in ("primary", "further") else "primary"
-        # circular: asking whether the input text itself contains the claim
-        if _INPUT_REF.search(text) and _CONTAINS_Q.search(text):
-            g["dropped"].append(f"{qid}:circular_question")
-            continue
-        # attributed claim: truth-of-content questions are further investigation, not the primary verdict
-        if otype in ("source_statement", "quotation") and role == "primary" and q.get("kind") != "context" \
-                and not _SAID_Q.search(text):
-            role = "further"
-            g["repairs"].append(f"{qid}:moved_to_further(truth_of_reported_content)")
-        # numbers: grounded / derived / statistical requirement allowed; invented -> drop question
+        purpose = None
+        tgt = question_target(text, claim, otype, doc, src["role"])
+        if tgt and q.get("kind") != "context":
+            g["repairs"].append(f"{qid}:converted_to_context({tgt})")
+            if role == "primary":
+                converted_primary.append(qid)
+            role, purpose = "context", tgt
+        elif q.get("kind") == "context":
+            role, purpose = "context", "context_resolution"
+        if statement and role == "primary":
+            other = speaker_mismatch(text, speaker)
+            if other:
+                role = "further"
+                g["repairs"].append(f"{qid}:speaker_mismatch({other!r} vs target {speaker!r})_moved_to_further")
+            elif not _SAID_Q.search(text):
+                role = "further"
+                g["repairs"].append(f"{qid}:moved_to_further(truth_of_reported_content)")
         cls = classify_numbers(text, grounded, claim_nums)
         bad = [c["value"] for c in cls if c["class"] == "invented"]
         if bad:
@@ -246,7 +350,6 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
             continue
         if cls:
             g["notes"].append(f"{qid}:numbers:{[(c['value'], c['class']) for c in cls]}")
-        # spans
         serves = []
         for sp in q.get("serves") or []:
             got, how = anchor(sp, claim)
@@ -254,36 +357,40 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
                 serves.append(got)
                 if how != "verbatim":
                     g["repairs"].append(f"{qid}:span_{how}")
-        if not serves:
+        kind = q.get("kind") if q.get("kind") in ("literal", "implied", "context") else "implied"
+        if not serves and role != "context":
             got, how = anchor(text, claim)
-            if got and q.get("kind") == "literal":
+            if got and kind == "literal":
                 serves = [got]
                 g["repairs"].append(f"{qid}:span_from_question_text")
-            elif q.get("kind") == "literal":   # keep the question; it just cannot claim a literal span
-                q = {**q, "kind": "implied"}
+            elif kind == "literal":
+                kind = "implied"
                 g["repairs"].append(f"{qid}:literal_unanchored_as_implied")
             else:
                 g["notes"].append(f"{qid}:implied_question_without_claim_span")
-        # evidence roles; the input document is never primary evidence of its own claim
+        # evidence roles: the checked document is the INPUT SOURCE; it is primary evidence only for a context /
+        # input-fidelity step, or for a statement whose speaker is the document's own publisher
         ev = q.get("evidence") or {}
         prim_src, input_src = [], []
         for e in ev.get("primary") or []:
             el = norm(e)
-            if re.search(r"\barticle\b|\bpassage\b|\bP\d+\b", el, re.I) or \
-                    (_INPUT_EVIDENCE.search(el) and not _PRIMARY_WORDS.search(el)):
-                input_src.append(e)
-            else:
-                prim_src.append(e)
-        if input_src:
+            is_input = bool(re.search(r"\barticle\b|\bpassage\b|\bP\d+\b", el, re.I) or
+                            (_INPUT_EVIDENCE.search(el) and not _PRIMARY_WORDS.search(el)) or
+                            (_is_input_subject(el, doc) and not _PRIMARY_WORDS.search(el)))
+            (input_src if is_input else prim_src).append(e)
+        if input_src and role != "context":
             g["repairs"].append(f"{qid}:input_source_demoted:{len(input_src)}")
-        if not prim_src:
-            prim_src = ci._primary_sources(otype, s)
+        if role == "context":
+            prim_src, input_src = [], input_src + prim_src
+        elif not prim_src:
+            prim_src = ci._primary_sources(otype if role == "primary" else ci._content_type(s), s)
             g["repairs"].append(f"{qid}:primary_evidence_filled")
-        kept.append({"id": qid, "role": role, "kind": q.get("kind") if q.get("kind") in ("literal", "implied", "context") else "implied",
+        kept.append({"id": qid, "role": role, "kind": "context" if role == "context" else kind,
+                     **({"purpose": purpose} if purpose else {}),
                      "question": q["question"], "serves": serves, "depends_on": [str(d) for d in q.get("depends_on") or []],
                      "origin": "llm",
-                     "evidence": {"primary": prim_src, "corroborating": list(ev.get("corroborating") or []),
-                                  "counter": list(ev.get("counter") or []), "input_source": input_src}})
+                     "evidence": {"primary": prim_src, "corroborating": [] if role == "context" else list(ev.get("corroborating") or []),
+                                  "counter": [] if role == "context" else list(ev.get("counter") or []), "input_source": input_src}})
 
     # 4 dependencies: drop unknown refs, break cycles, keep any legal order (ids need not be ascending)
     ids = {q["id"] for q in kept}
@@ -298,33 +405,39 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
                 q["depends_on"].remove(d)
                 g["repairs"].append(f"{q['id']}:cycle_edge_removed:{d}")
 
-    # 5 coverage of the claim: numbers, clauses, speaker; missing parts get a deterministic question
+    if not [q for q in kept if q["role"] in ("primary", "further")]:
+        return whole("no_target_question_from_model", dropped=list(g["dropped"]),
+                     converted=[r for r in g["repairs"] if "converted_to_context" in r])
+
+    # 5 target coverage: a primary question for the target (same object, same speaker), claim numbers
+    base = ci.rule_plan(item, s, speaker=speaker, speaker_basis=speaker_basis)["questions"][0]
     primary_q = [q for q in kept if q["role"] == "primary"]
-    if not primary_q:
-        base = ci.rule_plan(item, s)["questions"][0]
-        base["id"] = "R0"
-        kept.insert(0, base)
-        primary_q = [base]
-        g["repairs"].append("primary_question_added(rule)")
+    cw = set(_words(claim))
+
+    def pursues_target(q):
+        if statement:
+            return bool(_SAID_Q.search(q["question"]))
+        return len(cw & set(_words(q["question"] + " " + " ".join(q["serves"])))) >= 0.5 * len(cw)
+    need_base = not any(pursues_target(q) for q in primary_q) and (not primary_q or bool(converted_primary) or statement)
+    if need_base and not (base["question"] in {q["question"] for q in kept}):
+        q0 = {**base, "id": "R0", "question": ci.statement_question(speaker) if statement else base["question"]}
+        kept.insert(0, q0)
+        g["repairs"].append("target_question_added(rule)" + (f":replaces_context:{converted_primary}" if converted_primary else ""))
+        primary_q = [q for q in kept if q["role"] == "primary"]
     covered = norm(" ".join(sp for q in primary_q for sp in q["serves"]) + " " + " ".join(q["question"] for q in primary_q))
     missing_nums = sorted(n for n in claim_nums if n not in _nums(covered) and not (n.isdigit() and len(n) == 4 and n in covered))
-    if a and a.get("speaker"):
-        keys = [w.lower() for w in re.findall(r"[A-Za-z]{4,}", a["speaker"])]
-        if keys and not any(k in covered.lower() for k in keys) and not any(k in norm(prim.get("speaker")).lower() for k in keys):
-            g["repairs"].append("speaker_question_added")
-            kept.insert(0, {**ci.rule_plan(item, s)["questions"][0], "id": "R0s"})
-    if missing_nums:
+    if missing_nums and not statement:   # in a statement the figures are words of the statement, covered by its question
         g["repairs"].append(f"number_question_added:{missing_nums}")
         kept.append({"id": "Rn", "role": "primary", "kind": "literal", "origin": "rule",
                      "question": f"What does the primary source report for the figure(s) {', '.join(missing_nums)} stated in the claim?",
                      "serves": [claim], "depends_on": [], "evidence": {"primary": ci._primary_sources(otype, s), "corroborating": [], "counter": []}})
-    aug = ci.augment_questions(claim, s, " ".join(q["question"] for q in kept), 1)   # ambiguities alone do not count
+    aug, cov = ci.coverage(claim, s, kept, otype, speaker, 1)
     if aug:
-        g["repairs"].append(f"implicit_checks_added:{[x['pattern'] for x in aug]}")
+        g["repairs"].append(f"implicit_checks_added:{[(x['pattern'], x['role']) for x in aug]}")
         kept += aug
 
-    # 6 question budget by tier (primary first, rule additions kept)
-    cap = ci.BUDGET[s["tier"]][2] + len([q for q in kept if q.get("origin") != "llm"])
+    # 6 question budget by tier (primary first, rule additions kept, context steps are cheap and kept)
+    cap = ci.BUDGET[s["tier"]][2] + len([q for q in kept if q.get("origin") != "llm" or q["role"] == "context"])
     if len(kept) > cap:
         order = sorted(kept, key=lambda q: (q["role"] != "primary", q.get("origin") == "llm" and q["kind"] != "literal"))
         drop = {q["id"] for q in order[cap:]}
@@ -333,48 +446,51 @@ def validate(raw: Mapping[str, Any], item: Mapping[str, Any], s: Mapping[str, An
         for q in kept:
             q["depends_on"] = [d for d in q["depends_on"] if d not in drop]
 
-    # 7 primary judgment: 3 formal verdicts, primary questions only, no invented values; misleading separate
+    # 7 primary judgment: 3 formal verdicts over PRIMARY questions only; misleading separate
     j = prim.get("judgment") or {}
-    further_ids = {q["id"] for q in kept if q["role"] == "further"}
+    pids = [q["id"] for q in kept if q["role"] == "primary"]
     jtext = " ".join(str(j.get(f"{v}_if") or "") for v in ci.VERDICTS)
     j_invented = [c["value"] for c in classify_numbers(jtext, grounded, claim_nums) if c["class"] == "invented"]
-    refs_further = sorted(set(_QID.findall(jtext)) & further_ids)
+    # judgment may name primary questions and context-resolution prerequisites, never further / input checks
+    prereq = {q["id"] for q in kept if q.get("purpose") == "context_resolution"}
+    refs_other = sorted(set(_QID.findall(jtext)) - set(pids) - prereq)
     extra = list(prim.get("_extra_judgment_keys") or []) + [k for k in j if k not in {f"{v}_if" for v in ci.VERDICTS}]
     if extra:
         g["repairs"].append(f"non_formal_verdict_keys_moved_to_misleading:{extra}")
-    moved_now = [r for r in g["repairs"] if "moved_to_further" in r]
-    if any(not str(j.get(f"{v}_if") or "").strip() for v in ci.VERDICTS) or j_invented or refs_further or moved_now:
-        why = ("invented" if j_invented else f"uses_further:{refs_further}" if refs_further
-               else "mixed_primary_and_further" if moved_now else "missing")
+    target_changed = [r for r in g["repairs"] if "moved_to_further" in r or "converted_to_context" in r
+                      or "relabelled" in r or r.startswith("target_question_added")]
+    if any(not str(j.get(f"{v}_if") or "").strip() for v in ci.VERDICTS) or j_invented or refs_other or target_changed:
+        why = ("invented" if j_invented else f"uses_non_primary:{refs_other}" if refs_other
+               else "target_changed" if target_changed else "missing")
         g["repairs"].append(f"judgment_replaced({why})")
-        pids = [q["id"] for q in kept if q["role"] == "primary"]
-        j = {"supported_if": f"{', '.join(pids)} establish every element of the primary object as stated (qualifiers, scope, attribution kept).",
-             "refuted_if": f"{', '.join(pids)} show an element contradicted for the same scope, period and source.",
-             "insufficient_evidence_if": "A primary question cannot be answered from primary or corroborating evidence."}
+        j = ci.judgment_template(otype, pids, speaker)
     else:
         j = {f"{v}_if": j[f"{v}_if"] for v in ci.VERDICTS}
+        added = [q["id"] for q in kept if q["role"] == "primary" and q.get("origin") != "llm"]
+        if added:   # model conditions kept; the rule checks it did not foresee are required too
+            g["repairs"].append(f"judgment_extended_with_rule_checks:{added}")
+            j = {k: (v + f" (Also required: {', '.join(added)}.)" if k != "insufficient_evidence_if" else v) for k, v in j.items()}
+    further_ids = {q["id"] for q in kept if q["role"] == "further"}
     further = [{"object": f.get("object"), "question_ids": [i for i in f.get("question_ids") or [] if i in further_ids],
                 "judgment": f.get("judgment"), "affects_verdict": False} for f in raw.get("further") or [] if isinstance(f, Mapping)]
     moved = sorted(further_ids - {i for f in further for i in f["question_ids"]})
     if moved:
-        further.append({"object": "truth of the reported content" if otype in ("source_statement", "quotation") else "further investigation",
+        further.append({"object": "truth of the reported content" if statement else "further investigation",
                         "question_ids": moved, "judgment": None, "affects_verdict": False})
     mis = dict(raw.get("misleading") or {})
     if mis.get("risk") not in ("none", "low", "medium", "high"):
         mis = {"risk": "unknown", "conditions": mis.get("conditions") or ""}
 
-    if not [q for q in kept if q.get("origin") == "llm"]:
-        plan = whole("no_valid_model_question")
-        plan["guard"]["dropped"] = list(g["dropped"])
-        return plan
     status = "llm" if not (g["repairs"] or g["dropped"]) else "llm_repaired"
     g["fallback"] = "field" if status == "llm_repaired" else "none"
+    g["outcome"] = outcome(g)
     grounding = {"claim_facts": [x for x in (gr.get("claim_facts") or []) if anchor(x, claim)[0]] or
                  sorted({sp for q in kept for sp in q["serves"]}), "context_inferences": ctx, "assumptions": assumptions}
-    return ci.finalize(item, s, {"object_type": otype, "speaker": prim.get("speaker") or (a or {}).get("speaker"),
+    target = {"object_type": otype, "speaker": speaker, "speaker_basis": speaker_basis}
+    return ci.finalize(item, s, {"object_type": otype, "speaker": speaker, "target": target,
                                  "proposition": prim.get("proposition") or claim, "relations": prim.get("relations") or s["relations"],
                                  "judgment": j, "misleading": mis, "ambiguities": raw.get("ambiguities") or []},
-                       kept, further, grounding, status=status, guard=g, effort=effort)
+                       kept, further, grounding, status=status, guard=g, effort=effort, coverage=cov, input_source=src)
 
 
 def _reaches(qs, start, target) -> bool:

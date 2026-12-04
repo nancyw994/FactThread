@@ -288,19 +288,54 @@ def provider_claim_intelligence(system: str, user: str, request: dict[str, Any])
             "provider_call": _provider_call(result, "claim_intelligence_plan")}
 
 
+def _quote_span(text: str, candidate: dict[str, Any]) -> tuple[int, int] | None:
+    ranges = candidate.get("source_ranges") or []
+    if ranges and isinstance(ranges[0], (list, tuple)) and len(ranges[0]) == 2:
+        start, end = int(ranges[0][0]), int(ranges[-1][1])
+        if 0 <= start < end <= len(text):
+            return start, end
+    words = re.findall(r"\S+", candidate.get("source_quote") or "")
+    if not words:
+        return None
+    m = re.search(r"\s+".join(map(re.escape, words[:25])), text)   # whitespace/line breaks may differ (PDF text)
+    return (m.start(), m.end()) if m else None
+
+
+def _passage_window(text: str, start: int, end: int, limit: int = 1200) -> tuple[int, int]:
+    """The blank-line block around [start, end); a long block (or PDF text without blank lines) is cut to whole
+    sentences around the quote."""
+    a = max(text.rfind("\n\n", 0, start), -1) + 1
+    b = text.find("\n\n", end)
+    b = len(text) if b < 0 else b
+    if b - a <= limit:
+        return a, b
+    room = max(0, (limit - (end - start)) // 2)
+    lo, hi = max(a, start - room), min(b, end + room)
+    k = max(text.rfind(". ", lo, start), text.rfind(".\n", lo, start))
+    lo = k + 2 if k >= 0 else lo
+    k = text.find(". ", end, hi)
+    hi = k + 1 if k >= 0 else hi
+    return lo, hi
+
+
 def claim_intelligence_items(text: str, candidates: list[dict[str, Any]], document: dict[str, Any] | None = None,
                              title: str | None = None) -> list[dict[str, Any]]:
-    """Each candidate's normalized claim plus the paragraph(s) holding its source quote (the only context sent)."""
-    paras = [p for p in re.split(r"\n\s*\n|\n", text or "") if p.strip()]
+    """Each candidate's normalized claim plus the passage holding its source quote and the passage before it (the
+    only context sent). The quote is located by its source range, else by its words across line breaks."""
     items = []
     for c in candidates:
-        quote = re.sub(r"\s+", " ", c.get("source_quote") or "").strip()
-        hit = [i for i, p in enumerate(paras) if quote and quote[:60] in re.sub(r"\s+", " ", p)]
-        idx = sorted({j for i in hit[:1] for j in (i - 1, i) if 0 <= j < len(paras)})
-        items.append({"claim_id": c.get("id"), "claim": c.get("normalized_claim") or quote,
+        span = _quote_span(text or "", c)
+        passages = []
+        if span:
+            a, b = _passage_window(text, *span)
+            pa, pb = _passage_window(text, max(0, a - 2), max(0, a - 1), limit=600) if a > 1 else (0, 0)
+            if pb > pa and text[pa:pb].strip():
+                passages.append({"id": "P0", "text": re.sub(r"\s+", " ", text[pa:pb]).strip()[-600:]})
+            passages.append({"id": "P1", "text": re.sub(r"\s+", " ", text[a:b]).strip()})
+        items.append({"claim_id": c.get("id"), "claim": c.get("normalized_claim") or re.sub(r"\s+", " ", c.get("source_quote") or "").strip(),
                       "document": {"title": title or (document or {}).get("title"), "publisher": (document or {}).get("publisher"),
                                    "date": (document or {}).get("date")},
-                      "passages": [{"id": f"P{j}", "text": paras[j][:2000]} for j in idx]})
+                      "passages": passages})
     return items
 
 
