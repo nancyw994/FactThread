@@ -181,6 +181,13 @@ class OutcomeTests(Base):
         self.assertNotIn("Authorization", raw)
         self.assertEqual(stat.S_IMODE(os.stat(self.ledger.path).st_mode), 0o600)
 
+    def test_the_default_tls_context_verifies_certificates(self):
+        import ssl
+
+        ctx = xs.ssl_context()
+        self.assertEqual((ctx.verify_mode, ctx.check_hostname), (ssl.CERT_REQUIRED, True))
+        self.assertGreater(len(ctx.get_ca_certs()) + (1 if xs.os.path.isfile("/etc/ssl/cert.pem") else 0), 0)
+
     def test_default_transport_is_blocked_offline_and_classified(self):
         s = xs.ExternalSearch("tavily", api_key=KEY, ledger=xs.TavilyLedger(self.dir / "l2.json", 5))
         try:

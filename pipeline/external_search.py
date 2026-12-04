@@ -40,6 +40,7 @@ import hashlib
 import json
 import os
 import socket
+import ssl
 import threading
 import time
 import urllib.error
@@ -180,11 +181,30 @@ class TavilyLedger:
 
 
 # ================================================================================================ transport / classification
+def ssl_context() -> ssl.SSLContext:
+    """A VERIFYING TLS context. A python.org build has no default CA file (every https call then fails with CERTIFICATE_VERIFY_FAILED,
+    seen in the first real run), so use ``certifi``'s bundle if it is installed, else the macOS system bundle, else the default.
+    Verification is never switched off."""
+    cafile = None
+    try:
+        import certifi
+
+        cafile = certifi.where()
+    except Exception:  # noqa: BLE001
+        for candidate in ("/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem"):
+            if os.path.isfile(candidate):
+                cafile = candidate
+                break
+    if cafile and not os.path.isfile(cafile):
+        cafile = None
+    return ssl.create_default_context(cafile=cafile)
+
+
 def urllib_post(url: str, headers: Mapping[str, str], body: bytes, timeout: float) -> tuple[int, str]:
     """The one real network call of this module: (status, text). HTTP error statuses are returned, not raised."""
     request = urllib.request.Request(url, data=body, headers=dict(headers), method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:   # noqa: S310 - fixed https endpoint
+        with urllib.request.urlopen(request, timeout=timeout, context=ssl_context()) as response:   # noqa: S310 - fixed https endpoint
             return int(response.status), response.read(2_000_000).decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         try:
