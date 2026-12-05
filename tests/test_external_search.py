@@ -357,10 +357,13 @@ class DefaultsUnchangedTests(NoNetworkTestCase):
         self.assertEqual((iv.MAX_ROUND1_QUERIES, iv.MAX_QUERIES_PER_ROUND, iv.MAX_CANDIDATES_PER_ROUND), (2, 2, 5))
         self.assertEqual((xs.DEFAULT_MAX_CALLS, xs.SEARCH_DEPTH), (200, "basic"))
 
-    def test_only_the_evaluation_harness_names_the_adapter(self):
+    def test_only_the_evaluation_harness_and_the_product_provider_name_the_adapter(self):
         allowed = {"external_search.py", "eval_search_ab.py"}
         for f in [*(ROOT / "pipeline").glob("*.py"), *(ROOT / "web").glob("*.py"), *(ROOT / "scripts").glob("*.py")]:
             if f.name in allowed and f.parent.name == "pipeline":
+                continue
+            if f.name == "product_search.py" and f.parent.name == "web":   # t244u: the one product wiring (flag-gated, default off)
+                self.assertNotRegex(f.read_text(encoding="utf-8"), r"api\.tavily\.com|TAVILY_API_KEY", f.name)
                 continue
             self.assertNotRegex(f.read_text(encoding="utf-8"), r"\bexternal_search\b", f.name)
         for f in (ROOT / "pipeline").glob("*.py"):

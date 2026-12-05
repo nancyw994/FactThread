@@ -73,6 +73,17 @@
     .dims { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.4rem; margin-top: 0.4rem; }
     .dim { background: var(--soft); border-radius: 8px; padding: 0.35rem 0.5rem; font-size: 0.82rem; }
     .dim b { display: block; }
+    .state { border-radius: 10px; padding: 0.55rem 0.75rem; margin: 0.4rem 0 0.2rem; border: 1px solid var(--line); background: var(--soft); font-size: 0.9rem; line-height: 1.5; }
+    .state b { display: block; margin-bottom: 0.15rem; }
+    .state.verdict { border-color: var(--ok); }
+    .state.uncertain { border-color: var(--muted); border-style: solid; }
+    .state.no_evidence_acquired, .state.search_unavailable, .state.execution_failure, .state.budget_exhausted, .state.stopped, .state.rate_limited { border-color: var(--warn); border-style: dashed; }
+    .state.clarification_required { border-color: var(--accent); border-style: dashed; }
+    .state ul { margin: 0.25rem 0 0; padding-left: 1.1rem; color: var(--muted); }
+    .parts { width: 100%; border-collapse: collapse; margin: 0.35rem 0; font-size: 0.86rem; }
+    .parts td, .parts th { border-top: 1px solid var(--line); padding: 0.25rem 0.35rem; text-align: left; vertical-align: top; }
+    .rel-supported { color: var(--ok); font-weight: 600; } .rel-contradicted { color: var(--bad); font-weight: 600; } .rel-unverified { color: var(--muted); font-weight: 600; }
+    .evid { font-family: ui-monospace, Menlo, monospace; font-size: 0.75rem; color: var(--muted); }
     .lvl-high { color: var(--ok); } .lvl-low { color: var(--bad); } .lvl-medium { color: var(--warn); } .lvl-unknown { color: var(--muted); }
     .actions { display: flex; gap: 0.5rem; margin-top: 0.7rem; flex-wrap: wrap; }
     .actions button, button.btn { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.75rem; cursor: pointer; }
@@ -147,6 +158,19 @@
   const STAGE_ZH = { search: "Search", fetch: "Read sources", judge: "Judge" };
   const TYPE_ZH = { checkable_fact: "Checkable fact", opinion: "Opinion", prediction: "Prediction", intention: "Intention" };
   const NOT_CHECKED = new Set(["opinion", "prediction", "intention"]);
+  /* One display state per finished run (server: view.state.kind). Each failure kind has its own wording; none is a verdict. */
+  const STATE_EN = {
+    verdict: ["Checked", "A conclusion was published from the cited evidence below."],
+    uncertain: ["Insufficient evidence (a finished conclusion)", "The check completed: the evidence that was read neither supports nor refutes the claim. This is a real result, not an error, and it does not mean the claim is false or true."],
+    no_evidence_acquired: ["No evidence acquired (not a conclusion)", "No readable evidence was obtained, so nothing was sent to the model and no conclusion was reached. This is not \u201cinsufficient evidence\u201d and does not mean the claim is false."],
+    search_unavailable: ["Search unavailable (not a conclusion)", "The search service did not answer (rate limit, quota or call cap reached, invalid key, or the network is down), so no evidence was obtained and no conclusion was reached. You can check again later."],
+    execution_failure: ["Not finished (execution failure)", "Evidence was obtained, but no judgment passed validation, so no conclusion was published. This is not \u201cinsufficient evidence\u201d and does not mean the claim is false."],
+    clarification_required: ["Clarification needed", "The meaning of this claim needs your clarification first (for example: whether a quote is verbatim, who said it, or whether what it says is true). No conclusion was published."],
+    budget_exhausted: ["Budget used up (no request sent)", "The local request or token budget is used up. No model request was sent and no conclusion was reached."],
+    stopped: ["Stopped (no request sent)", "The model service returned 429, 5xx or a timeout earlier, so the alpha stopped sending model requests. No conclusion was reached; the evidence is saved."],
+    rate_limited: ["Waiting to retry (model rate limit)", "The model service is rate limiting; the evidence is saved."],
+  };
+  const REL_EN = { supported: "Supported", contradicted: "Contradicted", unverified: "Not verified" };
   const DEFAULT_TITLE = "New check";
   /* Conversations saved by the earlier Chinese UI carry its default title; treat it as the default too. */
   const LEGACY_DEFAULT_TITLE = "\u65b0\u7684\u6838\u67e5";
@@ -284,12 +308,24 @@
     if (q1.fact_type) q1b.push(el("div", { text: "Type: " + (TYPE_ZH[q1.fact_type] || q1.fact_type) }));
     for (const g of q1.context_gaps || []) q1b.push(el("div", { class: "note", text: "⚠ Missing context: " + g }));
     if ((q1.not_extracted || []).length) q1b.push(el("div", { class: "note", text: q1.note || "" }));
+    if ((q1.components || []).length) {
+      const rows = q1.components.map((c) => el("tr", {}, el("td", { text: c.id }), el("td", { text: c.text + (c.material === false ? " (not material)" : "") }),
+        el("td", { text: c.kind || "" }), el("td", {}, el("span", { class: "rel-" + (c.relation || "unverified"), text: REL_EN[c.relation] || c.relation || "" }), c.consistency ? " · " + c.consistency : ""),
+        el("td", { class: "evid", text: (c.evidence_ids || []).join(", ") || "-" })));
+      q1b.push(el("div", { class: "note", text: "How the claim was split for checking (each part is checked against quoted evidence):" }),
+        el("table", { class: "parts" }, el("tr", {}, ...["Part", "Text", "Kind", "Result", "Evidence"].map((h) => el("th", { text: h }))), ...rows));
+      const val = q1.components_validation || {};
+      if (val.status && val.status !== "ok" && val.status !== "valid") q1b.push(el("div", { class: "note err", text: "The part list failed validation (" + (val.errors || []).join("; ") + "); it is shown for inspection, and no label was published from it." }));
+    }
+    if ((q1.key_terms || []).length) q1b.push(el("details", {}, el("summary", { text: "Key terms extracted by code (" + q1.key_terms.length + ", diagnostic only)" }),
+      el("ul", {}, q1.key_terms.map((k) => el("li", { text: k.kind + ": " + k.text + (k.covered === true ? " · covered" : k.covered === false ? " · not covered by a decisive part" : "") })))));
     sec(1, "What does this claim say?", ...q1b);
 
     const q2 = card.q2_evidence || { items: [], pages_read: [] };
     const q2b = [];
     if (q2.status === "retrieved_not_cited") q2b.push(el("div", { class: "note", text: "These are the passages that were read; no cited conclusion has been reached yet." }));
-    for (const it of q2.items || []) q2b.push(el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · Cited" : "")));
+    for (const it of q2.items || []) q2b.push(el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · Cited" : "",
+      it.evidence_id ? el("span", { class: "evid", text: " · " + it.evidence_id + ((it.cited_by_units || []).length ? " → " + it.cited_by_units.join(", ") : "") }) : "")));
     if (!(q2.items || []).length) q2b.push(el("div", { class: "note", text: "No evidence passages to show." }));
     const reads = (q2.pages_read || []).map((p) => el("li", {}, link(p.url), ": " + (p.detail || p.status)));
     if (reads.length) q2b.push(el("details", {}, el("summary", { text: "Pages read (" + reads.length + ")" }), el("ul", {}, reads)));
@@ -322,6 +358,8 @@
       sec(5, "What is still uncertain?", el("ul", {}, (card.q5_uncertain || []).map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
     }
 
+    const tr = view.judgment_trace;
+    if (tr && tr.withheld) out.append(el("div", { class: "note", text: "Model's own judgment: " + (VERDICT_ZH[tr.raw_model_verdict] || tr.raw_model_verdict || "none") + " · published: " + (VERDICT_ZH[tr.published_label] || tr.published_label || "nothing") + ". The deterministic checks withheld the model's label: " + (tr.gate_reasons || []).join("; ") }));
     const q6 = card.q6_rationale || {};
     sec(6, "Why can this conclusion be trusted?", el("div", { text: q6.text || "(No publishable rationale)" }), el("div", { class: "note", text: q6.note || "" }));
 
@@ -337,6 +375,13 @@
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function renderState(st) {
+    const [title, note] = STATE_EN[st.kind] || [st.title_zh || st.kind, st.note_zh || ""];
+    const out = el("div", { class: "state " + st.kind, "data-state": st.kind }, el("b", { text: title }), el("div", { text: note }));
+    const causes = [...(st.causes || []), ...Object.entries(st.search_benched || {}).map(([k, v]) => "search " + k + ": " + v)];
+    if (causes.length) out.append(el("ul", {}, causes.map((c) => el("li", { text: c }))));
+    return out;
+  }
   function renderJob(box, m) {
     const v = m.view;
     if (!v) { box.append(el("div", { class: "note", text: "Submitting check…" })); return; }
@@ -351,6 +396,9 @@
     if (v.can_cancel) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Cancel this check", onclick: () => cancelJob(m) })));
     if (v.error) box.append(el("div", { class: "note err", text: v.error }));
     if (v.evidence_scope === "user_upload") box.append(el("div", { class: "note", text: "Evidence scope: only your uploaded file" + (v.upload && v.upload.filename ? " \u201c" + v.upload.filename + "\u201d" : "") + " was used." }));
+    if (!running && v.state) box.append(renderState(v.state));
+    const sp = v.search_provider;
+    if (!running && sp && sp.used && sp.used !== "injected") box.append(el("div", { class: "note", text: "Search: " + (sp.used === "default" ? "default search" : sp.used) + (sp.fallback ? " (fallback: " + sp.fallback.replace("_", " ") + ")" : "") }));
     if (!running || (v.card && v.card.q2_evidence && v.card.q2_evidence.items.length)) box.append(renderCard(v));
     if (v.can_continue && !running) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "Continue (from where the rate limit stopped it)", onclick: () => continueJob(m) })));
     else if (v.retry_at && !running) box.append(el("div", { class: "note", text: "Model rate limit cooling down. You can continue after about " + v.retry_at + "." }));

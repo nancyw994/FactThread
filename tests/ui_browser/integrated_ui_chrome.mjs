@@ -15,6 +15,7 @@ const CASES = [
   ["no_evidence_acquired", "Nowhereland has a magnitude 9 earthquake every 40 years on average."],
   ["execution_failure", "Quakeland records a magnitude 8 earthquake roughly every 14 years."],
   ["clarification_required", "\u201cThis study links two chemicals to a higher risk of disease and demands further investigation."],
+  ["search_unavailable", "Offlineland has a magnitude 7 earthquake every 5 years on average."],
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -61,7 +62,10 @@ try {
         if (!pill || /In progress/.test(box.textContent)) return null;
         const secs = [...box.querySelectorAll('.card details')];
         const q5 = secs.find((d) => /still uncertain/.test(d.querySelector('summary').textContent));
-        return { pill: pill.textContent, pillClass: pill.className,
+        const st = box.querySelector('.state');
+        return { pill: pill.textContent, pillClass: pill.className, state: st ? st.getAttribute('data-state') : null,
+                 stateText: st ? st.textContent.slice(0, 300) : "",
+                 parts: [...box.querySelectorAll('.card table.parts tr')].slice(1).map((r) => r.textContent.slice(0, 160)),
                  quotes: [...box.querySelectorAll('.card blockquote')].map((b) => b.textContent.slice(0, 120)),
                  cites: [...box.querySelectorAll('.card blockquote cite')].map((c) => c.textContent),
                  q5: q5 ? [...q5.querySelectorAll('li')].map((l) => l.textContent.slice(0, 200)) : [],
@@ -72,11 +76,12 @@ try {
     results.push({ expect, claim, view: got });
   }
   const checks = {
-    completed: (v) => v && v.pill === "Supported" && /\bsupported\b/.test(v.pillClass) && v.cites.some((c) => /官方机构/.test(c) && /Cited/.test(c)) && v.q5.some((t) => /核查单元 U1/.test(t)),
-    completed_insufficient: (v) => v && v.pill === "Insufficient evidence" && /insufficient_evidence/.test(v.pillClass) && !/workflow/.test(v.pillClass),
-    no_evidence_acquired: (v) => v && v.pill === "未取得证据（不是结论）" && /workflow/.test(v.pillClass) && v.pill !== "证据不足" && v.q5.some((t) => /gone\.example/.test(t)),
-    execution_failure: (v) => v && v.pill === "未完成（执行失败）" && /workflow/.test(v.pillClass) && v.stages.some((s) => /引用未通过/.test(s)),
-    clarification_required: (v) => v && v.pill === "需要澄清" && /workflow/.test(v.pillClass) && v.q5.some((t) => /需要你澄清/.test(t)) && v.q5.some((t) => /理解二/.test(t)),
+    completed: (v) => v && v.state === "verdict" && v.parts.length === 1 && /U1/.test(v.parts[0]) && /Supported/.test(v.parts[0]) && v.cites.some((c) => /ev_[0-9a-f]+ → U1/.test(c)) && v.pill === "Supported" && /\bsupported\b/.test(v.pillClass) && v.cites.some((c) => /官方机构/.test(c) && /Cited/.test(c)) && v.q5.some((t) => /核查单元 U1/.test(t)),
+    completed_insufficient: (v) => v && v.state === "uncertain" && /a finished conclusion/.test(v.stateText) && v.pill === "Insufficient evidence" && /insufficient_evidence/.test(v.pillClass) && !/workflow/.test(v.pillClass),
+    no_evidence_acquired: (v) => v && v.state === "no_evidence_acquired" && /No evidence acquired/.test(v.stateText) && v.pill === "未取得证据（不是结论）" && /workflow/.test(v.pillClass) && v.pill !== "证据不足" && v.q5.some((t) => /gone\.example/.test(t)),
+    execution_failure: (v) => v && v.state === "execution_failure" && /execution failure/.test(v.stateText) && v.pill === "未完成（执行失败）" && /workflow/.test(v.pillClass) && v.stages.some((s) => /引用未通过/.test(s)),
+    search_unavailable: (v) => v && v.state === "search_unavailable" && /Search unavailable/.test(v.stateText) && /search( tavily)?: .*(rate|benched)/.test(v.stateText) && v.pill === "搜索不可用（不是结论）" && /workflow/.test(v.pillClass) && v.pill !== "证据不足",
+    clarification_required: (v) => v && v.state === "clarification_required" && /Clarification needed/.test(v.stateText) && v.pill === "需要澄清" && /workflow/.test(v.pillClass) && v.q5.some((t) => /需要你澄清/.test(t)) && v.q5.some((t) => /理解二/.test(t)),
   };
   let ok = true;
   for (const r of results) { r.pass = !!checks[r.expect](r.view); ok = ok && r.pass; }

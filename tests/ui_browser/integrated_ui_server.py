@@ -20,6 +20,7 @@ for name in ("FACTTHREAD_ALPHA", "FACTTHREAD_SCHED_STATE_DIR", "FACTTHREAD_CLAIM
     os.environ.pop(name, None)
 
 import check_server  # noqa: E402
+import external_search  # noqa: E402
 import integrated_product  # noqa: E402
 import test_integrated_verification as T  # noqa: E402
 import test_integrated_product as P  # noqa: E402
@@ -29,10 +30,17 @@ NO_EVIDENCE = "Nowhereland has a magnitude 9 earthquake every 40 years on averag
 FAILURE = "Quakeland records a magnitude 8 earthquake roughly every 14 years."
 CLARIFY = T.QUOTE_CLAIM
 INSUFFICIENT = "Quakeland's catalog lists a magnitude 8 earthquake every 14 years on average."
+SEARCH_DOWN = "Offlineland has a magnitude 7 earthquake every 5 years on average."
 PAGES = {**T.pages_quake(), **T.quote_pages()}
+# the real Tavily adapter over a fake transport that answers 429 (benched, never retried); fake key, temp ledger, no socket
+_DOWN = external_search.ExternalSearch(
+    api_key="tvly-OFFLINE-UI-CHECK", http_post=lambda url, headers, body, timeout: (429, '{"detail": {"error": "rate limit"}}'),
+    ledger=external_search.TavilyLedger(Path(tempfile.mkdtemp(prefix="ft-mvp-ui-ledger-")) / "tavily__ui_check.json", 5, "ui_check"))
 
 
 def search(q, limit):
+    if "Offlineland" in q:
+        return _DOWN.scoped()(q, limit)
     if "Nowhereland" in q:
         return [{"title": "gone", "url": "https://gone.example/nowhere", "quote": ""}], None
     if "chemicals" in q:

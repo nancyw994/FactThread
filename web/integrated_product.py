@@ -42,6 +42,11 @@ OUTCOME_NOTE_ZH = {
     "execution_failure": "取得了证据，但没有得到通过校验的判断，所以没有发布结论。这不是“证据不足”的判断，也不代表该论点为假。",
     "clarification_required": "这条论点的含义需要你先澄清（例如：是在核查引语是否原话、是否出自某人，还是引语内容本身是否属实），所以没有发布结论。",
 }
+SEARCH_UNAVAILABLE_ZH = "搜索不可用（不是结论）"
+SEARCH_UNAVAILABLE_NOTE_ZH = ("搜索服务没有正常返回结果（被限流、额度或调用上限用尽、密钥无效，或网络中断），所以没有取得证据，"
+                              "没有交给模型判断，也没有结论。这不是“证据不足”的判断，也不代表该论点为假；稍后可以重新核查。")
+UNCERTAIN_NOTE_ZH = ("核查已完成：已读取的证据不足以支持或反驳这条论点。“证据不足”是正式结论，不是故障；"
+                     "它不代表论点为假，也不代表论点为真。")
 RELATION_ZH = {"supported": "支持", "contradicted": "反驳", "unverified": "未核实"}
 CONSISTENCY_ZH = {"exact": "一致", "approximate": "近似", "scope_differs": "范围不同", "discrepant": "不一致", "not_addressed": "未涉及"}
 KIND_ZH = {"fact": "事实", "number": "数字", "time": "时间", "scope": "范围", "attribution": "归属", "quotation": "引语"}
@@ -303,8 +308,10 @@ def assessment(record: Mapping[str, Any], base: dict[str, Any], *, active: str |
         out.update(label=label, label_zh=_label_zh(label), rule="IV1.1", reason_code=reason,
                    workflow_state="completed", workflow_zh=OUTCOME_ZH["completed"])
         return out
-    out.update(label=None, label_zh=None, rule="IV1.1", reason_code=status,
-               workflow_state="failed" if status == "execution_failure" else status, workflow_zh=OUTCOME_ZH[status])
+    search_down = status == "no_evidence_acquired" and record.get("search_status") == "search_unavailable"
+    out.update(label=None, label_zh=None, rule="IV1.1", reason_code="search_unavailable" if search_down else status,
+               workflow_state="failed" if status == "execution_failure" else status,
+               workflow_zh=SEARCH_UNAVAILABLE_ZH if search_down else OUTCOME_ZH[status])
     return out
 
 
@@ -334,21 +341,23 @@ def decorate(view: dict[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
                 item["role_label"] = (str(item.get("role_label") or "") + " · " + extra).strip(" ·")
     q5 = card.setdefault("q5_uncertain", [])
     adj = v.get("adjudication") or {}
+    search_down = status == "no_evidence_acquired" and record.get("search_status") == "search_unavailable"
     if status != "completed":
         view["verdict"] = None
-        view["verdict_label"] = "判断：" + OUTCOME_ZH[status]
-        view["status_note"] = OUTCOME_NOTE_ZH[status]
+        view["verdict_label"] = "判断：" + (SEARCH_UNAVAILABLE_ZH if search_down else OUTCOME_ZH[status])
+        view["status_note"] = SEARCH_UNAVAILABLE_NOTE_ZH if search_down else OUTCOME_NOTE_ZH[status]
         view["explanation"] = None
-        q5.insert(0, {"kind": "retrieval" if status == "no_evidence_acquired" else "inference", "text": OUTCOME_NOTE_ZH[status]})
+        q5.insert(0, {"kind": "retrieval" if status == "no_evidence_acquired" else "inference",
+                      "text": SEARCH_UNAVAILABLE_NOTE_ZH if search_down else OUTCOME_NOTE_ZH[status]})
         for cause in (integ.get("outcome") or {}).get("causes") or []:
             q5.append({"kind": "retrieval" if status != "clarification_required" else "inference", "text": "原因：" + str(cause)[:300]})
-        card["q6_rationale"] = {"text": None, "grounded_in": [], "note": OUTCOME_NOTE_ZH[status]}
+        card["q6_rationale"] = {"text": None, "grounded_in": [], "note": SEARCH_UNAVAILABLE_NOTE_ZH if search_down else OUTCOME_NOTE_ZH[status]}
         if not view.get("citations"):   # the shipped source-grouping line speaks of citations; there are none here
             q5[:] = [u for u in q5 if not str(u.get("text") or "").startswith("已按转载和共同上游归并来源")]
     elif adj.get("withheld"):
         q5.append({"kind": "inference", "text": "模型给出了“" + str(_label_zh(adj.get("latest_judge_verdict")) or "") +
                    "”，但 1.1 的确定性规则没有发布它：" + "；".join(str(r) for r in adj.get("reasons") or [])[:400]})
-    for uid, u in (v.get("units") or {}).items():
+    for uid, u in _units(integ).items():
         parts = [RELATION_ZH.get(u.get("relation"), u.get("relation"))]
         if u.get("kind"):
             parts.append(KIND_ZH.get(u["kind"], u["kind"]))
@@ -375,4 +384,134 @@ def decorate(view: dict[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
         if status == "clarification_required" and clar.get("question"):
             q5.insert(1, {"kind": "inference", "text": "需要你澄清：" + str(clar["question"])})
     view["integrated_accounting"] = dict(integ.get("accounting") or {})
+    _claim_understanding(card, integ)
+    _evidence_inspection(view, card, record, integ)
     return view
+
+
+def _units(integ: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """The verification units: the adjudicated map when 1.1 kept one, else the judge's own unit list (kept in ``semantic``,
+    also when the unit block failed validation, so the user can still see how the claim was split)."""
+    kept = ((integ.get("verification") or {}).get("units") or {})
+    if kept:
+        return {str(k): dict(v) for k, v in kept.items()}
+    listed = (((integ.get("semantic") or {}).get("units") or {}).get("units")) or []
+    return {str(u.get("id")): dict(u) for u in listed if isinstance(u, dict) and u.get("id")}
+
+
+def _claim_understanding(card: dict[str, Any], integ: Mapping[str, Any]) -> None:
+    """q1: the claim split into its parts (the judge's verification units) and the code-extracted key terms (diagnostics)."""
+    q1 = card.setdefault("q1_claimed", {})
+    sem = integ.get("semantic") or {}
+    block = sem.get("units") or {}
+    q1["components"] = [{
+        "id": uid, "text": u.get("text") or "", "kind": u.get("kind"), "kind_zh": KIND_ZH.get(u.get("kind") or "", u.get("kind")),
+        "material": u.get("material"), "relation": u.get("relation"), "relation_zh": RELATION_ZH.get(u.get("relation") or "", u.get("relation")),
+        "consistency": u.get("consistency"), "consistency_zh": CONSISTENCY_ZH.get(u.get("consistency") or "", u.get("consistency")),
+        "evidence_ids": list(u.get("evidence_ids") or []), "note": u.get("note") or "",
+    } for uid, u in _units(integ).items()]
+    q1["components_source"] = "judge_verification_units"
+    q1["components_validation"] = {"status": block.get("status"), "errors": [str(e)[:200] for e in block.get("errors") or []],
+                                   "covers_complete_claim": block.get("covers_complete_claim")}
+    adj = ((integ.get("verification") or {}).get("adjudication") or {})
+    cov = adj.get("coverage") or {}
+    missing = set(cov.get("missing") or [])
+    q1["key_terms"] = [{"id": c.get("id"), "kind": c.get("kind"), "text": c.get("text"), "blocking": bool(c.get("blocking")),
+                        "covered": c.get("id") not in missing if cov else None}
+                       for c in ((integ.get("verification") or {}).get("components") or []) if isinstance(c, dict)]
+    q1["key_terms_note"] = "关键词由程序从论点文字中提取，只作诊断参考，不决定结论。"
+
+
+def _evidence_inspection(view: dict[str, Any], card: dict[str, Any], record: Mapping[str, Any], integ: Mapping[str, Any]) -> None:
+    """Each shown passage gets its Evidence ID, the parts that cite it and its provenance class; the raw model judgment is
+    shown next to the published one so a withheld label is visible."""
+    ids = {(str(p.get("url") or ""), str(p.get("quote") or "")): p.get("evidence_id") for p in record.get("passages") or []}
+    cites: dict[str, list[str]] = {}
+    for uid, u in _units(integ).items():
+        for e in u.get("evidence_ids") or []:
+            cites.setdefault(str(e), []).append(uid)
+    for item in [*(view.get("citations") or []), *((card.get("q2_evidence") or {}).get("items") or [])]:
+        eid = ids.get((str(item.get("url") or ""), str(item.get("quote") or "")))
+        if eid:
+            item["evidence_id"] = eid
+            item["cited_by_units"] = cites.get(str(eid), [])
+    adj = ((integ.get("verification") or {}).get("adjudication") or {})
+    sem = integ.get("semantic") or {}
+    view["judgment_trace"] = {
+        "raw_model_verdict": adj.get("latest_judge_verdict") or sem.get("verdict"),
+        "merged_unit_verdict": adj.get("merged_unit_verdict"),
+        "published_label": integ.get("label") if (integ.get("outcome") or {}).get("status") == "completed" else None,
+        "withheld": bool(adj.get("withheld")),
+        "gate_reasons": [str(r)[:300] for r in adj.get("reasons") or []],
+    }
+
+
+# ------------------------------------------------------------------------------------------------ one UI state per run
+STATE_KINDS = ("verdict", "uncertain", "no_evidence_acquired", "search_unavailable", "execution_failure",
+               "clarification_required", "budget_exhausted", "stopped", "rate_limited")
+STATE_ZH = {
+    "verdict": "已完成",
+    "uncertain": "证据不足（正式结论）",
+    "no_evidence_acquired": OUTCOME_ZH["no_evidence_acquired"],
+    "search_unavailable": SEARCH_UNAVAILABLE_ZH,
+    "execution_failure": OUTCOME_ZH["execution_failure"],
+    "clarification_required": OUTCOME_ZH["clarification_required"],
+    "budget_exhausted": "预算已用尽（未发送请求）",
+    "stopped": "已停止（未发送请求）",
+    "rate_limited": "等待重试（模型限流）",
+}
+
+
+def ui_state(record: Mapping[str, Any], view: Mapping[str, Any]) -> dict[str, Any]:
+    """One display state for a finished run, for both verifiers (the 1.1 outcome, or the shipped record's statuses). It only
+    reads what the run already decided; it never changes a label."""
+    budget = view.get("budget_exhausted") or {}
+    verdict = view.get("verdict")
+    causes: list[str] = []
+    if budget:
+        kind = "stopped" if budget.get("kind") == "stopped" else "budget_exhausted"
+    elif str(view.get("verdict_label") or "").startswith("判断：等待重试"):
+        kind = "rate_limited"
+    elif is_integrated(record):
+        status = outcome_of(record)
+        causes = [str(c)[:300] for c in ((record.get("integrated") or {}).get("outcome") or {}).get("causes") or []]
+        if status == "completed":
+            kind = "uncertain" if verdict == "insufficient_evidence" else "verdict"
+        elif status == "no_evidence_acquired":
+            kind = "search_unavailable" if record.get("search_status") == "search_unavailable" else "no_evidence_acquired"
+            if kind == "search_unavailable":   # what each search backend answered (detail strings carry no key)
+                seen = []
+                for q in ((record.get("integrated") or {}).get("search") or {}).get("queries") or []:
+                    for e in q.get("engines") or []:
+                        if e.get("outcome") not in (None, "ok", "genuine_zero"):
+                            line = f"search {e.get('backend') or '?'}: {str(e.get('detail') or e.get('outcome'))[:200]}"
+                            if line not in seen:
+                                seen.append(line)
+                if not seen:   # a plain search callable keeps no per-call record: use round 1's error strings
+                    for err in ((record.get("integrated") or {}).get("round1") or {}).get("search_errors") or []:
+                        line = "search: " + str(err.get("error") if isinstance(err, dict) else err)[:200]
+                        if line not in seen:
+                            seen.append(line)
+                causes = seen[:4] + causes
+        else:
+            kind = status or "execution_failure"
+    else:
+        judge = record.get("judge_status") or "not_run"
+        if verdict:
+            kind = "uncertain" if verdict == "insufficient_evidence" else "verdict"
+        elif record.get("search_status") in {"search_unavailable", "search_rate_limited"} and not record.get("passages"):
+            kind = "search_unavailable"
+        elif judge == "not_run":
+            kind = "no_evidence_acquired"
+        else:
+            kind = "execution_failure"
+            if record.get("judge_error"):
+                causes = [str(record["judge_error"])[:300]]
+    note = {"uncertain": UNCERTAIN_NOTE_ZH, "search_unavailable": SEARCH_UNAVAILABLE_NOTE_ZH}.get(kind) or OUTCOME_NOTE_ZH.get(kind) \
+        or view.get("status_note")
+    out = {"kind": kind, "title_zh": STATE_ZH[kind], "note_zh": note, "causes": causes,
+           "verifier": VERSION if is_integrated(record) else "baseline"}
+    sp = record.get("search_provider")
+    if isinstance(sp, dict) and sp.get("benched"):
+        out["search_benched"] = {k: str(v)[:200] for k, v in sp["benched"].items()}
+    return out

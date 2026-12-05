@@ -44,6 +44,7 @@ import compound  # noqa: E402
 import provenance  # noqa: E402
 import injection  # noqa: E402
 import integrated_product  # noqa: E402  (FACTTHREAD_UI_INTEGRATED_VERIFICATION, default off)
+import product_search  # noqa: E402  (FACTTHREAD_SEARCH_PROVIDER, default: the shipped search)
 import ingest_document  # noqa: E402
 import iterative  # noqa: E402
 import orchestrator  # noqa: E402
@@ -231,6 +232,10 @@ def public_view(
         view["budget_exhausted"] = {"kind": budget.get("kind"), "detail": budget.get("detail")}
     if integrated:
         integrated_product.decorate(view, record)
+    # one display state per finished run (verdict / uncertain / each failure kind). Only on the new product paths (a 1.1
+    # record, or a run that used the configured search provider): a default baseline view stays byte-identical.
+    if not active and (integrated or isinstance(record.get("search_provider"), dict)):
+        view["state"] = integrated_product.ui_state(record, view)
     return view
 
 
@@ -698,7 +703,7 @@ class App:
             view["mode"] = _job_mode(job)
             meta = job.get("meta") or {}
             for field in ("answer", "reuse", "as_of", "notices", "cancel", "request_accounting", "claim_understanding",
-                          "verification_plan"):
+                          "verification_plan", "search_provider"):
                 if meta.get(field) is not None:
                     view[field] = meta[field]
             upload_id = job.get("upload_id")
@@ -753,14 +758,25 @@ class App:
         provider: dict[str, Any] = {"status": "stopped_before_next_request", "error": None}
         try:
             with cancellation.scope(token):
+                # FACTTHREAD_SEARCH_PROVIDER (default: the shipped search): a configured provider replaces only the
+                # default search; an injected search is kept; a missing key falls back with a notice on the run
+                provider_search, search_info = product_search.for_check(self, plan)
+                if provider_search is not None or search_info.get("fallback"):   # default runs: job meta unchanged
+                    with self.lock:
+                        meta = job.setdefault("meta", {})
+                        meta["search_provider"] = {k: v for k, v in search_info.items() if k != "notice"}
+                        if search_info.get("notice") and search_info["notice"] not in (meta.get("notices") or []):
+                            meta["notices"] = [*(meta.get("notices") or []), search_info["notice"]]
                 if integrated_product.enabled():   # UI flag (default off): the frozen Integrated 1.1 verifier
                     with self.lock:
                         job.setdefault("meta", {})["verifier"] = integrated_product.VERSION
-                    result = integrated_product.run(self, job, plan_overrides=plan, progress=progress)
+                    overrides = dict(plan, search=provider_search) if provider_search is not None else plan
+                    result = integrated_product.run(self, job, plan_overrides=overrides, progress=progress)
                 else:
                     result = search_evidence.investigate(
                         [{"id": job["id"], "claim": job["claim"]}],
-                        search=cancellation.guard(plan.get("search", self.search)),
+                        search=cancellation.guard(product_search.baseline(provider_search) if provider_search is not None
+                                                  else plan.get("search", self.search)),
                         getter=cancellation.guard(plan.get("getter", self.getter)),
                         judge="llm",
                         allow_openrouter_fallback=self.allow_openrouter,
@@ -777,6 +793,10 @@ class App:
                         skeptic=bool(plan.get("skeptic")) or flags["skeptic"],
                     )
                 provider = _provider_from_result(result)
+                if provider_search is not None:   # per-check search accounting (no key, no response bodies)
+                    for rec in result.get("claims") or []:
+                        rec["search_provider"] = {**search_info, **product_search.summary(provider_search)}
+                        rec["search_provider"].pop("notice", None)
                 cancellation.check()  # cancelled while the last request was on the wire: discard it
         except cancellation.Cancelled as exc:
             if getattr(exc, "provider_status", None):
