@@ -118,6 +118,25 @@ class EnglishUiTests(NoNetworkTestCase):
 
 # ------------------------------------------------------------------------------------------------ clarification
 class ClarificationTests(P.Base):
+    def test_clarification_is_in_conversation_history_after_restart(self):
+        with P.Server(T.Search(pages={}), P.Getter({}), T.Scripted()) as s:
+            status, conv = s.req("POST", "/api/conversations", {"title": "Synthetic"})
+            self.assertEqual(status, 201)
+            status, posted = s.req("POST", f"/api/conversations/{conv['id']}/messages", {"text": "Taylor won in 2004."})
+            self.assertEqual(status, 202)
+            first = s.wait(posted["run"]["id"])
+            self.assertEqual(first["outcome"], "clarification_required")
+            status, revised = s.req("POST", f"/api/jobs/{first['id']}/clarify",
+                                    {"choice": "answer", "answer": "Taylor won the 2004 city race."})
+            self.assertEqual(status, 202)
+            s.wait(revised["id"])
+            reloaded = check_server.App(jobs_dir=s.app.jobs_dir, cache_dir=s.app.cache_dir)
+            history = reloaded.conversation(conv["id"])
+            self.assertEqual([m["role"] for m in history["messages"]], ["user", "assistant", "user", "assistant"])
+            self.assertEqual(history["messages"][-1]["run_id"], revised["id"])
+            self.assertIn("Taylor won the 2004 city race.", history["messages"][-2]["text"])
+            self.assertIn(revised["id"], history["runs"])
+
     def test_underspecified_event_asks_before_search_and_can_be_resubmitted(self):
         search = T.Search(pages={})
         getter = mock.Mock(side_effect=AssertionError("unexpected fetch"))

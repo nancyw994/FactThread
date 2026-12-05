@@ -73,7 +73,24 @@ class ArticleModeTests(unittest.TestCase):
             snap = book.start_extract(ARTICLE)
             snap = self._wait_snapshot(book, snap["id"])
         self.assertEqual(len(calls), 1)
+        self.assertEqual(snap["status"], "extracted")
+        self.assertEqual(snap["extraction_status"], "incomplete")
+        self.assertEqual(len(snap["candidates"]), 1)
+        self.assertIn("Tim Berners-Lee", snap["candidates"][0]["source_quote"])
+
+    def test_acceptance_does_not_publish_unvalidated_extractions(self) -> None:
+        from unittest.mock import patch
+        calls = []
+        def extract(text, repair):
+            calls.append(repair)
+            return {"claims": [{"source_quote": "not in this article", "normalized_claim": "invented",
+                                "category": "checkable_fact", "missing_context": []}]}
+        with patch.dict(os.environ, {"FACTTHREAD_ACCEPTANCE_FAIL_CLOSED": "1"}):
+            book = check_server.article_mode.ArticleBook(view=check_server.public_view, extract=extract)
+            snap = self._wait_snapshot(book, book.start_extract(ARTICLE)["id"])
+        self.assertEqual(len(calls), 1)
         self.assertEqual(snap["status"], "error")
+        self.assertFalse(snap["candidates"])
 
     def test_incomplete_provider_reply_is_exposed_as_partial_extraction(self) -> None:
         quote = "Tim Berners-Lee invented the World Wide Web in 1989 while working at CERN."

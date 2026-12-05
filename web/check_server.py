@@ -1335,6 +1335,12 @@ class App:
             new = self.jobs.get(view["id"])
             if new is not None and new is not job:
                 new.setdefault("meta", {})["clarification"] = {"of_run": job_id, "choice": choice, "original_claim": job["claim"]}
+                self.store.update_run(view["id"], meta=new["meta"])
+        conversation_id = job.get("conversation_id")
+        if conversation_id and self._mine("conversation", conversation_id, owner) and self.store.get_conversation(conversation_id) is not None:
+            self.store.add_message(_job_id(), conversation_id, "user", "clarification", "Clarification: " + claim, run_id=view["id"])
+            self.store.add_message(_job_id(), conversation_id, "assistant", "run", "", run_id=view["id"],
+                                   meta={"clarification_of": job_id})
         view["clarification_of"] = job_id
         return view
 

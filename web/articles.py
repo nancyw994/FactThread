@@ -776,7 +776,9 @@ class ArticleBook:
             with cancellation.scope(token):
                 extracted = extract_claims.extract_claims(article["text"], complete)
             if str(os.environ.get("FACTTHREAD_ACCEPTANCE_FAIL_CLOSED") or "").lower() in {"1", "on", "true", "yes"} and extracted.get("repair_failure"):
-                raise RuntimeError("Acceptance stopped: article extraction required an automatic repair")
+                # The initial response may contain individually validated candidates alongside rejected ones.
+                # Keep only those validated candidates, clearly marked incomplete; never send a repair request.
+                extracted["status"] = "incomplete"
             with self.lock:
                 article["extraction_calls"] = list(extracted.get("calls") or [])
             candidates = [_stored_candidate(item) for item in extracted.get("claims") or []]
