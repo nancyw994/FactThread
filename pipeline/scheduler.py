@@ -74,7 +74,7 @@ import re
 import threading
 import time
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
@@ -360,7 +360,10 @@ class Outcome:
     error: Any = None
 
     def public(self) -> dict[str, Any]:
-        return {k: v for k, v in asdict(self).items() if k not in ("result", "error")}
+        # Not asdict(self): it deep-copies every field first, including the provider's exception, and the SDK's
+        # exceptions (APIConnectionError, APIStatusError) cannot be deep-copied. That raised a TypeError in the
+        # middle of recording a failed request and left its ledger entry "in_flight".
+        return {f.name: getattr(self, f.name) for f in fields(self) if f.name not in ("result", "error")}
 
 
 def provider_status(box: Mapping[str, Any]) -> str:
