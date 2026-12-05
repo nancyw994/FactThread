@@ -407,7 +407,7 @@ def decorate(view: dict[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
             q5.append({"kind": "inference", "text": f"理解三（引语内容是否属实）{uid}：{RELATION_ZH.get(u.get('relation'), u.get('relation'))} — {u.get('text') or ''}"})
         clar = readings.get("clarification") or {}
         if status == "clarification_required" and clar.get("question"):
-            q5.insert(1, {"kind": "inference", "text": "需要你澄清：" + str(clar["question"])})
+            q5.insert(1, {"kind": "inference", "text": "需要你澄清：" + re.sub(r"\.,", ",", str(clar["question"]))})
     view["integrated_accounting"] = dict(integ.get("accounting") or {})
     if status == "clarification_required":
         view["clarification"] = clarification_options(record)
@@ -447,7 +447,8 @@ def clarification_options(record: Mapping[str, Any]) -> dict[str, Any] | None:
     if quote:
         options.append({"id": "proposition", "label": "Check whether what the quotation says is true",
                         "claim": quote[0].upper() + quote[1:] + "."})
-    return {"question": clar.get("question") or "What exactly should this claim be checked as?",
+    question = re.sub(r"\.,", ",", str(clar.get("question") or "")) or "What exactly should this claim be checked as?"
+    return {"question": question,
             "why": clar.get("why"), "original_claim": claim, "quotation": quote, "options": options,
             "answer_hint": ("Name who said it, or rewrite the claim the way you mean it." if quote
                             else "Rewrite the claim the way you mean it.")}
