@@ -124,11 +124,17 @@ class TavilyLedger:
     def _load(self) -> dict[str, Any]:
         try:
             state = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(state, dict) and state.get("version") == self.VERSION and isinstance(state.get("entries"), list):
+            if (isinstance(state, dict) and state.get("version") == self.VERSION
+                    and isinstance(state.get("entries"), list)
+                    and type(state.get("calls_sent")) is int and state["calls_sent"] >= 0
+                    and state["calls_sent"] == len(state["entries"])
+                    and type(state.get("credits", 0)) is int and state.get("credits", 0) >= 0):
                 return state
-        except (OSError, ValueError):
-            pass
-        return {"version": self.VERSION, "run_id": self.run_id, "calls_sent": 0, "credits": 0, "entries": []}
+            raise ValueError("invalid Tavily ledger format")
+        except FileNotFoundError:
+            return {"version": self.VERSION, "run_id": self.run_id, "calls_sent": 0, "credits": 0, "entries": []}
+        except (OSError, ValueError) as exc:
+            raise ValueError("Tavily ledger is unreadable or invalid; refusing to reset its usage counter") from exc
 
     def _save(self) -> None:
         self._state["max_calls"] = self.max_calls

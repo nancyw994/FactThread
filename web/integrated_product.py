@@ -530,6 +530,108 @@ def _evidence_inspection(view: dict[str, Any], card: dict[str, Any], record: Map
     }
 
 
+
+# ------------------------------------------------------------------------------------------------ user-facing explanation (display only)
+# Six cases built from the run's verification state. Verdict labels (supported / refuted / insufficient_evidence) are
+# never changed here. A claim with some supported parts must not be described as having no supporting evidence.
+EXPLANATION_CASES = (
+    "no_relevant_evidence", "evidence_insufficient", "partial", "conflict",
+    "clarification_required", "execution_failure",
+)
+AUTHORITY_MARKERS = ("no authoritative", "independent provenance", "independent group", "权威", "独立")
+
+
+def _part_name(uid: str, unit: Mapping[str, Any] | None) -> str:
+    text = str((unit or {}).get("text") or "").strip()
+    return f"{uid}（{text}）" if text else uid
+
+
+def _authority_shortfall(suff: Mapping[str, Any], units: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    out = []
+    for uid, row in (suff or {}).items():
+        if row.get("sufficient"):
+            continue
+        basis = str(row.get("basis") or "")
+        if any(m in basis.lower() or m in basis for m in AUTHORITY_MARKERS):
+            out.append(_part_name(str(uid), units.get(str(uid))))
+    return out
+
+
+def user_explanation(record: Mapping[str, Any], view: Mapping[str, Any] | None = None) -> dict[str, str] | None:
+    """A display-only explanation of the run, or None when a published supported/refuted verdict needs no extra case."""
+    view = view or {}
+    status = outcome_of(record) if is_integrated(record) else None
+    if record.get("budget_exhausted") or str(view.get("verdict_label") or "").startswith("判断：等待重试"):
+        return None
+    if status == "clarification_required" or (not is_integrated(record) and False):
+        return {"case": "clarification_required", "note": OUTCOME_NOTE_ZH["clarification_required"]}
+    if status == "execution_failure":
+        return {"case": "execution_failure", "note": OUTCOME_NOTE_ZH["execution_failure"]}
+    search_down = status == "no_evidence_acquired" and record.get("search_status") == "search_unavailable"
+    if search_down:
+        return {"case": "no_relevant_evidence", "note": SEARCH_UNAVAILABLE_NOTE_ZH}
+    if status == "no_evidence_acquired":
+        return {"case": "no_relevant_evidence", "note": OUTCOME_NOTE_ZH["no_evidence_acquired"]}
+    if not is_integrated(record):
+        verdict = view.get("verdict") or record.get("verdict")
+        if verdict == "insufficient_evidence":
+            return {"case": "evidence_insufficient", "note": UNCERTAIN_NOTE_ZH}
+        if not verdict and record.get("judge_status") not in {"completed", "rate_limited"}:
+            if record.get("search_status") in {"search_unavailable", "search_rate_limited"} and not record.get("passages"):
+                return {"case": "no_relevant_evidence", "note": SEARCH_UNAVAILABLE_NOTE_ZH}
+            if (record.get("judge_status") or "not_run") == "not_run":
+                return {"case": "no_relevant_evidence", "note": OUTCOME_NOTE_ZH["no_evidence_acquired"]}
+            return {"case": "execution_failure", "note": OUTCOME_NOTE_ZH["execution_failure"]}
+        return None
+
+    if status != "completed":
+        return None
+    integ = record.get("integrated") or {}
+    units = _units(integ)
+    adj = ((integ.get("verification") or {}).get("adjudication") or {})
+    suff = ((integ.get("verification") or {}).get("unit_sufficiency") or {})
+    label = integ.get("label") or record.get("verdict") or view.get("verdict")
+    reasons = [str(r) for r in adj.get("reasons") or []]
+    diffs = [str(x) for x in (adj.get("diagnostics") or {}).get("source_discrepancies") or []]
+    material = {uid: u for uid, u in units.items() if u.get("material", True)}
+    supported = [uid for uid, u in material.items() if u.get("relation") == "supported" and (suff.get(uid) or {}).get("sufficient")]
+    contradicted = [uid for uid, u in material.items() if u.get("relation") == "contradicted"]
+    unverified = [uid for uid, u in material.items() if u.get("relation") == "unverified" or (u.get("relation") == "supported" and not (suff.get(uid) or {}).get("sufficient"))]
+    names = lambda ids: "；".join(_part_name(i, units.get(i)) for i in ids)
+
+    conflict = (
+        label == "disputed"
+        or any("conflict" in r.lower() or "discrepan" in r.lower() or "冲突" in r or "分歧" in r for r in reasons + diffs)
+    )
+    if conflict and label == "insufficient_evidence":
+        parts = names(supported + contradicted) or "、".join(diffs[:3])
+        note = ("可信来源之间存在冲突" + (f"：{parts}" if parts else "") +
+                "，所以没有把其中一方当作已经落实的结论。“证据不足”是正式结论，不是故障；它不代表论点为假，也不代表论点为真。")
+        return {"case": "conflict", "note": note}
+
+    if supported and unverified and label == "insufficient_evidence":
+        note = (f"部分内容已核实（{names(supported)}），但还有关键部分尚未核实：{names(unverified)}。"
+                "所以不能把整条论点当作已证实或已反驳。“证据不足”是正式结论，不是故障；它不代表论点为假，也不代表论点为真。")
+        return {"case": "partial", "note": note}
+
+    if label == "insufficient_evidence":
+        short = _authority_shortfall(suff, units)
+        if units and supported and not contradicted and not unverified and short:
+            note = ("各部分看起来都得到了支持，但并非每一部分都有权威或独立的来源。"
+                    f"来源不足的部分：{'；'.join(short)}。"
+                    "“证据不足”是正式结论，不是故障；它不代表论点为假，也不代表论点为真。")
+            return {"case": "evidence_insufficient", "note": note, "parts": "；".join(short)}
+        if not supported and not contradicted:
+            return {"case": "evidence_insufficient", "note": UNCERTAIN_NOTE_ZH}
+        if supported:
+            named = names(supported)
+            note = (f"已有相关证据支持部分内容（{named}），但这些证据还不足以落实整条论点。"
+                    "“证据不足”是正式结论，不是故障；它不代表论点为假，也不代表论点为真。")
+            return {"case": "evidence_insufficient", "note": note}
+        return {"case": "evidence_insufficient", "note": UNCERTAIN_NOTE_ZH}
+    return None
+
+
 # ------------------------------------------------------------------------------------------------ one UI state per run
 STATE_KINDS = ("verdict", "uncertain", "no_evidence_acquired", "search_unavailable", "execution_failure",
                "clarification_required", "budget_exhausted", "stopped", "rate_limited")
@@ -591,10 +693,23 @@ def ui_state(record: Mapping[str, Any], view: Mapping[str, Any]) -> dict[str, An
             kind = "execution_failure"
             if record.get("judge_error"):
                 causes = [str(record["judge_error"])[:300]]
-    note = {"uncertain": UNCERTAIN_NOTE_ZH, "search_unavailable": SEARCH_UNAVAILABLE_NOTE_ZH}.get(kind) or OUTCOME_NOTE_ZH.get(kind) \
-        or view.get("status_note")
+    expl = user_explanation(record, view)
+    note = (expl or {}).get("note") or {"uncertain": UNCERTAIN_NOTE_ZH, "search_unavailable": SEARCH_UNAVAILABLE_NOTE_ZH}.get(kind) \
+        or OUTCOME_NOTE_ZH.get(kind) or view.get("status_note")
     out = {"kind": kind, "title_zh": STATE_ZH[kind], "note_zh": note, "causes": causes,
            "verifier": record.get("verifier") if is_integrated(record) else "baseline"}
+    if expl:
+        out["explanation_case"] = expl["case"]
+        out["note_en"] = {
+            "partial": "Some material components are supported by sufficient evidence, while others remain unverified. The claim as a whole is not established.",
+            "conflict": "The verification state records conflicting evidence that remains unresolved.",
+            "evidence_insufficient": "Relevant evidence was considered, but it is insufficient to establish the claim.",
+            "no_relevant_evidence": "No readable relevant evidence was acquired, so no conclusion was published.",
+            "clarification_required": "Please clarify the claim before verification can be completed.",
+            "execution_failure": "Verification could not be completed due to an execution failure; no conclusion was published.",
+        }.get(expl["case"])
+        if expl.get("parts"):
+            out["parts_short"] = expl["parts"]
     sp = record.get("search_provider")
     if isinstance(sp, dict) and sp.get("benched"):
         out["search_benched"] = {k: str(v)[:200] for k, v in sp["benched"].items()}

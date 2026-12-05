@@ -176,6 +176,21 @@ class AuthOwnershipTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.s.close()
 
+    def test_unified_state_requires_conversation_ownership(self) -> None:
+        with mock.patch.dict(os.environ, {"FACTTHREAD_UNIFIED_INPUT": "on"}):
+            status, conversation, _ = self.s.req("POST", "/api/conversations", {"title": "private"}, user="alice")
+            self.assertEqual(status, 201)
+            path = "/api/unified/state?conversation_id=" + conversation["id"]
+            self.assertEqual(self.s.req("GET", path, user="alice")[0], 200)
+            self.assertEqual(self.s.req("GET", path, user="bob")[0], 404)
+
+    def test_clarification_result_is_owned_by_requester(self) -> None:
+        self.s.app.store.set_owner("run", "original", "alice")
+        with mock.patch.object(self.s.app, "clarify", return_value={"id": "clarified"}):
+            status, _, _ = self.s.req("POST", "/api/jobs/original/clarify", {"choice": "answer", "answer": "example"}, user="alice")
+        self.assertEqual(status, 202)
+        self.assertEqual(self.s.app.store.owner_of("run", "clarified"), "alice")
+
     def test_no_or_wrong_token_is_401(self) -> None:
         self.assertEqual(self.s.req("GET", "/api/conversations")[0], 401)
         self.assertEqual(self.s.req("GET", "/api/conversations", headers={"Authorization": "Bearer nope-nope-nope"})[0], 401)
@@ -207,10 +222,54 @@ class AuthOwnershipTests(unittest.TestCase):
         # alice can still delete her own
         self.assertEqual(self.s.req("DELETE", f"/api/conversations/{conv['id']}", user="alice")[0], 200)
 
+    def test_english_markdown_download_works_without_custom_header(self) -> None:
+        status, job, _ = self.s.req("POST", "/api/jobs", {"claim": SENTENCE}, user="alice")
+        self.assertEqual(status, 202)
+        self.s.wait(job["id"], user="alice")
+        status, body, _ = self.s.req("GET", f"/api/jobs/{job['id']}/export?format=md&lang=en", user="alice")
+        self.assertEqual(status, 200)
+        self.assertIn("# FactThread check record", body)
+        self.assertIn(SENTENCE, body)
+
     def test_another_users_upload_cannot_be_referenced(self) -> None:
         self.s.app.store.set_owner("upload", "0123456789abcdef", "alice")
         status, _, _ = self.s.req("POST", "/api/articles", {"text": "Some text.", "upload_id": "0123456789abcdef"}, user="bob")
         self.assertEqual(status, 404)
+
+    def test_other_users_article_and_clarification_endpoints_are_denied(self) -> None:
+        self.s.app.store.set_owner("article", "article123", "alice")
+        self.s.app.store.set_owner("run", "run123", "alice")
+        requests = [("GET", "/api/articles/article123", None),
+                    ("GET", "/api/articles/article123/report?format=md", None),
+                    ("POST", "/api/articles/article123/check", {}),
+                    ("POST", "/api/articles/article123/followup", {}),
+                    ("POST", "/api/articles/article123/cancel", {}),
+                    ("POST", "/api/articles/article123/continue", {}),
+                    ("POST", "/api/jobs/run123/clarify", {"choice": "answer", "answer": "x"}),
+                    ("POST", "/api/jobs/run123/cancel", {}),
+                    ("POST", "/api/jobs/run123/feedback", {"rating": "helpful"})]
+        for method, path, payload in requests:
+            with self.subTest(path=path):
+                self.assertEqual(self.s.req(method, path, payload, user="bob")[0], 404)
+
+    def test_database_and_derived_upload_permissions_are_private(self) -> None:
+        self.assertEqual(self.s.app.db_path.stat().st_mode & 0o777, 0o600)
+        for folder in (self.s.app.jobs_dir, self.s.app.runs_dir, self.s.app.uploads_dir, self.s.app.cache_dir):
+            self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        self.s.app.ingest = lambda _data, _filename: {"ok": True, "text": "synthetic", "pages": []}
+        result = self.s.app.upload(b"synthetic", "fixture.pdf")
+        path = self.s.app.uploads_dir / (result["upload_id"] + ".json")
+        self.assertEqual(self.s.app.uploads_dir.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.s.app.record_feedback({"note": "synthetic"}, owner="alice")
+        self.assertEqual((self.s.app.jobs_dir.parent / "feedback.jsonl").stat().st_mode & 0o777, 0o600)
+
+    def test_authenticated_articles_do_not_share_fetch_provenance(self) -> None:
+        self.assertIsNone(self.s.app.articles.fetch_lookup)
+
+    def test_product_cache_is_private_and_not_legacy_evaluation_cache(self) -> None:
+        self.assertEqual(self.s.app.cache_dir.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.s.app.articles.cache_dir, self.s.app.cache_dir)
 
     def test_auth_on_without_a_token_file_refuses_to_start(self) -> None:
         with mock.patch.dict(os.environ, {security.AUTH_ENV: "token"}):

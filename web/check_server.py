@@ -491,7 +491,8 @@ class App:
         self.getter = getter
         self.complete = complete
         self.jobs_dir = jobs_dir or JOBS
-        self.cache_dir = cache_dir
+        # The legacy pipeline default is a development/evaluation cache; the product keeps its own private cache.
+        self.cache_dir = cache_dir or (acquire_url.CACHE if os.environ.get("FACTTHREAD_PAGE_CACHE_DIR") else self.jobs_dir.parent / "cache")
         self.sleeper = sleeper
         self.rng = rng
         self.allow_paid = False
@@ -500,6 +501,10 @@ class App:
         self.lock = threading.Lock()
         self.runs_dir = (jobs_dir.parent / "runs") if jobs_dir is not None else (JOBS.parent / "runs")
         self.db_path = db_path or ((jobs_dir.parent / "factthread.db") if jobs_dir is not None else DB)
+        for private_dir in (self.jobs_dir, self.runs_dir, self.uploads_dir, self.cache_dir):
+            if private_dir is not None:
+                Path(private_dir).mkdir(mode=0o700, parents=True, exist_ok=True)
+                os.chmod(private_dir, 0o700)
         self.store = run_store.Store(self.db_path)
         self.events_cond = threading.Condition()
         self.auth = security.Auth()
@@ -511,12 +516,13 @@ class App:
             search=search,
             getter=getter,
             complete=complete,
-            cache_dir=cache_dir,
+            cache_dir=self.cache_dir,
             articles_dir=(jobs_dir.parent / "articles") if jobs_dir is not None else (JOBS.parent / "articles"),
             sleeper=sleeper,
             rng=rng,
             documents=self.get_document,
-            fetch_lookup=self._fetch_record,
+            # The fetch lookup is process-wide and has no owner key; do not attach another user's URL provenance.
+            fetch_lookup=None if self.auth.enabled else self._fetch_record,
         )
         self.articles.search_provider = lambda: product_search.for_check(self, {})   # t245u: same provider as typed claims
 
@@ -550,10 +556,12 @@ class App:
             upload_id = _job_id()
             self.uploads[upload_id] = document
             try:
-                self.uploads_dir.mkdir(parents=True, exist_ok=True)
-                (self.uploads_dir / f"{upload_id}.json").write_text(
-                    json.dumps(document, ensure_ascii=False), encoding="utf-8"
-                )
+                self.uploads_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+                os.chmod(self.uploads_dir, 0o700)
+                path = self.uploads_dir / f"{upload_id}.json"
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as out:
+                    json.dump(document, out, ensure_ascii=False)
             except OSError:
                 pass  # still usable from memory; only restart-survival is lost
         out = ingest_document.public_summary(document)
@@ -1253,19 +1261,50 @@ class App:
         rating = str(payload.get("rating") or "")
         if rating not in {"helpful", "not_helpful", "wrong_verdict", "bad_citation"}:
             raise ValueError("反馈类型不对。")
-        return self.store.add_feedback(job_id, rating, str(payload.get("note") or ""))
+        out = self.store.add_feedback(job_id, rating, str(payload.get("note") or ""))
+        try:
+            self.record_feedback({"run_id": job_id, "rating": rating, "note": payload.get("note") or ""})
+        except Exception:  # noqa: BLE001 — store write already succeeded
+            security.log_exception("feedback-file")
+        return out
 
-    def export(self, job_id: str, fmt: str = "json") -> tuple[str, str]:
+    def export(self, job_id: str, fmt: str = "json", *, english: bool = False) -> tuple[str, str]:
         view = self.snapshot(job_id)
         events = [{"seq": e["seq"], "type": e["type"], "created_at": e["created_at"],
                    "stage": e["data"].get("stage"), "status": e["data"].get("status")} for e in self.store.events(job_id)]
+        if english:
+            view = ui_text_en.translate(view)
         if fmt == "md":
-            return _markdown(view, events), "text/markdown; charset=utf-8"
+            return _markdown(view, events, english=english), "text/markdown; charset=utf-8"
         payload = {"export_version": 1, "exported_at": run_store.now(), "run": view, "events": events,
                    "feedback": self.store.feedback(job_id)}
         if view.get("request_accounting"):   # product record side, to check against the ledger view
             payload["record_requests"] = self._record_requests(job_id)
+        if english:
+            payload = ui_text_en.translate(payload)
         return json.dumps(payload, ensure_ascii=False, indent=2), "application/json; charset=utf-8"
+
+    def record_feedback(self, payload: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
+        """Append a local feedback line (no external service). Used by the chat feedback control and per-run ratings."""
+        row = {
+            "at": run_store.now(),
+            "owner": owner or "local",
+            "run_id": str(payload.get("run_id") or "")[:32] or None,
+            "rating": str(payload.get("rating") or "")[:40] or None,
+            "note": str(payload.get("note") or "")[:4000],
+        }
+        folder = (self.jobs_dir.parent if self.jobs_dir is not None else Path(ROOT) / "data" / "web")
+        path = folder / "feedback.jsonl"
+        folder.mkdir(parents=True, exist_ok=True)
+        line = json.dumps(row, ensure_ascii=False) + "\n"
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as fh:
+            fh.write(line)
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
+        return {"ok": True, "stored": "local-file"}
 
     def _record_requests(self, job_id: str) -> list[dict[str, Any]]:
         with self.lock:
@@ -1467,11 +1506,15 @@ class App:
             rows.sort(key=lambda row: row.get("created_at") or "")
         return out
 
-    def article_report(self, article_id: str, fmt: str = "json") -> tuple[str, str]:
+    def article_report(self, article_id: str, fmt: str = "json", *, english: bool = False) -> tuple[str, str]:
         view = self.article_view(self.articles.snapshot(article_id))
+        if english:
+            view = ui_text_en.translate(view)
         report = article_report.build(view)
+        if english:
+            report = ui_text_en.translate(report)
         if fmt == "md":
-            return article_report.markdown(report), "text/markdown; charset=utf-8"
+            return article_report.markdown(report, english=english), "text/markdown; charset=utf-8"
         payload = {"export_version": 1, "exported_at": run_store.now(), "report": report}
         return json.dumps(payload, ensure_ascii=False, indent=2), "application/json; charset=utf-8"
 
@@ -1728,36 +1771,65 @@ def _mark_upload_evidence(view: dict[str, Any], document: dict[str, Any] | None,
             row["role_label"] = "你上传的文件"
 
 
-def _markdown(view: dict[str, Any], events: list[dict[str, Any]]) -> str:
-    lines = [f"# FactThread 核查记录 {view.get('id')}", "", f"- 说法：{view.get('claim') or ''}",
-             f"- 状态：{view.get('status')}", f"- 创建时间（UTC）：{view.get('created_at') or ''}"]
+def _markdown(view: dict[str, Any], events: list[dict[str, Any]], *, english: bool = False) -> str:
+    # Default (no language header) stays Chinese so existing golden tests are unchanged. Quotes and the claim
+    # text are interpolated as-is in either language.
+    L = {
+        "title": "# FactThread check record {}" if english else "# FactThread 核查记录 {}",
+        "claim": "- Claim: {}" if english else "- 说法：{}",
+        "status": "- Status: {}" if english else "- 状态：{}",
+        "created": "- Created (UTC): {}" if english else "- 创建时间（UTC）：{}",
+        "followup": "- Follow-up: {} (on {})" if english else "- 追问：{}（针对 {}）",
+        "upload": "- Evidence scope: only the uploaded file was used" if english else "- 证据范围：只用了用户上传的文件",
+        "verdict": "- Conclusion: {}" if english else "- 结论：{}",
+        "no_verdict": "No conclusion published" if english else "未发布结论",
+        "explain": "## Explanation" if english else "## 说明",
+        "cites": "## Citations" if english else "## 引用",
+        "evidence": "## Evidence obtained" if english else "## 已获取的证据",
+        "reuse": "## Reused evidence" if english else "## 复用的证据",
+        "upload_file": "uploaded file" if english else "上传的文件",
+        "read_on": "read on {}" if english else "读取于 {}",
+        "unknown": "unknown" if english else "未知",
+        "cited": ", cited" if english else "，被引用",
+        "notes": "## Notes and limitations" if english else "## 说明与限制",
+        "log": "## Process log" if english else "## 过程记录",
+        "quote": '- {}:"{}"' if english else "- {}：“{}”",
+        "answer_item": "- {} ({}, {}{})" if english else "- {}（{}，{}{}）",
+        "reuse_row": "- {}: {} ({})" if english else "- {}：{}（{}）",
+    }
+    lines = [L["title"].format(view.get("id")), "", L["claim"].format(view.get("claim") or ""),
+             L["status"].format(view.get("status")), L["created"].format(view.get("created_at") or "")]
     if view.get("followup_label"):
-        lines.append(f"- 追问：{view['followup_label']}（针对 {view.get('parent_run_id')}）")
+        lines.append(L["followup"].format(view["followup_label"], view.get("parent_run_id")))
     if view.get("evidence_scope") == "user_upload":
-        lines.append("- 证据范围：只用了用户上传的文件")
-    lines.append(f"- 结论：{view.get('verdict_label') or '未发布结论'}")
+        lines.append(L["upload"])
+    lines.append(L["verdict"].format(view.get("verdict_label") or L["no_verdict"]))
     if view.get("explanation"):
-        lines += ["", "## 说明", "", str(view["explanation"])]
+        lines += ["", L["explain"], "", str(view["explanation"])]
+    elif english and (view.get("state") or {}).get("note_en"):
+        lines += ["", L["explain"], "", str((view.get("state") or {}).get("note_en"))]
     if view.get("citations"):
-        lines += ["", "## 引用" if view.get("verdict") else "## 已获取的证据", ""]
+        lines += ["", L["cites"] if view.get("verdict") else L["evidence"], ""]
         for item in view["citations"]:
             where = item.get("url") or ((item.get("source_locator") or {}).get("label")) or item.get("role_label") or ""
-            lines.append(f"- {where}：“{item.get('quote') or ''}”")
+            lines.append(L["quote"].format(where, item.get("quote") or ""))
     answer = view.get("answer")
     if answer:
         lines += ["", f"## {answer.get('title')}", "", str(answer.get("summary") or "")]
         for item in answer.get("items") or []:
-            lines.append(f"- {item.get('url')}（{item.get('role_label')}，{item.get('read')}{'，被引用' if item.get('cited') else ''}）")
+            lines.append(L["answer_item"].format(item.get("url"), item.get("role_label"), item.get("read"),
+                                                 L["cited"] if item.get("cited") else ""))
     if view.get("reuse"):
-        lines += ["", "## 复用的证据", ""]
+        lines += ["", L["reuse"], ""]
         for row in view["reuse"]:
-            lines.append(f"- {row.get('url') or '上传的文件'}：{row.get('label')}（读取于 {row.get('fetched_at') or '未知'}）")
+            lines.append(L["reuse_row"].format(row.get("url") or L["upload_file"], row.get("label"),
+                                               L["read_on"].format(row.get("fetched_at") or L["unknown"])))
     notes = list(view.get("notices") or []) + list(view.get("limitations") or [])
     if view.get("status_note"):
         notes.append(view["status_note"])
     if notes:
-        lines += ["", "## 说明与限制", ""] + [f"- {n}" for n in notes]
-    lines += ["", "## 过程记录", ""] + [f"- {e['created_at']} {e['type']} {e.get('stage') or e.get('status') or ''}" for e in events]
+        lines += ["", L["notes"], ""] + [f"- {n}" for n in notes]
+    lines += ["", L["log"], ""] + [f"- {e['created_at']} {e['type']} {e.get('stage') or e.get('status') or ''}" for e in events]
     return "\n".join(lines) + "\n"
 
 
@@ -1938,7 +2010,7 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 claims.append(("upload", payload.get("upload_id")))
             elif path == "/api/articles":
                 claims.append(("article", payload.get("id")))
-            elif path == "/api/jobs" or path.endswith("/followup"):
+            elif path == "/api/jobs" or path.endswith(("/followup", "/clarify")):
                 claims.append(("run", payload.get("id")))
             elif path.endswith("/messages"):
                 claims.append(("run", (payload.get("run") or {}).get("id")))
@@ -1978,7 +2050,8 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 job_id = path.removeprefix("/api/jobs/").removesuffix("/export").strip("/")
                 fmt = (query.get("format") or ["json"])[0]
                 try:
-                    body, content_type = app.export(job_id, "md" if fmt == "md" else "json")
+                    body, content_type = app.export(job_id, "md" if fmt == "md" else "json",
+                                                    english=ui_text_en.wants_english(self.headers) or (query.get("lang") or [""])[0].lower() == "en")
                 except KeyError:
                     return self._send_json(404, {"error": "没有这项核查。"})
                 return self._send(200, body.encode("utf-8"), content_type)
@@ -1993,7 +2066,10 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             if path in {"/unified", "/api/unified/state"} and _unified_on():
                 if path == "/unified":
                     return self._send(200, UNIFIED_PAGE.read_bytes(), "text/html; charset=utf-8")
-                state = app.unified().state((query.get("conversation_id") or [None])[0])
+                try:
+                    state = app.unified().state((query.get("conversation_id") or [None])[0], owner=self.user)
+                except KeyError:
+                    return self._send_json(404, {"error": "没有这个对话。"})
                 if _env_flag("FACTTHREAD_ALPHA"):   # the page names the Private Alpha instead of "dev"
                     state["alpha"] = True
                 return self._send_json(200, state)
@@ -2006,7 +2082,8 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 article_id = path.removeprefix("/api/articles/").removesuffix("/report").strip("/")
                 fmt = (query.get("format") or ["json"])[0]
                 try:
-                    body, content_type = app.article_report(article_id, "md" if fmt == "md" else "json")
+                    body, content_type = app.article_report(article_id, "md" if fmt == "md" else "json",
+                                                    english=ui_text_en.wants_english(self.headers) or (query.get("lang") or [""])[0].lower() == "en")
                 except KeyError:
                     return self._send_json(404, {"error": "没有这篇文章。"})
                 return self._send(200, body.encode("utf-8"), content_type)
@@ -2064,6 +2141,8 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                         return self._send_json(202, app.cancel(job_id))
                     except RuntimeError:
                         return self._send_json(409, {"error": "这项核查已经结束，不能取消。"})
+                if path == "/api/feedback":
+                    return self._send_json(201, app.record_feedback(payload, owner=self.user))
                 if path.startswith("/api/jobs/") and path.endswith("/feedback"):
                     job_id = path.removeprefix("/api/jobs/").removesuffix("/feedback").strip("/")
                     return self._send_json(201, app.feedback(job_id, payload))

@@ -345,6 +345,41 @@ def search_record(search: Any) -> dict[str, Any]:
                                      for e in c.get("engines") or []]} for c in calls]}
 
 
+
+def fetch_url_key(url: str) -> str:
+    """Conservative per-run identity; retain the complete request path and query."""
+    from urllib.parse import urlsplit
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    try:
+        p = urlsplit(raw)
+        scheme = p.scheme.lower()
+        host = (p.hostname or "").lower()
+        port = p.port
+        if scheme not in {"http", "https"} or not host or p.username is not None or p.password is not None:
+            return raw.partition("#")[0]
+        host = f"[{host}]" if ":" in host else host
+        netloc = host if port is None or (scheme, port) in {("http", 80), ("https", 443)} else f"{host}:{port}"
+        return f"{scheme}://{netloc}{p.path or '/'}" + (f"?{p.query}" if p.query else "")
+    except ValueError:
+        return raw.partition("#")[0]
+
+
+def _unique_candidates(candidates: list[dict[str, Any]], n: int, seen: set[str]) -> list[dict[str, Any]]:
+    """The first ``n`` candidates whose fetch key is new in this run, so a URL variant does not consume a slot."""
+    out: list[dict[str, Any]] = []
+    for c in candidates:
+        key = fetch_url_key(c.get("url") or "")
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append(c)
+        if len(out) >= n:
+            break
+    return out
+
+
 def allocate_candidates(query_hits: list[tuple[str, list[dict[str, Any]]]], *, total: int,
                         seen: set[str] | None = None) -> list[dict[str, Any]]:
     """Round-robin by rank across queries (query order = priority), de-duplicated by URL key, skipping ``seen``.
@@ -357,7 +392,7 @@ def allocate_candidates(query_hits: list[tuple[str, list[dict[str, Any]]]], *, t
             if rank >= len(hits) or len(out) >= total:
                 continue
             c = hits[rank]
-            key = search_evidence._url_key(c.get("url") or "")
+            key = fetch_url_key(c.get("url") or "")
             if not c.get("url") or key in seen:
                 continue
             seen.add(key)
@@ -390,8 +425,8 @@ def seed_input(candidates: list[dict[str, Any]], input_source_url: str | None) -
     """The user's input document first (it is read for what it says, never counted as independent proof)."""
     if not input_source_url:
         return list(candidates)
-    key = search_evidence._url_key(input_source_url)
-    rest = [c for c in candidates if search_evidence._url_key(c.get("url") or "") != key]
+    key = fetch_url_key(input_source_url)
+    rest = [c for c in candidates if fetch_url_key(c.get("url") or "") != key]
     return [{"url": input_source_url, "title": "input document", "query": None, "seeded": "input_source_url",
              "named": True}] + rest
 
@@ -1839,8 +1874,11 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
     except SearchRateLimited as exc:                 # every engine benched: round 1 continues with the input document only
         qh, search_errors = [], [f"rate-limited: {exc}"]
     cands = seed_input(prioritize(allocate_candidates(qh, total=MAX_CANDIDATES_PER_ROUND * 2), claim, policy), input_source_url)
-    chosen = cands[: (1 if input_source_url else 0) + MAX_ROUND1_PAGES]
+    seen: set[str] = set()
+    chosen = _unique_candidates(cands, (1 if input_source_url else 0) + MAX_ROUND1_PAGES, seen)
     corpus = [_fetch(fetch, c, acc, "input_document" if c.get("seeded") else "round1") for c in chosen]
+    for p in corpus:
+        seen.add(fetch_url_key(p.get("final_url") or p.get("url") or ""))
     rd = read(claim, corpus, item, policy)
     sem = judge(cid, claim, rd, complete, guidance(claim, plan, state, rd, ledger) if rd["spans"] else "", max_repairs=max_repairs)
     acc.judge(sem, followup=False)
@@ -1855,7 +1893,7 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
     # ---- bounded investigation
     rounds, stop = [], "max_rounds"
     done = list(queries)
-    seen = {search_evidence._url_key(c["url"]) for c in chosen}
+    # ``seen`` already holds requested and final keys from round 1
     followups = 0
     for r in range(1, max_rounds + 1):
         if complete is None:
@@ -1895,14 +1933,18 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
                 break
             alloc = prioritize(allocate_candidates(qh2, total=MAX_CANDIDATES_PER_ROUND, seen=seen), claim, policy)
             step["candidates"] = [{"url": c["url"], "query": c["query"], "rank": c["rank"]} for c in alloc]
-            picked = alloc[:MAX_NEW_PAGES_PER_ROUND]
+            picked = _unique_candidates(alloc, MAX_NEW_PAGES_PER_ROUND, seen)
             step["new_urls"] = [c["url"] for c in picked]
             if not picked:
                 stop = "no_new_pages"
                 break
             for c in picked:
-                seen.add(search_evidence._url_key(c["url"]))
-                new.append(_fetch(fetch, c, acc, "investigation"))
+                page = _fetch(fetch, c, acc, "investigation")
+                final_key = fetch_url_key(page.get("final_url") or page.get("url") or c["url"])
+                seen.add(final_key)
+                if any(fetch_url_key(p.get("final_url") or p.get("url") or "") == final_key for p in corpus):
+                    continue  # redirect landed on a page already in this run; keep the first fetch's provenance
+                new.append(page)
             step["unreadable"] = _unreadable(new)
             if all(p.get("fetch_status") in UNREADABLE or not p.get("body") for p in new):
                 corpus += new

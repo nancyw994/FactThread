@@ -26,11 +26,16 @@ Offline runs may not claim live evidence.
 from __future__ import annotations
 
 import os
+import json
 from pathlib import Path
 from typing import Mapping
 
 ENV = "FACTTHREAD_ALPHA"
 MAX_TOTAL_REQUESTS = 100
+PROJECT_MAX_CUMULATIVE_REQUESTS = 161
+CURRENT_LOCKED_CAP = 109
+AUTHORIZED_CAP_ENV = "FACTTHREAD_ALPHA_AUTHORIZED_CUMULATIVE_CAP"
+AUTHORIZATION_FILE_ENV = "FACTTHREAD_ALPHA_AUTHORIZATION_FILE"
 DEFAULT_PORT = 8220
 FORBIDDEN_PORTS = (8000, 8124)
 # not adopted: must stay off in every phase (adaptive: phase 2 only, separately authorized)
@@ -173,6 +178,50 @@ def cache_errors(env: Mapping[str, str], root: Path | None = None) -> list[str]:
     return out
 
 
+def scheduler_ledger_errors(directory: str) -> list[str]:
+    """Reject damaged existing model ledgers before the frozen scheduler can restore them."""
+    path = Path(directory).expanduser() / "cerebras__gpt-oss-120b.json"
+    if not path.exists():
+        return []
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(state, dict) or state.get("version") != "call-scheduler-1" or state.get("provider") != "cerebras" or state.get("model") != "gpt-oss-120b":
+            raise ValueError("invalid identity")
+        if any(type(state.get(k)) is not int or state[k] < 0 for k in ("requests_sent", "tokens_charged")) or not isinstance(state.get("ledger"), dict):
+            raise ValueError("invalid counters")
+        if len(state["ledger"]) < state["requests_sent"] or any(not isinstance(v, dict) for v in state["ledger"].values()):
+            raise ValueError("ledger entries do not support request count")
+    except (OSError, ValueError, TypeError):
+        return ["scheduler ledger is unreadable or invalid; refusing to reset usage"]
+    return []
+
+
+def authorized_cumulative_cap(env: Mapping[str, str], directory: str) -> int:
+    """Read an explicit owner-only authorization bound to this ledger; absent means the locked 109 cap."""
+    raw = str(env.get(AUTHORIZATION_FILE_ENV) or "").strip()
+    if not raw:
+        return CURRENT_LOCKED_CAP
+    try:
+        path = Path(raw).expanduser()
+        st = path.stat()
+        if st.st_uid != os.getuid() or st.st_mode & 0o077 or not path.is_file():
+            raise ValueError("authorization must be owner-only")
+        record = json.loads(path.read_text(encoding="utf-8"))
+        ledger_path = (Path(directory).expanduser() / "cerebras__gpt-oss-120b.json").resolve()
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        cap = record.get("authorized_max_requests")
+        baseline = record.get("baseline_requests_sent")
+        if (record.get("version") != 1 or record.get("provider") != "cerebras" or record.get("model") != "gpt-oss-120b"
+                or Path(record.get("ledger_path", "")).expanduser().resolve() != ledger_path
+                or type(cap) is not int or not CURRENT_LOCKED_CAP <= cap <= PROJECT_MAX_CUMULATIVE_REQUESTS
+                or type(baseline) is not int or baseline < CURRENT_LOCKED_CAP
+                or type(ledger.get("requests_sent")) is not int or not baseline <= ledger["requests_sent"] <= cap):
+            raise ValueError("authorization does not match ledger")
+        return cap
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0
+
+
 def errors(env: Mapping[str, str] | None = None, *, port: int | None = None, root: Path | None = None) -> list[str]:
     env = os.environ if env is None else env
     if not active(env):
@@ -210,6 +259,8 @@ def errors(env: Mapping[str, str] | None = None, *, port: int | None = None, roo
         out.append("FACTTHREAD_ALLOW_PAID must be off ($0 paid spend)")
     if not real_ledger:
         out.append("FACTTHREAD_SCHED_STATE_DIR (the persistent real ledger) must be set")
+    else:
+        out += scheduler_ledger_errors(real_ledger)
     out += cache_errors(env, root)
     for key in BUDGET_KEYS:
         raw = str(env.get(f"FACTTHREAD_SCHED_CEREBRAS_{key}") or "").strip()
@@ -220,7 +271,13 @@ def errors(env: Mapping[str, str] | None = None, *, port: int | None = None, roo
         if value <= 0:
             out.append(f"FACTTHREAD_SCHED_CEREBRAS_{key} must be set to a positive budget")
         elif key == "MAX_REQUESTS" and value > MAX_TOTAL_REQUESTS:
-            out.append(f"FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS may not exceed {MAX_TOTAL_REQUESTS}")
+            authorized = str(env.get(AUTHORIZED_CAP_ENV) or "").strip()
+            allowed = int(authorized) if authorized.isdecimal() else 0
+            ceiling = authorized_cumulative_cap(env, real_ledger) if real_ledger else 0
+            if not ceiling or allowed != ceiling or value > allowed:
+                out.append(f"FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS above {MAX_TOTAL_REQUESTS} requires a matching explicit cumulative authorization")
+            elif not real_ledger or not (Path(real_ledger).expanduser() / "cerebras__gpt-oss-120b.json").is_file():
+                out.append("an existing scheduler ledger is required for a cumulative cap above 100")
     try:
         cap = int(str(env.get("FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS") or "").strip())
     except ValueError:

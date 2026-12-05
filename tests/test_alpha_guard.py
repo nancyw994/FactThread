@@ -37,6 +37,30 @@ def without(env, *names):
 
 
 class GuardRuleTests(unittest.TestCase):
+    def test_explicit_locked_cumulative_authorization(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "cerebras__gpt-oss-120b.json"
+            path.write_text(json.dumps({"version":"call-scheduler-1", "provider":"cerebras", "model":"gpt-oss-120b", "requests_sent":109, "tokens_charged":531779, "ledger":{str(i): {} for i in range(109)}}))
+            env = {**REAL, "FACTTHREAD_SCHED_STATE_DIR": folder, "FACTTHREAD_ALPHA_PHASE": "3", "FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS": "109"}
+            self.assertTrue(ag.errors(env))
+            env["FACTTHREAD_ALPHA_AUTHORIZED_CUMULATIVE_CAP"] = "109"
+            self.assertEqual(ag.errors(env), [])
+            self.assertTrue(ag.errors({**env, "FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS": "110"}))
+            self.assertTrue(ag.errors({**env, "FACTTHREAD_ALPHA_AUTHORIZED_CUMULATIVE_CAP": "121", "FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS": "121"}))
+            auth = Path(folder) / "authorization.json"
+            auth.write_text(json.dumps({"version": 1, "provider": "cerebras", "model": "gpt-oss-120b", "ledger_path": str(path), "baseline_requests_sent": 109, "authorized_max_requests": 121}))
+            auth.chmod(0o600)
+            future = {**env, "FACTTHREAD_ALPHA_AUTHORIZATION_FILE": str(auth), "FACTTHREAD_ALPHA_AUTHORIZED_CUMULATIVE_CAP": "121", "FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS": "121"}
+            self.assertEqual(ag.errors(future), [])
+            self.assertTrue(ag.errors({**future, "FACTTHREAD_SCHED_CEREBRAS_MAX_REQUESTS": "122"}))
+            auth.chmod(0o644)
+            self.assertTrue(ag.errors(future))
+            auth.chmod(0o600)
+            auth.write_text("{bad")
+            self.assertTrue(ag.errors(future))
+            path.unlink()
+            self.assertTrue(ag.errors(env))
+
     def test_inactive_without_the_alpha_flag(self) -> None:
         self.assertEqual(ag.errors({}, port=8000), [])
         self.assertEqual(ag.errors(without(REAL, "FACTTHREAD_ALPHA", "FACTTHREAD_SCHEDULER")), [])

@@ -85,6 +85,17 @@ class Base(unittest.TestCase):
 
 # ------------------------------------------------------------------------------------------------ provider resolution
 class ProviderResolutionTests(Base):
+    def test_product_search_does_not_reuse_answers_between_checks(self):
+        http = Http(tavily_ok(T.pages_quake()))
+        app = mock.Mock(search=None, _product_search=None, search_http_post=http)
+        with mock.patch.dict(os.environ, {PROV: "tavily", xs.KEY_ENV: FAKE_KEY}):
+            first, _ = product_search.for_check(app)
+            second, _ = product_search.for_check(app)
+            first("same synthetic query", 5)
+            second("same synthetic query", 5)
+        self.assertEqual(len(http.requests), 2)
+        self.assertFalse(first.parent.share_answers)
+
     def test_default_is_the_shipped_search(self):
         for value in (None, "", "off", "ddgs", "default"):
             env = {} if value is None else {PROV: value}

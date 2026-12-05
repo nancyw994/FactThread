@@ -60,8 +60,17 @@ class UnifiedSessions:
         return self.sessions.setdefault(key, {"active_run_id": None, "active_article_id": None, "pending": None,
                                               "history": []})
 
-    def state(self, conversation_id: str | None) -> dict[str, Any]:
-        key = conversation_id or DEFAULT_CONVERSATION
+    def _key(self, conversation_id: str | None, owner: str | None) -> str:
+        if self.app.auth.enabled is True:
+            if not owner:
+                raise KeyError("owner")
+            if conversation_id and not self.app._mine("conversation", conversation_id, owner):
+                raise KeyError(conversation_id)
+            return conversation_id or f"{DEFAULT_CONVERSATION}:{owner}"
+        return conversation_id or DEFAULT_CONVERSATION
+
+    def state(self, conversation_id: str | None, owner: str | None = None) -> dict[str, Any]:
+        key = self._key(conversation_id, owner)
         with self.lock:
             s = dict(self._session(key))
         s["history"] = s["history"][-20:]
@@ -92,7 +101,7 @@ class UnifiedSessions:
             return {"state": "invalid", "error": str(exc), "version": VERSION}
         if req.conversation_id and self.app.store.get_conversation(req.conversation_id) is None:
             raise KeyError(req.conversation_id)
-        key = req.conversation_id or DEFAULT_CONVERSATION
+        key = self._key(req.conversation_id, owner)
         # with auth on, another user's conversation / run / upload is reported as missing, never used
         if req.conversation_id and not self.app._mine("conversation", req.conversation_id, owner):
             raise KeyError(req.conversation_id)

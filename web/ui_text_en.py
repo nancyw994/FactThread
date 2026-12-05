@@ -110,7 +110,7 @@ EXACT: dict[str, str] = {
     "已保存的证据会在继续时复用，不会重新搜索。": "Saved evidence is reused when you continue; nothing is searched again.",
     "已取消：之后的搜索、读取和模型调用都没有再发出，本次核查没有发布结论。": "Cancelled: no further search, read or model request was sent, and this check published no conclusion.",
     "服务重启时这项核查还没完成，没有发布结论。可以重新提交。": "The service restarted before this check finished; no conclusion was published. You can submit it again.",
-    "这次判断只用你上传的文件作证据，没有搜索网页；文件不是独立来源，结论不代表已被其他来源证实。": "This judgment used only your uploaded file as evidence, without a web search; the file is not an independent source, and the conclusion is not confirmed by other sources.",
+    "这次判断只用你上传的文件作证据，没有搜索网页；文件不是独立来源，结论不代表已被其他来源证实。": "This check used only your uploaded file as evidence, without a web search; the file is not an independent source, and any conclusion is not confirmed by other sources.",
     "idempotency_key 格式不对。": "Invalid idempotency_key.",
     "已保存的证据里有原始文档，并且已读到：": "The saved evidence includes the original document, and it was read: ",
     "已保存的证据里没有可识别的原始文档。可以用“重新核查”去重新搜索；这里不猜测原始来源。": "The saved evidence has no identifiable original document. Use \"Recheck\" to search again; the original source is not guessed here.",
@@ -267,12 +267,18 @@ EXACT: dict[str, str] = {
     "尚无已完成的判断。": "No finished judgment yet.", "无域名": "no domain", "页面未能读取：": "Page could not be read: ",
     "引用复核未通过：": "Citation re-check failed: ", "页面、声明或检索摘要中检测到提示注入尝试": "A prompt-injection attempt was detected in a page, claim or search snippet",
     "原因未记录": "reason not recorded", "原因": "Reason", "判断": "Judgment", "说法": "Claim", "状态": "Status", "结论": "Conclusion",
+    "可信来源之间存在冲突": "Credible sources conflict",
+    "，所以没有把其中一方当作已经落实的结论。“证据不足”是正式结论，不是故障；它不代表论点为假，也不代表论点为真。": ", so neither side was treated as established. Insufficient evidence is a conclusion, not a failure; it does not mean the claim is true or false.",
     "模型给出了“": "The model answered \"", "”，但 1.1 的确定性规则没有发布它：": "\", but the deterministic rules did not publish it: ",
     "），所以不能断定没有反证。": "), so the absence of contrary evidence cannot be concluded.", "独立反证检索没有完成（": "The separate counter-search did not finish (", "部分来源未能判定是否为转载或同一上游，未知来源保持未知。": "Some sources could not be classified as republications or common upstream; unknown origins stay unknown.",
 }
 
 # strings built with values: "{}" is a value (translated recursively). Longest patterns are tried first.
 TEMPLATES: list[tuple[str, str]] = [
+    ("读取于 {}", "read on {}"),
+    ("部分内容已核实（{}），但还有关键部分尚未核实：{}。所以不能把整条论点当作已证实或已反驳。“证据不足”是正式结论，不是故障；它不代表论点为假，也不代表论点为真。", "Some parts are verified ({}), while key parts remain unverified: {}. The whole claim is not established. Insufficient evidence is a conclusion, not a failure."),
+    ("各部分看起来都得到了支持，但并非每一部分都有权威或独立的来源。来源不足的部分：{}。“证据不足”是正式结论，不是故障；它不代表论点为假，也不代表论点为真。", "The parts appear supported, but not all have sufficiently authoritative or independent sources: {}. Insufficient evidence is a conclusion, not a failure."),
+    ("已有相关证据支持部分内容（{}），但这些证据还不足以落实整条论点。“证据不足”是正式结论，不是故障；它不代表论点为假，也不代表论点为真。", "Relevant evidence supports some content ({}), but is insufficient to establish the whole claim."),
     ("核查没有完成（{}）。{}", "The check did not finish ({}). {}"),
     ("核查单元 {}（{}）：{}（证据：{}）", "Unit {} ({}): {} (evidence: {})"),
     ("理解三（引语内容是否属实）{}：{} — {}", "Reading 3 (is what the quotation says true){}: {} - {}"),

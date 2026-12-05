@@ -146,7 +146,7 @@ def caveats(view: dict[str, Any], header: dict[str, Any], rows: list[dict[str, A
     return out
 
 
-def markdown(report: dict[str, Any]) -> str:
+def markdown(report: dict[str, Any], *, english: bool = False) -> str:
     head = report["header"]
     lines = ["# FactThread 文章核查报告", ""]
     if report.get("article_source_url"):
@@ -186,4 +186,18 @@ def markdown(report: dict[str, Any]) -> str:
             if fu.get("evidence_scope") == "user_upload":
                 lines.append("  - 只用了上传的文件，不是独立来源")
         lines.append("")
-    return "\n".join(lines).rstrip() + "\n"
+    text = "\n".join(lines).rstrip() + "\n"
+    if not english:
+        return text
+    import ui_text_en
+    def translate_line(line: str) -> str:
+        # Source text is data: never pass quotations or claim headings through the UI translator.
+        if line.startswith("### "):
+            return line
+        if line.startswith("- 原文引文："):
+            return "- Source quotation: " + line.removeprefix("- 原文引文：")
+        if line.startswith("- 引用 ") and "：“" in line:
+            where, quote = line.removeprefix("- 引用 ").split("：“", 1)
+            return f'- Citation {where}: “{quote}'
+        return ui_text_en.text(line) if line else line
+    return "\n".join(translate_line(line) for line in text.split("\n"))

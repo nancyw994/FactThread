@@ -395,7 +395,8 @@
   }
 
   function renderState(st) {
-    const [title, note] = STATE_EN[st.kind] || [st.title_zh || st.kind, st.note_zh || ""];
+    const [title, fallbackNote] = STATE_EN[st.kind] || [st.title_zh || st.kind, st.note_zh || ""];
+    const note = st.note_en || fallbackNote;
     const out = el("div", { class: "state " + st.kind, "data-state": st.kind }, el("b", { text: title }), el("div", { text: note }));
     const causes = [...(st.causes || []), ...Object.entries(st.search_benched || {}).map(([k, v]) => "search " + k + ": " + v)];
     if (causes.length) out.append(el("ul", {}, causes.map((c) => el("li", { text: c }))));
@@ -475,8 +476,8 @@
       file.addEventListener("change", () => file.files[0] && uploadEvidence(m, file.files[0]));
       row.append(file, el("button", { type: "button", class: "btn", text: "Upload a file as evidence", onclick: () => file.click() }));
     }
-    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=md", download: "factthread-" + m.ref + ".md", text: "Export Markdown" }));
-    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=json", download: "factthread-" + m.ref + ".json", text: "Export JSON" }));
+    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=md&lang=en", download: "factthread-" + m.ref + ".md", text: "Export Markdown" }));
+    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=json&lang=en", download: "factthread-" + m.ref + ".json", text: "Export JSON" }));
     box.append(row);
   }
   async function ensureServerConversation() {
@@ -536,7 +537,7 @@
     const counts = {};
     for (const c of checked.values()) { const a = c.assessment || {}; const k = a.label ? (VERDICT_ZH[a.label] || a.label) : "(" + (a.workflow_zh || "Not finished") + ")"; counts[k] = (counts[k] || 0) + 1; }
     const countText = Object.entries(counts).map(([k, n]) => k + " " + n).join(", ");
-    box.append(el("div", { class: "summary", text: "Found " + cands.length + " claim(s); " + checked.size + " selected for checking; " + (cands.length - checked.size) + " not checked (unchecked claims are not judged true or false)" + (countText ? ". Results: " + countText : "") + "." }));
+    box.append(el("div", { class: "summary", text: "Found " + cands.length + " claim(s); " + checked.size + " submitted for checking; " + (cands.length - checked.size) + " not yet checked (unchecked claims are not judged true or false)" + (countText ? ". Results: " + countText : "") + "." }));
     if (v.extraction_status && v.extraction_status !== "completed") box.append(el("div", { class: "note err", text: "Extraction status: " + v.extraction_status + " (results may be incomplete)" }));
     const max = v.max_select || 5;
     const busy = v.status === "running";

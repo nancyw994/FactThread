@@ -68,7 +68,8 @@ def _shared(app: Any, env: Mapping[str, str] | None) -> Any:
                 source, run_id=str(source.get(external_search.RUN_ID_ENV) or "").strip() or PRODUCT_RUN_ID,
                 max_calls=None if str(source.get(external_search.MAX_CALLS_ENV) or "").strip() else PRODUCT_DEFAULT_MAX_CALLS)
             http_post = getattr(app, "search_http_post", None)   # tests inject a fake transport; live uses urllib
-            shared = external_search.search_from_env(None if env is None else env, http_post=http_post, ledger=ledger)
+            shared = external_search.search_from_env(None if env is None else env, http_post=http_post, ledger=ledger,
+                                                     share_answers=False)
             app._product_search = shared
         return shared
 
