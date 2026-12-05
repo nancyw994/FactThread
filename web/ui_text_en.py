@@ -72,7 +72,7 @@ EXACT: dict[str, str] = {
     "没有取得可读取的证据，所以没有交给模型判断，也没有结论。这不是“证据不足”的判断，也不代表该论点为假。":
         "No readable evidence was acquired, so nothing was sent to the model and there is no conclusion. This is not an \"insufficient evidence\" judgment and does not mean the claim is false.",
     "取得了证据，但没有得到通过校验的判断，所以没有发布结论。这不是“证据不足”的判断，也不代表该论点为假。":
-        "Evidence was obtained, but no judgment passed validation, so no conclusion was published. This is not an \"insufficient evidence\" judgment and does not mean the claim is false.",
+        "Verification could not be completed, so no conclusion was published. This is not an insufficient-evidence verdict and does not mean the claim is false.",
     "这条论点的含义需要你先澄清（例如：是在核查引语是否原话、是否出自某人，还是引语内容本身是否属实），所以没有发布结论。":
         "The meaning of this claim needs your clarification first (for example: whether to check that the quotation is verbatim, who said it, or whether what it says is true), so no conclusion was published.",
     "关键词由程序从论点文字中提取，只作诊断参考，不决定结论。": "Key terms are extracted by code from the claim text for diagnosis only; they do not decide the conclusion.",

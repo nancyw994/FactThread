@@ -118,6 +118,27 @@ class EnglishUiTests(NoNetworkTestCase):
 
 # ------------------------------------------------------------------------------------------------ clarification
 class ClarificationTests(P.Base):
+    def test_underspecified_event_asks_before_search_and_can_be_resubmitted(self):
+        search = T.Search(pages={})
+        getter = mock.Mock(side_effect=AssertionError("unexpected fetch"))
+        complete = mock.Mock(side_effect=AssertionError("unexpected model"))
+        with P.Server(search, getter, complete) as s:
+            first = s.wait(s.check("Taylor won in 2004.")["id"])
+            self.assertEqual(first["outcome"], "clarification_required")
+            self.assertIn("event", first["clarification"]["question"])
+            self.assertFalse(search.queries or getter.called or complete.called)
+            status, view = s.req("POST", f"/api/jobs/{first['id']}/clarify",
+                                 {"choice": "answer", "answer": "Taylor won the 2004 city race."})
+            self.assertEqual(status, 202)
+            self.assertEqual(view["claim"], "Taylor won the 2004 city race.")
+            self.assertEqual(view["clarification_of"], first["id"])
+            s.wait(view["id"])
+
+    def test_event_gate_does_not_capture_explicit_contests(self):
+        self.assertTrue(integrated_product._missing_event_context("Pat Lee lost during 2012."))
+        self.assertFalse(integrated_product._missing_event_context("Pat Lee lost the 2012 election."))
+        self.assertFalse(integrated_product._missing_event_context("The team won the cup in 2012."))
+
     def _server_with_plan(self, complete):
         orig = T.QUOTE_CLAIM
         patch = mock.patch.object(check_server, "_user_claim_plan",

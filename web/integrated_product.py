@@ -136,6 +136,11 @@ def _live_complete(app: Any) -> Callable[[str, str], str]:
     return bound
 
 
+def _missing_event_context(claim: str) -> bool:
+    """A bare win/loss with only a date omits what event or contest is meant."""
+    return bool(re.fullmatch(r"\s*[\w][\w'’.-]*(?:\s+[\w][\w'’.-]*){0,5}\s+(?:won|lost)\s+(?:in|during)\s+(?:the\s+year\s+)?\d{4}\s*[.!]?\s*", claim, re.I))
+
+
 def run(app: Any, job: Mapping[str, Any], *, plan_overrides: Mapping[str, Any] | None = None,
         progress: Callable[[str, dict[str, Any]], None] | None = None, input_source_url: str | None = None) -> dict[str, Any]:
     """One typed claim through 1.1; returns a pipeline payload ``{"claims": [record], ...}`` like ``investigate``."""
@@ -143,6 +148,15 @@ def run(app: Any, job: Mapping[str, Any], *, plan_overrides: Mapping[str, Any] |
     plan_overrides = plan_overrides or {}
     claim = str(job["claim"])
     skeleton = {"id": job["id"], "claim": claim, "search_status": "not_run", "fetch_status": "not_run", "judge_status": "not_run"}
+    if _missing_event_context(claim):
+        out = {"version": iv.VERSION, "original_claim": claim,
+               "outcome": {"status": "clarification_required", "label": None},
+               "quotation_readings": {"clarification": {"question": "Who or what is involved, and which event or contest do you mean?",
+                                                          "why": "The event is not specified."}}}
+        record = to_record(out, skeleton, {})
+        record["search_status"] = "not_run"
+        return {"pipeline_version": iv.VERSION, "verifier": iv.VERSION, "paid_fallback": bool(app.allow_paid),
+                "openrouter_fallback": bool(app.allow_openrouter), "claims": [record]}
     pages: dict[str, dict[str, Any]] = {}
     stage = {"name": None}
 

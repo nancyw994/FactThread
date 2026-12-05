@@ -177,7 +177,7 @@
     uncertain: ["Insufficient evidence (a finished conclusion)", "The check completed: the evidence that was read neither supports nor refutes the claim. This is a real result, not an error, and it does not mean the claim is false or true."],
     no_evidence_acquired: ["No evidence acquired (not a conclusion)", "No readable evidence was obtained, so nothing was sent to the model and no conclusion was reached. This is not \u201cinsufficient evidence\u201d and does not mean the claim is false."],
     search_unavailable: ["Search unavailable (not a conclusion)", "The search service did not answer (rate limit, quota or call cap reached, invalid key, or the network is down), so no evidence was obtained and no conclusion was reached. You can check again later."],
-    execution_failure: ["Not finished (execution failure)", "Evidence was obtained, but no judgment passed validation, so no conclusion was published. This is not \u201cinsufficient evidence\u201d and does not mean the claim is false."],
+    execution_failure: ["Not finished (execution failure)", "Verification could not be completed, so no conclusion was published. This is not an insufficient-evidence verdict and does not mean the claim is false."],
     clarification_required: ["Clarification needed", "The meaning of this claim needs your clarification first (for example: whether a quote is verbatim, who said it, or whether what it says is true). No conclusion was published."],
     budget_exhausted: ["Budget used up (no request sent)", "The local request or token budget is used up. No model request was sent and no conclusion was reached."],
     stopped: ["Stopped (no request sent)", "The model service returned 429, 5xx or a timeout earlier, so the alpha stopped sending model requests. No conclusion was reached; the evidence is saved."],
@@ -343,8 +343,13 @@
     const q2 = card.q2_evidence || { items: [], pages_read: [] };
     const q2b = [];
     if (q2.status === "retrieved_not_cited") q2b.push(el("div", { class: "note", text: "These are the passages that were read; no cited conclusion has been reached yet." }));
-    for (const it of q2.items || []) q2b.push(el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · Cited" : "",
-      it.evidence_id ? el("span", { class: "evid", text: " · " + it.evidence_id + ((it.cited_by_units || []).length ? " → " + it.cited_by_units.join(", ") : "") }) : "")));
+    for (const it of q2.items || []) {
+      const quote = String(it.quote || "");
+      const citation = el("cite", {}, link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · Cited" : "",
+        it.evidence_id ? el("span", { class: "evid", text: " · " + it.evidence_id + ((it.cited_by_units || []).length ? " → " + it.cited_by_units.join(", ") : "") }) : "");
+      if (quote.length > 800) q2b.push(el("div", {}, citation, el("details", {}, el("summary", { text: "Show full cited passage (may include unrelated page text)" }), el("blockquote", { text: quote }))));
+      else q2b.push(el("blockquote", {}, quote, citation));
+    }
     if (!(q2.items || []).length) q2b.push(el("div", { class: "note", text: "No evidence passages to show." }));
     const reads = (q2.pages_read || []).map((p) => el("li", {}, link(p.url), ": " + (p.detail || p.status)));
     if (reads.length) q2b.push(el("details", {}, el("summary", { text: "Pages read (" + reads.length + ")" }), el("ul", {}, reads)));
