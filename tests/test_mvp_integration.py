@@ -150,7 +150,7 @@ class IntegratedWithTavilyTests(Base):
         view, record, _app = self.run_job(T.QCLAIM, T.pages_quake(), complete, http)
         self.assertEqual(view["status"], "done", view.get("error"))
         self.assertEqual(view["state"]["kind"], "verdict")
-        self.assertEqual(view["state"]["verifier"], integrated_product.VERSION)
+        self.assertEqual(view["state"]["verifier"], integrated_product.active_version())
         self.assertEqual(view["verdict"], "supported")
         q1 = view["card"]["q1_claimed"]
         self.assertEqual([c["id"] for c in q1["components"]], ["U1"])
@@ -231,7 +231,7 @@ class IntegratedKeyMissingTests(Base):
 
     def test_missing_key_falls_back_to_the_default_1_1_search_with_a_notice(self):
         default = T.Search(pages=T.pages_quake())
-        with mock.patch.object(T.iv, "IntegratedSearch", lambda: default):
+        with mock.patch.object(integrated_product._iv(), "IntegratedSearch", lambda: default):   # the active verifier
             view, record, app = self.run_job(T.QCLAIM, T.pages_quake(), T.Scripted(T.approx_supported), http=None)
         self.assertEqual(view["status"], "done", view.get("error"))
         self.assertEqual(view["verdict"], "supported")

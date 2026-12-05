@@ -769,7 +769,7 @@ class App:
                             meta["notices"] = [*(meta.get("notices") or []), search_info["notice"]]
                 if integrated_product.enabled():   # UI flag (default off): the frozen Integrated 1.1 verifier
                     with self.lock:
-                        job.setdefault("meta", {})["verifier"] = integrated_product.VERSION
+                        job.setdefault("meta", {})["verifier"] = integrated_product.active_version()
                     overrides = dict(plan, search=provider_search) if provider_search is not None else plan
                     result = integrated_product.run(self, job, plan_overrides=overrides, progress=progress)
                 else:

@@ -127,8 +127,12 @@ class FlagAndBaselineTests(NoNetworkTestCase):
         for f in [*(ROOT / "pipeline").glob("*.py"), *(ROOT / "web").glob("*.py"), *(ROOT / "scripts").glob("*.py")]:
             # external_search.py / eval_search_ab.py (t237u): the Tavily adapter and its evaluation harness are part of the experimental
             # integrated path (they import its exception classes, lazily); nothing else may name it.
-            if f.name in ("integrated_verification.py", "integrated_product.py", "external_search.py", "eval_search_ab.py") \
+            # integrated_verification_candidate.py (t245u): the candidate copy, imported only by integrated_product._iv()
+            if f.name in ("integrated_verification.py", "integrated_verification_candidate.py", "integrated_product.py",
+                          "external_search.py", "eval_search_ab.py") \
                     and f.parent.name in ("pipeline", "web"):
+                continue
+            if f.name == "replay_candidate.py" and f.parent.name == "scripts":   # t245u offline replay harness (no network, no model)
                 continue
             self.assertNotRegex(f.read_text(encoding="utf-8"), r"\bintegrated_verification\b", f.name)
         tree = ast.parse((ROOT / "web" / "integrated_product.py").read_text(encoding="utf-8"))
@@ -142,7 +146,7 @@ class FlagAndBaselineTests(NoNetworkTestCase):
                         hits.append(fn.name)
         top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))
                and any("integrated_verification" in a.name for a in n.names)]
-        self.assertEqual((hits, top), (["_iv"], []))
+        self.assertEqual((sorted(set(hits)), top), (["_iv"], []))   # t245u: _iv imports the 1.1 or the candidate module
 
     def test_prompt_delta_applied_once_and_base_prompt_untouched(self):
         base = evidence_ids.system_prompt(env={evidence_ids.UNITS_ENV: "on"})

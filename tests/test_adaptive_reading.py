@@ -219,7 +219,7 @@ class IsolationTests(unittest.TestCase):
         hits = []
         for folder in ("pipeline", "web"):
             for path in sorted((ROOT / folder).glob("*.py")):
-                if path.name in ("adaptive_reading.py", "eval_adaptive_reading.py", "evidence_reasoning.py", "integrated_verification.py"):  # evidence_reasoning: experimental, flag off, imported by no shipped module (tests/test_evidence_reasoning.py)
+                if path.name in ("adaptive_reading.py", "eval_adaptive_reading.py", "evidence_reasoning.py", "integrated_verification.py", "integrated_verification_candidate.py"):  # evidence_reasoning: experimental, flag off, imported by no shipped module (tests/test_evidence_reasoning.py)
                     # integrated_verification: experimental (FACTTHREAD_INTEGRATED_VERIFICATION, default off), imported by no shipped module (tests/test_integrated_verification.py)
                     continue
                 tree = ast.parse(path.read_text(encoding="utf-8"))

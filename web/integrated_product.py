@@ -29,6 +29,10 @@ import cancellation
 
 FLAG = "FACTTHREAD_UI_INTEGRATED_VERIFICATION"
 VERSION = "integrated-verification-1.1"     # must equal the frozen module's VERSION (checked in tests and at run time)
+CANDIDATE_VERSION = "integrated-verification-1.1.1-candidate"   # t245u candidate (pipeline/integrated_verification_candidate.py)
+VERIFIER_ENV = "FACTTHREAD_UI_VERIFIER"     # candidate (default when the UI flag is on) | 1.1 (the frozen reference)
+VERIFIERS = {"candidate": CANDIDATE_VERSION, "1.1": VERSION}
+KNOWN_VERSIONS = (VERSION, CANDIDATE_VERSION)
 OUTCOMES = ("completed", "no_evidence_acquired", "execution_failure", "clarification_required")
 
 OUTCOME_ZH = {
@@ -70,17 +74,36 @@ def enabled(env: Mapping[str, str] | None = None) -> bool:
     return str(raw or "off").strip().lower() in {"on", "1", "true", "yes"}
 
 
+def verifier_choice(env: Mapping[str, str] | None = None) -> str:
+    raw = str((os.environ if env is None else env).get(VERIFIER_ENV) or "candidate").strip().lower()
+    if raw in {"1.1", "frozen", "integrated-verification-1.1"}:
+        return "1.1"
+    if raw in {"candidate", "1.1.1", "default", ""}:
+        return "candidate"
+    raise RuntimeError(f"{VERIFIER_ENV}={raw!r} is not a known verifier (candidate | 1.1)")
+
+
+def active_version(env: Mapping[str, str] | None = None) -> str:
+    return VERIFIERS[verifier_choice(env)]
+
+
 def expected_version(shipped_version: str) -> str:
     """The pipeline version a saved record must carry to be reused (a flag switch re-runs, never mixes paths)."""
-    return VERSION if enabled() else shipped_version
+    return active_version() if enabled() else shipped_version
 
 
 def _iv():
-    import integrated_verification   # frozen 1.1 module, imported unchanged and only when the flag is on
-
-    if integrated_verification.VERSION != VERSION:
-        raise RuntimeError(f"integrated module version {integrated_verification.VERSION!r} is not {VERSION!r}")
-    return integrated_verification
+    """The selected verifier module, imported lazily and only when the UI flag is on: the t245u candidate (default) or
+    the frozen 1.1 reference (``FACTTHREAD_UI_VERIFIER=1.1``), each imported unchanged."""
+    if verifier_choice() == "1.1":
+        import integrated_verification as module   # frozen 1.1 module
+        want = VERSION
+    else:
+        import integrated_verification_candidate as module
+        want = CANDIDATE_VERSION
+    if module.VERSION != want:
+        raise RuntimeError(f"integrated module version {module.VERSION!r} is not {want!r}")
+    return module
 
 
 class _Adapter:
@@ -149,10 +172,10 @@ def run(app: Any, job: Mapping[str, Any], *, plan_overrides: Mapping[str, Any] |
         budget = getattr(exc, "factthread_budget_exhausted", None)
         if budget is None and not _is_model_error(exc):
             raise
-        record = _failed_record(skeleton, pages, search, exc, budget)
+        record = _failed_record(skeleton, pages, search, exc, budget, version=iv.VERSION)
     else:
         record = to_record(out, skeleton, pages)
-    return {"pipeline_version": VERSION, "verifier": VERSION, "paid_fallback": bool(app.allow_paid),
+    return {"pipeline_version": iv.VERSION, "verifier": iv.VERSION, "paid_fallback": bool(app.allow_paid),
             "openrouter_fallback": bool(app.allow_openrouter), "claims": [record]}
 
 
@@ -220,8 +243,8 @@ def to_record(out: Mapping[str, Any], skeleton: Mapping[str, Any], pages: Mappin
                         **({"source_role": "input_article", "independent": False} if row.get("is_input") else {"independent": True})})
     record: dict[str, Any] = {
         **skeleton,
-        "pipeline_version": VERSION,
-        "verifier": VERSION,
+        "pipeline_version": out.get("version") or VERSION,
+        "verifier": out.get("version") or VERSION,
         "search_status": _search_status(out),
         "fetch_status": _fetch_status(fetches),
         "fetches": fetches,
@@ -261,15 +284,15 @@ def _stored(out: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _failed_record(skeleton: Mapping[str, Any], pages: Mapping[str, Mapping[str, Any]], search: Any,
-                   exc: BaseException, budget: Mapping[str, Any] | None) -> dict[str, Any]:
+                   exc: BaseException, budget: Mapping[str, Any] | None, *, version: str = VERSION) -> dict[str, Any]:
     """``verify`` stopped inside a model call (budget, persisted stop, provider error). No label; nothing is guessed."""
     fetches = _fetch_rows(pages, [])
     cause = (f"budget: {dict(budget).get('kind')}" if budget else f"model call failed ({type(exc).__name__})")
     record: dict[str, Any] = {
-        **skeleton, "pipeline_version": VERSION, "verifier": VERSION,
+        **skeleton, "pipeline_version": version, "verifier": version,
         "search_status": "ok" if fetches else "not_run", "fetch_status": _fetch_status(fetches), "fetches": fetches,
         "verdict": None, "evidence_refs": [],
-        "integrated": {"version": VERSION, "outcome": {"status": "execution_failure", "label": None, "decisive": False,
+        "integrated": {"version": version, "outcome": {"status": "execution_failure", "label": None, "decisive": False,
                                                        "withheld": False, "clarification_required": False, "causes": [cause]},
                        "search": {"attempts": getattr(search, "attempts", None)}},
     }
@@ -282,7 +305,7 @@ def _failed_record(skeleton: Mapping[str, Any], pages: Mapping[str, Mapping[str,
 
 # ------------------------------------------------------------------------------------------------ view (public_view hooks)
 def is_integrated(record: Mapping[str, Any]) -> bool:
-    return isinstance(record.get("integrated"), dict) and record.get("verifier") == VERSION
+    return isinstance(record.get("integrated"), dict) and record.get("verifier") in KNOWN_VERSIONS
 
 
 def outcome_of(record: Mapping[str, Any]) -> str | None:
@@ -293,7 +316,7 @@ def assessment(record: Mapping[str, Any], base: dict[str, Any], *, active: str |
     """The shipped assessment with the 1.1 outcome applied. The shipped citation gates (R2 layer-1 re-audit, R10
     layer-2 enforce) still win over a 1.1 decisive label; budget / stop records keep the shipped display."""
     status = outcome_of(record)
-    out = dict(base, verifier=VERSION, outcome=status, outcome_zh=OUTCOME_ZH.get(status or ""))
+    out = dict(base, verifier=record.get("verifier"), outcome=status, outcome_zh=OUTCOME_ZH.get(status or ""))
     if active or status is None or record.get("budget_exhausted"):
         return out
     integ = record.get("integrated") or {}
@@ -325,7 +348,7 @@ def decorate(view: dict[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
     """Fill the existing view/card fields (verdict label, status note, q2 provenance labels, q5 uncertainty, q6 note)."""
     status = outcome_of(record)
     integ = record.get("integrated") or {}
-    view["verifier"] = VERSION
+    view["verifier"] = record.get("verifier")
     view["outcome"] = status
     if status is None or view.get("budget_exhausted") or (view.get("verdict_label") or "").startswith("判断：等待重试"):
         return view
@@ -510,7 +533,7 @@ def ui_state(record: Mapping[str, Any], view: Mapping[str, Any]) -> dict[str, An
     note = {"uncertain": UNCERTAIN_NOTE_ZH, "search_unavailable": SEARCH_UNAVAILABLE_NOTE_ZH}.get(kind) or OUTCOME_NOTE_ZH.get(kind) \
         or view.get("status_note")
     out = {"kind": kind, "title_zh": STATE_ZH[kind], "note_zh": note, "causes": causes,
-           "verifier": VERSION if is_integrated(record) else "baseline"}
+           "verifier": record.get("verifier") if is_integrated(record) else "baseline"}
     sp = record.get("search_provider")
     if isinstance(sp, dict) and sp.get("benched"):
         out["search_benched"] = {k: str(v)[:200] for k, v in sp["benched"].items()}

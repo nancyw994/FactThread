@@ -201,7 +201,7 @@ class NoArmBConfiguration(unittest.TestCase):
     def test_judge_with_ids_has_exactly_one_production_call_site(self) -> None:
         hits = []
         for path in sorted((ROOT / "pipeline").glob("*.py")) + sorted((ROOT / "web").glob("*.py")):
-            if path.name.startswith("eval_") or path.name in ("evidence_ids.py", "evidence_reasoning.py", "integrated_verification.py"):  # evidence_reasoning: experimental, flag off, imported by no shipped module (tests/test_evidence_reasoning.py)
+            if path.name.startswith("eval_") or path.name in ("evidence_ids.py", "evidence_reasoning.py", "integrated_verification.py", "integrated_verification_candidate.py"):  # evidence_reasoning: experimental, flag off, imported by no shipped module (tests/test_evidence_reasoning.py)
                 # integrated_verification: experimental (FACTTHREAD_INTEGRATED_VERIFICATION, default off), imported by no shipped module (tests/test_integrated_verification.py)
                 continue
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):

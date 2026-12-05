@@ -155,7 +155,7 @@ class CompletedTests(Base):
         complete = T.Scripted(T.approx_supported)
         view, _s, _g = self.run_claim(T.QCLAIM, T.pages_quake(), complete)
         self.assertEqual(view["status"], "done", view.get("error"))
-        self.assertEqual(view["verifier"], integrated_product.VERSION)
+        self.assertEqual(view["verifier"], integrated_product.active_version())
         self.assertEqual(view["outcome"], "completed")
         a = view["assessment"]
         self.assertEqual((a["label"], a["workflow_state"], a["rule"]), ("supported", "completed", "IV1.1"))
