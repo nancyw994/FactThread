@@ -73,7 +73,7 @@ class Search:
 def packet_ids(user):
     """evidence_id -> source url, read from the model packet the judge would see."""
     srcs = dict(re.findall(r'"source_id": "(src_[0-9a-f]+)", "url": "([^"]+)"', user))
-    return {e: srcs.get(s) for e, s in re.findall(r'"evidence_id": "(ev_[0-9a-f]+)", "source_id": "(src_[0-9a-f]+)"', user)}
+    return {e: srcs.get(s) for e, s in re.findall(r'"evidence_id": "(ev_[0-9a-f]+|E[0-9]+)", "source_id": "(src_[0-9a-f]+)"', user)}
 
 
 def unit(uid, text, relation, ev, **kw):

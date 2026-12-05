@@ -13,6 +13,7 @@ All offline: synthetic pages / hits / replies, no network, no model."""
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -29,7 +30,10 @@ from network_guard import NoNetworkTestCase  # noqa: E402
 from private_data import private  # noqa: E402
 
 FIXTURES = Path.home() / ".factthread_local/alpha/evidence_retrieval/t240u/real_run2/records"
-VERSION_SPECIFIC = {"test_no_shipped_module_imports_the_integrated_path", "test_prompt_delta_applied_once_and_base_prompt_untouched"}
+VERSION_SPECIFIC = {"test_no_shipped_module_imports_the_integrated_path", "test_prompt_delta_applied_once_and_base_prompt_untouched",
+                    # 1.1 asserts the model sees system_prompt() verbatim; 1.1.1 shows it with evidence aliases
+                    # (see EvidenceAliasTests.test_model_sees_aliases_and_never_the_long_ids)
+                    "test_approximation_supported_with_diagnostic"}
 
 
 def _frozen_suite_on_candidate():
@@ -75,6 +79,94 @@ class CandidateIdentityTests(NoNetworkTestCase):
         self.assertFalse(C.enabled({}))
         with self.assertRaises(RuntimeError):
             C.verify({"claim": "x"}, None, search=lambda q, n: ([], None), fetch=lambda u: {}, complete=None, env={})
+
+
+# ------------------------------------------------------------------------------------------------ evidence aliases
+_REAL = re.compile(r"ev_[0-9a-f]{16}")
+
+
+def _cite(alias_or_id, verdict="supported"):
+    """A reply that cites one id for the earthquake claim (whatever string the 'model' wrote)."""
+    return T.reply(verdict, [T.unit("U1", "Quakeland has a magnitude 8 earthquake every 14 years on average", verdict,
+                                    [alias_or_id], kind="number", consistency="approximate", material_difference=False,
+                                    note="13 vs 14 years")], [alias_or_id],
+                   {"approximation": ["catalog gives every 13 years; claim says 14 on average"]})
+
+
+class EvidenceAliasTests(NoNetworkTestCase):
+    def _official_alias(self, user):
+        return next(e for e, u in T.packet_ids(user).items() if u == T.OFFICIAL)
+
+    def test_alias_table_is_deterministic_and_exact(self):
+        spans = [{"evidence_id": "ev_27ce93aa9e91e1e4"}, {"evidence_id": "ev_1111111111111111"}]
+        a = C.EvidenceAliases(spans)
+        self.assertEqual(a.to_real, {"E1": "ev_27ce93aa9e91e1e4", "E2": "ev_1111111111111111"})
+        self.assertEqual(C.EvidenceAliases(spans).to_real, a.to_real)                       # same packet, same table
+        self.assertEqual(a.hide('x "ev_1111111111111111" y ev_2222222222222222'), 'x "E2" y E3')  # others appended
+        for ok, real in (("E1", "ev_27ce93aa9e91e1e4"), (" e1 ", "ev_27ce93aa9e91e1e4"), ("e2", "ev_1111111111111111")):
+            self.assertEqual(a.resolve(ok), real)
+        for bad in ("E01", "E 1", "E9", "1", "ev_27ce93aa9e1e4", "ev_27ce93aa9e91e1e", "E1,E2", "", None, 1):
+            self.assertEqual(a.resolve(bad), bad)                                           # never guessed or fuzzy-matched
+
+    def test_restore_maps_only_evidence_id_fields(self):
+        a = C.EvidenceAliases([{"evidence_id": "ev_1111111111111111"}])
+        raw = 'Sure: {"evidence_ids": ["E1", " e1", "E7"], "note": "E1", "verification_units": [{"evidence_ids": ["E1"]}],' \
+              ' "refs": [{"evidence_id": "E1"}]} done'
+        out = C.EvidenceAliases.restore(a, raw)
+        body = json.loads(out[out.index("{"): out.rindex("}") + 1])
+        self.assertEqual(body["evidence_ids"], ["ev_1111111111111111", "ev_1111111111111111", "E7"])
+        self.assertEqual(body["note"], "E1")
+        self.assertEqual(body["verification_units"][0]["evidence_ids"], ["ev_1111111111111111"])
+        self.assertEqual(body["refs"][0]["evidence_id"], "ev_1111111111111111")
+        self.assertTrue(out.startswith("Sure: ") and out.endswith(" done"))
+        self.assertEqual(a.restore("not json {"), "not json {")
+
+    def test_model_sees_aliases_and_never_the_long_ids(self):
+        c = T.Scripted(T.approx_supported)
+        out, _s, _f = run_c(T.QCLAIM, T.pages_quake(), c)
+        self.assertEqual(out["label"], "supported", out["verification"]["adjudication"]["reasons"])
+        self.assertEqual(c.calls[0]["system"], C.alias_system_prompt(C.system_prompt()))
+        self.assertIn("short aliases (E1, E2, ...)", c.calls[0]["system"])
+        self.assertNotIn('"ev_..."', c.calls[0]["system"])
+        for call in c.calls:
+            self.assertEqual(_REAL.findall(call["user"]), [], "a long evidence id leaked to the model")
+            self.assertTrue(re.search(r'"evidence_id": "E1"', call["user"]))
+        self.assertTrue(all(_REAL.fullmatch(e) for e in out["verification"]["established_evidence_ids"]))
+        self.assertEqual(C.system_prompt(), frozen.system_prompt())          # the recorded 1.1 prompt is unchanged
+
+    def test_smoke_case_truncated_id_is_still_rejected(self):
+        # t245u smoke claim 1: the model cited ev_27ce93aa9e1e4 for ev_27ce93aa9e91e1e4. Reproduce that shape against
+        # this packet: the real id with characters dropped (and the real id itself is never shown to the model).
+        ok, _s, _f = run_c(T.QCLAIM, T.pages_quake(), T.Scripted(T.approx_supported))
+        real = ok["verification"]["established_evidence_ids"][0]
+        truncated = real[:13] + real[15:]                       # same shape as the smoke failure: 13 hex digits kept
+        self.assertNotEqual(truncated, real)
+        for wrong in (truncated, real[:-1], real.upper()[:-2]):
+            c = T.Scripted(lambda by_url, w=wrong: _cite(w), lambda by_url, w=wrong: _cite(w), lambda by_url, w=wrong: _cite(w))
+            out, _s, _f = run_c(T.QCLAIM, T.pages_quake(), c)
+            self.assertEqual(out["verification"]["outcome"]["status"], "execution_failure", wrong)
+            self.assertNotEqual(out["label"], "supported")
+
+    def test_unknown_alias_is_a_validation_failure(self):
+        for wrong in ("E99", "E0", "E-1", "Evidence 1"):
+            c = T.Scripted(lambda by_url, w=wrong: _cite(w), lambda by_url, w=wrong: _cite(w), lambda by_url, w=wrong: _cite(w))
+            out, _s, _f = run_c(T.QCLAIM, T.pages_quake(), c)
+            self.assertEqual(out["verification"]["outcome"]["status"], "execution_failure", wrong)
+
+    def test_alias_with_whitespace_or_case_is_accepted_and_quotes_stay_exact(self):
+        def lower(by_url):
+            return _cite(" " + by_url[T.OFFICIAL][0].lower() + " ")
+        c = T.Scripted(lower)
+        out, _s, _f = run_c(T.QCLAIM, T.pages_quake(), c)
+        self.assertEqual(out["verification"]["outcome"]["status"], "completed")
+        self.assertEqual(out["label"], "supported")
+        cited = out["verification"]["established_evidence_ids"]
+        self.assertTrue(cited and all(_REAL.fullmatch(e) for e in cited))     # the alias resolved to the real id
+        pages = T.pages_quake()
+        spans = [sp for sp in out["evidence"] if sp["evidence_id"] in cited]
+        self.assertEqual(len(spans), len(cited))
+        for sp in spans:                                         # quotes still come from the fetched text, verbatim
+            self.assertIn(sp["quote"], pages[sp["url"]][1])
 
 
 # ------------------------------------------------------------------------------------------------ (a) schema

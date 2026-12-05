@@ -875,22 +875,99 @@ def guidance(claim: str, plan: Mapping[str, Any] | None, state: "VerificationSta
     return f"{GUIDANCE_BEGIN}\n{json.dumps(g, ensure_ascii=False)}\n{GUIDANCE_END}"
 
 
+# 1.1.1 evidence aliases (t245u retest fix): the model sees short per-call aliases E1, E2, ... instead of the 16-hex
+# ev_ ids, which it copied wrongly in the live smoke test (ev_27ce93aa9e1e4 for ev_27ce93aa9e91e1e4). Code maps them
+# back before the shipped Evidence-ID validation: an alias resolves only on an exact match after trimming and ignoring
+# case; anything else is left as written, so an unknown or mangled id still fails validation exactly as before.
+EVIDENCE_ALIAS_VERSION = "evidence-aliases-1"
+_REAL_ID = re.compile(r"\bev_[0-9a-f]{16}\b")
+_ALIAS_NOTE = ("\n- Evidence ids in this request are short aliases (E1, E2, ...). Cite them exactly as listed; an id that "
+               "is not listed is rejected.")
+
+
+class EvidenceAliases:
+    """Deterministic alias table for one judge call: packet order first (``rd['spans']``), then any other real id in
+    the prompt in order of appearance (e.g. previously established units). Stable across that call's repairs."""
+
+    def __init__(self, spans: list[Mapping[str, Any]] | None = None):
+        self.to_alias: dict[str, str] = {}
+        self.to_real: dict[str, str] = {}
+        for sp in spans or []:
+            self._add(str(sp.get("evidence_id") or ""))
+
+    def _add(self, real: str) -> str:
+        if real and real not in self.to_alias:
+            alias = f"E{len(self.to_alias) + 1}"
+            self.to_alias[real], self.to_real[alias] = alias, real
+        return self.to_alias.get(real, real)
+
+    def hide(self, text: str) -> str:
+        """Every real ev_ id in ``text`` replaced by its alias."""
+        return _REAL_ID.sub(lambda m: self._add(m.group(0)), text)
+
+    def resolve(self, value: Any) -> Any:
+        """The real id for an exact alias (trimmed, case-insensitive); any other value unchanged (not guessed)."""
+        if isinstance(value, str):
+            return self.to_real.get(value.strip().upper(), value)
+        return value
+
+    def _walk(self, obj: Any, key: str | None = None) -> Any:
+        if isinstance(obj, dict):
+            return {k: self._walk(v, k) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [self.resolve(v) if key == "evidence_ids" else self._walk(v, key) for v in obj]
+        if key == "evidence_id":
+            return self.resolve(obj)
+        return obj
+
+    def restore(self, raw: Any) -> Any:
+        """The reply with aliases under ``evidence_id`` / ``evidence_ids`` keys mapped back to real ids. A reply that is
+        not parseable JSON is returned unchanged (the shipped validator rejects it as before)."""
+        if not isinstance(raw, str) or "{" not in raw or "}" not in raw or raw.rindex("}") < raw.index("{"):
+            return raw
+        i, j = raw.index("{"), raw.rindex("}") + 1
+        try:
+            parsed = json.loads(raw[i:j])
+        except ValueError:
+            return raw
+        return raw[:i] + json.dumps(self._walk(parsed), ensure_ascii=False) + raw[j:]
+
+
+def alias_system_prompt(text: str) -> str:
+    """The integrated system prompt with the schema's ``ev_...`` examples shown as aliases plus the alias note."""
+    text = text.replace('["ev_..."]', '["E1"]')
+    marker = "\n\nReturn only JSON:\n"
+    if text.count(marker) != 1:
+        raise evidence_ids.EvidenceIdError("alias note target not found exactly once")
+    return text.replace(marker, _ALIAS_NOTE + marker)
+
+
 class GuidedComplete:
     """Wraps the injected ``complete``: the integrated system prompt and the guidance block are used instead of the
-    Evidence-ID judge's process-env prompt; every request is recorded (prompts' hashes, raw reply)."""
+    Evidence-ID judge's process-env prompt; evidence ids are shown as aliases and mapped back (``EvidenceAliases``);
+    every request is recorded (prompts' hashes, the model's raw reply and the restored reply)."""
 
-    def __init__(self, complete: Callable[[str, str], str], guidance_text: str):
+    def __init__(self, complete: Callable[[str, str], str], guidance_text: str,
+                 aliases: "EvidenceAliases | None" = None):
         self.complete, self.guidance = complete, guidance_text
+        self.aliases = aliases
         self.requests: list[dict[str, Any]] = []
 
     def __call__(self, system: str, user: str) -> str:
         sysp = system_prompt()
         prompt = user + "\n\n" + self.guidance
+        if self.aliases is not None:
+            sysp, prompt = alias_system_prompt(sysp), self.aliases.hide(prompt)
         raw = self.complete(sysp, prompt)
-        self.requests.append({"system_sha256": _sha(sysp), "system_chars": len(sysp), "user_sha256": _sha(prompt),
-                              "user_chars": len(prompt), "replaced_system_sha256": _sha(system), "raw_reply": raw,
-                              "reservation": er.reservation(len(sysp), len(prompt))})
-        return raw
+        restored = self.aliases.restore(raw) if self.aliases is not None else raw
+        entry = {"system_sha256": _sha(sysp), "system_chars": len(sysp), "user_sha256": _sha(prompt),
+                 "user_chars": len(prompt), "replaced_system_sha256": _sha(system), "raw_reply": raw,
+                 "reservation": er.reservation(len(sysp), len(prompt))}
+        if self.aliases is not None:
+            entry.update(evidence_aliases=EVIDENCE_ALIAS_VERSION, restored_reply=restored,
+                         alias_table=dict(self.aliases.to_real))
+        self.requests.append(entry)
+        return restored
 
 
 def _sha(t: str) -> str:
@@ -943,7 +1020,7 @@ def judge(claim_id: str, claim: str, rd: Mapping[str, Any], complete: Callable[[
         return {"status": "not_available", "reason": "no evidence packet (nothing readable)"}
     if complete is None:
         return {"status": "not_available", "reason": "no judge adapter; no semantic judgment invented"}
-    guided = GuidedComplete(complete, guidance_text)
+    guided = GuidedComplete(complete, guidance_text, EvidenceAliases(rd["spans"]))
     row = er._row(claim_id, claim, rd)
     judged = evidence_ids.judge_with_ids(row, dict(rd["bodies"]), complete=guided, pages=rd["page_meta"], max_repairs=max_repairs)
     refs = judged.get("evidence_refs") or []
