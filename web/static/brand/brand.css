@@ -1,0 +1,69 @@
+/* FactThread brand layer for web/chat.html (linked after the page's own <style>, so it only overrides tokens).
+   Palette: teal #347C70, deep teal #24554D, cream #F8F6F0, text #242B29, white #FFFFFF.
+   Verification-status colours (the green, red and amber tokens and the verdict pill and state rules) are NOT touched here. */
+:root {
+  --ft-teal: #347C70; --ft-teal-deep: #24554D; --ft-cream: #F8F6F0; --ft-ink: #242B29;
+  --ft-logo: url("/static/brand/logo.svg");
+  --bg: var(--ft-cream); --ink: var(--ft-ink);
+  --accent: var(--ft-teal); --accent-ink: #ffffff; --side: var(--ft-teal-deep);
+  --info: #155eef;               /* the former blue accent, kept for "running" and "clarification needed" so brand teal never reads as a status */
+}
+:root { --ft-ui-mark: var(--ft-teal); }   /* symbol colour on the page background */
+:root[data-theme="dark"] { --accent: #6fc0ae; --accent-ink: #0b0f17; --info: #6b9bff; --ft-ui-mark: #ffffff; }   /* white symbol on dark: brand teal is only 3.5:1 there */
+
+/* The one logo component: a mask of logo.svg filled with a CSS colour (size: --s, colour: --ft-mark). */
+.ft-mark { display: inline-block; flex: none; width: var(--s, 1.5rem); height: var(--s, 1.5rem); background-color: var(--ft-mark, var(--ft-ui-mark));
+  -webkit-mask: var(--ft-logo) center / contain no-repeat; mask: var(--ft-logo) center / contain no-repeat; }
+
+/* Sidebar header: symbol + wordmark; collapsed: symbol only. */
+.ft-brand { display: flex; align-items: center; gap: 0.55rem; margin: 0.2rem 0.2rem 0; }
+.ft-brand .ft-mark { --s: 1.6rem; --ft-mark: #ffffff; }
+.ft-brand h1 { flex: 1; margin: 0; }
+#side .tag { opacity: 0.8; }
+#side .foot { opacity: 0.78; }
+.ft-brand button { background: none; border: 0; color: inherit; opacity: 0.75; cursor: pointer; border-radius: 6px; padding: 0.2rem 0.4rem; font-size: 1rem; line-height: 1; }
+.ft-brand button:hover { opacity: 1; background: #ffffff22; }
+#side:focus-within button, .ft-brand button:focus-visible { outline-color: #ffffff; }
+@media (min-width: 761px) {
+  #side { transition: width 0.15s; }
+  body.ft-collapsed #side { width: 3.6rem; align-items: center; padding-left: 0.4rem; padding-right: 0.4rem; }
+  body.ft-collapsed .ft-brand { flex-direction: column; margin: 0.2rem 0; gap: 0.5rem; }
+  body.ft-collapsed .ft-brand h1, body.ft-collapsed #side .tag, body.ft-collapsed #find, body.ft-collapsed #history, body.ft-collapsed #side .foot { display: none; }
+  body.ft-collapsed #side button.new { font-size: 0; padding: 0.3rem 0.6rem; text-align: center; }
+  body.ft-collapsed #side button.new::before { content: "+"; font-size: 1.2rem; line-height: 1; }
+}
+@media (max-width: 760px) { #ft-collapse { display: none; } }   /* on mobile the sidebar is a drawer, not a rail */
+
+/* Welcome screen hero (inserted above the empty-state text by brand.js). */
+.ft-hero { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; margin-bottom: 1.4rem; }
+.ft-hero .ft-mark { --s: 3.25rem; }
+.ft-hero-name { font-family: Georgia, "Times New Roman", serif; font-size: 1.7rem; font-weight: 700; color: var(--ink); letter-spacing: 0.005em; }
+.ft-hero-tag { color: var(--muted); font-size: 0.98rem; }
+.empty { margin-top: 9vh; }
+
+/* Assistant avatar: the compact symbol, drawn by CSS so no per-message markup is needed. */
+.msg.assistant { position: relative; padding-left: 3rem; }
+.msg.assistant::before { content: ""; position: absolute; left: 0.85rem; top: 0.95rem; width: 1.4rem; height: 1.4rem; background-color: var(--ft-ui-mark);
+  -webkit-mask: var(--ft-logo) center / contain no-repeat; mask: var(--ft-logo) center / contain no-repeat; }
+/* Verification in progress: the avatar breathes (opacity only). Off for prefers-reduced-motion. */
+.msg.assistant:has(.chip.running)::before { animation: ft-breathe 1.8s ease-in-out infinite; }
+@keyframes ft-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .msg.assistant:has(.chip.running)::before { animation: none; } }
+
+/* Status colours stay separate from the brand teal. */
+.chip.running { color: var(--info); border-color: var(--info); }
+.state.clarification_required { border-color: var(--info); }
+
+/* Mobile: symbol next to the title in the top bar; smaller avatar. */
+@media (max-width: 760px) {
+  #bar::before { content: ""; order: 1; width: 1.3rem; height: 1.3rem; flex: none; background-color: var(--ft-ui-mark);
+    -webkit-mask: var(--ft-logo) center / contain no-repeat; mask: var(--ft-logo) center / contain no-repeat; }
+  #menu { order: 0; } #bar .grow { order: 2; } #theme { order: 3; }
+  .msg.assistant { padding-left: 2.35rem; }
+  .msg.assistant::before { left: 0.6rem; top: 0.85rem; width: 1.15rem; height: 1.15rem; }
+  .ft-hero .ft-mark { --s: 2.75rem; }
+  .ft-hero-name { font-size: 1.45rem; }
+  /* pre-existing overflow at 390px (composer hint row was 521px wide): let the row wrap */
+  #composer .row { flex-wrap: wrap; }
+  #composer .row span.hint { flex: 1 1 100%; order: 9; }
+}
