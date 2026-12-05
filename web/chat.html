@@ -3,7 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FactThread · Conversational fact-check</title>
+  <title>FactThread</title>
+  <!-- brand:begin head -->
+  <link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">
+  <link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
+  <meta name="theme-color" content="#24554D">
+  <!-- brand:end head -->
   <style>
     :root {
       --bg: #f8f6f1; --panel: #ffffff; --ink: #101828; --muted: #667085; --line: #eaecf0;
@@ -106,11 +111,16 @@
       #menu { display: inline-block; }
     }
   </style>
+  <!-- brand:begin css -->
+  <link rel="stylesheet" href="/static/brand/brand.css">
+  <!-- brand:end css -->
 </head>
 <body>
   <nav id="side" aria-label="History">
-    <h1>FactThread</h1>
-    <div class="tag">Question anything. Verify everything.</div>
+    <!-- brand:begin sidebar-header -->
+    <div class="ft-brand"><span class="ft-mark" aria-hidden="true"></span><h1>FactThread</h1><button id="ft-collapse" type="button" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">&laquo;</button></div>
+    <div class="tag">Follow the evidence.</div>
+    <!-- brand:end sidebar-header -->
     <button class="new" id="new" type="button">+ New check</button>
     <input type="search" id="find" placeholder="Search history" aria-label="Search history">
     <ul id="history"></ul>
@@ -661,5 +671,8 @@
   importServerHistory();
 })();
 </script>
+<!-- brand:begin js -->
+<script src="/static/brand/brand.js"></script>
+<!-- brand:end js -->
 </body>
 </html>

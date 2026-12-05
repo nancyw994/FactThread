@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 sys.path.insert(0, str(WEB))
 
 import acquire_url  # noqa: E402
+import brand_assets  # noqa: E402
 import cancellation  # noqa: E402
 import store as run_store  # noqa: E402
 import article_text  # noqa: E402
@@ -1947,6 +1948,9 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 return self._send(200, body, "text/html; charset=utf-8")
             if path == "/chat":
                 return self._send(200, CHAT_PAGE.read_bytes(), "text/html; charset=utf-8")
+            brand = brand_assets.lookup(path)   # brand: logo, favicon, brand.css/js (static, no data)
+            if brand is not None:
+                return self._send(200, brand[0], brand[1])
             if path in {"/unified", "/api/unified/state"} and _unified_on():
                 if path == "/unified":
                     return self._send(200, UNIFIED_PAGE.read_bytes(), "text/html; charset=utf-8")
