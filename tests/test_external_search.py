@@ -337,7 +337,9 @@ class DefaultsUnchangedTests(NoNetworkTestCase):
               "pipeline/search_evidence.py": "f4b18b2bb1ff0842a3d4c50b669d5247d5622ba7",
               "pipeline/judge_evidence.py": "fca71fe7f805e6b1319e3e0bc80ef748e928647f",
               "pipeline/lib.py": "86a38ca64a0750562d8f43b59d18377f20a27edb",
-              "pipeline/scheduler.py": "4eb0d9770580c729608e9c569663c4e2d53c21e4",
+              # scheduler.py: the freeze blob 4eb0d977... plus one reviewed fix (Outcome.public() no longer deep-copies the
+              # provider's exception, which raised a TypeError on a connection error and left the ledger entry in_flight)
+              "pipeline/scheduler.py": "1bd421c02f4fe00a47aed8524c9ba215283f2c75",
               "scripts/llm_client.py": "bdd05e1658c4e78241866b3ff06221ec1f8339fd"}
 
     def test_nothing_uses_tavily_unless_the_provider_flag_is_set(self):

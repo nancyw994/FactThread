@@ -67,6 +67,21 @@ FORBIDDEN_ENV = ("FACTTHREAD_ADAPTIVE_READING", "FACTTHREAD_ALLOW_PAID", "FACTTH
                  "FACTTHREAD_NO_RELEVANT_PASSAGE", "FACTTHREAD_COMPOUND_POLICY", "FACTTHREAD_PROVENANCE_VERDICTS")
 
 
+MAX_CONSECUTIVE_EXECUTION_FAILURES = 2
+
+
+def cause_chain(exc: BaseException) -> str:
+    """Exception types along __cause__/__context__ (names only), so a wrapped failure shows its root."""
+    names: list[str] = []
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen and len(names) < 8:
+        seen.add(id(cur))
+        names.append(type(cur).__name__)
+        cur = cur.__cause__ or cur.__context__
+    return " <- ".join(names)
+
+
 class EvalBudgetExceeded(RuntimeError):
     """The evaluation's own cap on model requests is used up; nothing was sent."""
 
@@ -292,6 +307,7 @@ def run_eval(claims: list[Mapping[str, Any]], *, shared: Any, getter: EvalGetter
     rows: list[dict[str, Any]] = []
     records: dict[str, Any] = {}
     halted: str | None = None
+    failures = 0
     for claim in claims:
         for arm in ARMS:
             base = {"slot_id": claim["slot_id"], "arm": arm, "input_type": claim["input_type"], "gold": claim["gold"]}
@@ -313,7 +329,7 @@ def run_eval(claims: list[Mapping[str, Any]], *, shared: Any, getter: EvalGetter
                 res = {"record": None, "category": "not_run", "label": None, "causes": [halted]}
             except Exception as exc:  # noqa: BLE001 - one claim's crash is an execution_failure row, never a label
                 res = {"record": None, "category": "execution_failure", "label": None,
-                       "causes": [f"exception: {type(exc).__name__}: {str(exc)[:300]}"]}
+                       "causes": [f"exception: {type(exc).__name__}: {str(exc)[:300]}", f"chain: {cause_chain(exc)}"]}
             outs: dict[str, int] = {}
             for c in scope.calls:
                 outs[c["outcome"]] = outs.get(c["outcome"], 0) + 1
@@ -328,6 +344,13 @@ def run_eval(claims: list[Mapping[str, Any]], *, shared: Any, getter: EvalGetter
             stopped = stop_check() if stop_check else None
             if stopped and not halted:
                 halted = f"stopped: {stopped}"
+            if not halted and getattr(shared, "benched", None):
+                halted = "stopped: the search backend is benched (" + "; ".join(f"{k}: {v}" for k, v in shared.benched.items()) + \
+                         "); the comparison needs the same working search for both arms, so no more model requests are spent"
+            failures = failures + 1 if row["category"] == "execution_failure" else 0
+            if not halted and failures >= MAX_CONSECUTIVE_EXECUTION_FAILURES:
+                halted = (f"stopped: {failures} execution failures in a row; a systemic fault (network, provider or code) is "
+                          "more likely than bad claims, so no more model requests are spent")
     return {"rows": rows, "records": records, "scores": score(rows), "halted": halted, "model_requests_total": counted.total}
 
 
@@ -550,6 +573,17 @@ def _execute(args: argparse.Namespace, mode: str, run_id: str, out_dir: Path, cl
             print(f"REFUSED: {exc}", file=sys.stderr)                              # TAVILY_API_KEY missing: nothing was sent or read
             return 2
         secrets.append(shared._key)
+        # 1b. a name lookup for each host (no request is sent): an offline machine would burn model requests on failures
+        import socket
+        from urllib.parse import urlparse
+
+        import llm_client
+        for host in (urlparse(xs.ENDPOINT).hostname, urlparse(llm_client.CEREBRAS_BASE_URL).hostname):
+            try:
+                socket.getaddrinfo(host, 443)
+            except OSError as exc:
+                print(f"REFUSED: cannot resolve {host} ({exc}); the network is down, nothing was sent", file=sys.stderr)
+                return 2
         # 2. the model: key file, scheduler configuration (caps raised by configuration only), shipped adapter
         key = load_cerebras_key(args.cerebras_key_file)
         secrets.append(key)

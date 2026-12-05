@@ -223,6 +223,47 @@ class RunTests(Base):
             self.assertIn(r["category"], ("execution_failure", "no_evidence_acquired"))
             self.assertIsNone(r["label"])
 
+    def test_a_benched_search_backend_stops_the_run_before_more_model_requests(self):
+        import urllib.error
+
+        def offline(url, headers, body, timeout):
+            raise urllib.error.URLError(OSError(8, "nodename nor servname provided, or not known"))
+
+        shared = xs.ExternalSearch("tavily", http_post=offline, api_key="mock-key-123",
+                                   ledger=xs.TavilyLedger(self.root / "t3.json", 200, "t"))
+        getter = ev.EvalGetter(self.claims, ev.mock_fallback(self.claims), "mock")
+        counted = ev.CountedComplete(ev.MockComplete(), 50)
+        res = ev.run_eval(self.claims, shared=shared, getter=getter, counted=counted, work=self.root,
+                          sleeper=lambda s: None, progress=lambda m: None)
+        self.assertIn("benched", res["halted"])
+        cats = [r["category"] for r in res["rows"]]
+        self.assertGreater(cats.count("not_run"), 0)
+        self.assertEqual(cats.count("not_run"), len(cats) - cats.index("not_run"))      # everything after the bench is not_run
+
+    def test_two_execution_failures_in_a_row_stop_the_run(self):
+        http = ev.MockTavilyHttp()
+        shared = xs.ExternalSearch("tavily", http_post=http, api_key="mock-key-123",
+                                   ledger=xs.TavilyLedger(self.root / "t4.json", 200, "t"))
+        getter = ev.EvalGetter(self.claims, ev.mock_fallback(self.claims), "mock")
+
+        def boom(system, user):
+            raise ValueError("provider exploded")
+
+        res = ev.run_eval(self.claims, shared=shared, getter=getter, counted=ev.CountedComplete(boom, 50), work=self.root,
+                          sleeper=lambda s: None, progress=lambda m: None)
+        cats = [r["category"] for r in res["rows"]]
+        self.assertIn("execution failures in a row", res["halted"])
+        self.assertEqual(cats.count("not_run"), len(cats) - 2)
+
+    def test_cause_chain_names_the_root_exception(self):
+        try:
+            try:
+                raise OSError("dns")
+            except OSError as inner:
+                raise RuntimeError("wrapped") from inner
+        except RuntimeError as exc:
+            self.assertEqual(ev.cause_chain(exc), "RuntimeError <- OSError")
+
 
 class MainTests(Base):
     def test_dry_run_prints_the_plan_uses_mocks_and_writes_outside_the_real_ledgers(self):
