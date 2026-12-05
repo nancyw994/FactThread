@@ -322,5 +322,76 @@ class ProtectionTests(Base):
         self.assertNotIn("raw_reply", text)
 
 
+class ReuseOnlyCompletedRunsTests(Base):
+    """t245u: resubmitting the same claim text reuses an earlier run ONLY when that run completed; a failed run
+    (search unavailable, no evidence acquired, execution failure, judge not run ...) is checked again, fresh."""
+
+    def test_completed_run_rule(self):
+        done = {"integrated": {"outcome": {"status": "completed"}}}
+        self.assertTrue(check_server._completed_run(done))
+        for st in ("execution_failure", "no_evidence_acquired", "clarification_required", None):
+            self.assertFalse(check_server._completed_run({"integrated": {"outcome": {"status": st}}, "judge_status": "completed"}), st)
+        self.assertTrue(check_server._completed_run({"judge_status": "completed"}))
+        for js in ("not_run", "failed", "rate_limited", None):
+            self.assertFalse(check_server._completed_run({"judge_status": js, "search_status": "search_unavailable",
+                                                          "fetches": [{"url": "x"}]}), js)
+
+    def test_a_failed_run_is_not_reused_and_a_fresh_run_completes(self):
+        def forged(_by_url):
+            return T.reply("supported", [T.unit("U1", T.QCLAIM, "supported", ["ev_0000000000000000"])], ["ev_0000000000000000"])
+        complete = T.Scripted(forged, forged)
+        with Server(T.Search(pages=T.pages_quake()), Getter(T.pages_quake()), complete) as s:
+            first = s.wait(s.check(T.QCLAIM)["id"])
+            self.assertEqual(first["outcome"], "execution_failure")
+            n = len(complete.calls)
+            complete.script = complete.script[:n] + [T.approx_supported, T.approx_supported]   # the model now answers well
+            again = s.check(T.QCLAIM)
+            self.assertNotEqual(again["id"], first["id"])              # a new run, not the failed one
+            self.assertFalse(again.get("reused"))
+            second = s.wait(again["id"])
+            self.assertEqual((second["outcome"], second["verdict"]), ("completed", "supported"))
+            self.assertGreater(len(complete.calls), n)
+            third = s.check(T.QCLAIM)                                 # now a completed run exists: reused
+            self.assertEqual(third["id"], again["id"])
+            self.assertTrue(third.get("reused"))
+
+    def test_no_evidence_acquired_is_checked_again(self):
+        def search(q, limit):
+            return [{"title": "gone", "url": "https://gone.example/x", "quote": ""}], None
+        with Server(search, Getter({}), T.Scripted()) as s:
+            first = s.wait(s.check(T.QCLAIM)["id"])
+            self.assertEqual(first["outcome"], "no_evidence_acquired")
+            again = s.check(T.QCLAIM)
+            self.assertNotEqual(again["id"], first["id"])
+            self.assertFalse(again.get("reused"))
+            s.wait(again["id"])
+
+    def test_search_unavailable_is_checked_again(self):
+        def search(q, limit):
+            return [], "search unavailable: name resolution failed (DNS)"
+        with Server(search, Getter({}), T.Scripted()) as s:
+            first = s.wait(s.check(T.QCLAIM)["id"])
+            self.assertIsNone(first["verdict"])
+            again = s.check(T.QCLAIM)
+            self.assertNotEqual(again["id"], first["id"])
+            s.wait(again["id"])
+
+
+class BaselineReuseTests(unittest.TestCase):
+    """Default (flag off) baseline path: a run whose search failed is checked again, not shown again."""
+
+    def test_baseline_search_failure_is_not_reused(self):
+        with mock.patch.dict(os.environ, {UI: "off", ALG: "off"}):
+            def search(q, limit=5):
+                return [], "search unavailable: name resolution failed (DNS)"
+            with Server(search, Getter({}), T.Scripted()) as s:
+                first = s.wait(s.check(T.QCLAIM)["id"])
+                self.assertIsNone(first.get("verdict"))
+                again = s.check(T.QCLAIM)
+                self.assertNotEqual(again["id"], first["id"])
+                self.assertFalse(again.get("reused"))
+                s.wait(again["id"])
+
+
 if __name__ == "__main__":
     unittest.main()

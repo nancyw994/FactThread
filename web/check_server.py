@@ -27,7 +27,7 @@ import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 from urllib.parse import parse_qs, urlparse, urlsplit, urlunsplit
 
 WEB = Path(__file__).resolve().parent
@@ -612,15 +612,16 @@ class App:
         if conversation_id and not self.store.get_conversation(conversation_id):
             raise KeyError(conversation_id)
         with self.lock:
-            existing = next(
-                (
-                    job for job in self.jobs.values()
-                    if job["claim"] == text and job.get("pipeline") and job.get("kind", "check") == "check"
-                    and job["status"] in {"done", "running"} and _job_mode(job) == run_mode
-                    and self._mine("run", job["id"], owner)
-                ),
-                None,
-            )
+            same = [
+                job for job in self.jobs.values()
+                if job["claim"] == text and job.get("pipeline") and job.get("kind", "check") == "check"
+                and job["status"] in {"done", "running"} and _job_mode(job) == run_mode
+                and self._mine("run", job["id"], owner)
+            ]
+            # t245u: prefer the newest completed (or still running) run of this claim over an older failed one
+            existing = next((job for job in reversed(same) if job["status"] == "running"
+                             or _completed_run(((job.get("pipeline") or {}).get("claims") or [{}])[0])),
+                            same[0] if same else None)
         if existing and existing["status"] not in ACTIVE:
             record = existing["pipeline"]["claims"][0]
             self._apply_shared_cooldown(record)
@@ -636,7 +637,10 @@ class App:
                     return _reused(self.snapshot(existing["id"]))
                 if self._view(record, existing.get("pipeline")).get("can_continue"):
                     return _reused(self.continue_job(existing["id"]))
-                return _reused(self.snapshot(existing["id"]))
+                if _completed_run(record):
+                    return _reused(self.snapshot(existing["id"]))
+                # t245u: an earlier run that FAILED (search unavailable, no evidence acquired, execution failure, a
+                # judge that never ran ...) is never shown again as the answer: fall through to a fresh run.
         # A cancelled or interrupted earlier run of the same claim: start again from its last
         # *saved* state (never from the partial work of the stopped run).
         with self.lock:
@@ -1512,6 +1516,17 @@ def _followup_summary(view: dict[str, Any], *, stale: bool = False) -> dict[str,
         "reuse": view.get("reuse") or [], "citations": citations, "evidence_scope": view.get("evidence_scope"),
         "upload": view.get("upload"), "status_note": view.get("status_note"), "can_cancel": bool(view.get("can_cancel")),
     }
+
+
+def _completed_run(record: Mapping[str, Any]) -> bool:
+    """A run that reached a conclusion and may be reused for the same claim text: an Integrated record whose outcome is
+    ``completed`` (supported / refuted / insufficient_evidence as a finished judgment), or a baseline record whose judge
+    completed. Everything else (search_unavailable, no_evidence_acquired, execution_failure, clarification_required,
+    judge not run / failed / rate limited) is a failed or unfinished run and is checked again."""
+    integrated = record.get("integrated")
+    if isinstance(integrated, Mapping):
+        return (integrated.get("outcome") or {}).get("status") == "completed"
+    return record.get("judge_status") == "completed"
 
 
 def _reused(view: dict[str, Any]) -> dict[str, Any]:
