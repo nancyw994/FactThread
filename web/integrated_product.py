@@ -191,8 +191,59 @@ def run(app: Any, job: Mapping[str, Any], *, plan_overrides: Mapping[str, Any] |
         record = _failed_record(skeleton, pages, search, exc, budget, version=iv.VERSION)
     else:
         record = to_record(out, skeleton, pages)
+        if input_source_url or (job.get("meta") or {}).get("article_context"):
+            _apply_article_scope(record, str((job.get("meta") or {}).get("verification_scope") or "general"))
     return {"pipeline_version": iv.VERSION, "verifier": iv.VERSION, "paid_fallback": bool(app.allow_paid),
             "openrouter_fallback": bool(app.allow_openrouter), "claims": [record]}
+
+
+def _apply_article_scope(record: dict[str, Any], scope: str) -> None:
+    """Report source match and corroboration separately, using existing per-unit provenance."""
+    integ = record.get("integrated") or {}
+    verification = integ.get("verification") or {}
+    rows = {s.get("source_id"): s for s in verification.get("sources") or []}
+    suff = verification.get("unit_sufficiency") or {}
+    units = verification.get("units") or {}
+    material_suff = {uid: item for uid, item in suff.items() if not isinstance(units.get(uid), dict) or units[uid].get("material") is not False}
+    cited = [rows[sid] for unit in material_suff.values() for sid in unit.get("direct_sources") or [] if sid in rows]
+    input_groups = {row.get("group") for row in rows.values() if row.get("is_input") and row.get("group")}
+    def independent_of_input(row: Mapping[str, Any]) -> bool:
+        return bool(not row.get("is_input") and not row.get("republishes_original")
+                    and row.get("class") != "republication" and row.get("group") not in input_groups)
+    independent = {row.get("group") or row.get("reg_host") for row in cited if independent_of_input(row)}
+    independent.discard(None)
+    per_unit = []
+    for unit in material_suff.values():
+        direct = [rows[sid] for sid in unit.get("direct_sources") or [] if sid in rows]
+        per_unit.append(any(independent_of_input(row) for row in direct))
+    input_cited = any(row.get("is_input") for row in cited)
+    all_independent = bool(per_unit) and all(per_unit)
+    source_match = bool(material_suff) and all(
+        any(rows.get(sid, {}).get("is_input") for sid in item.get("direct_sources") or [])
+        and isinstance(units.get(uid), dict) and units[uid].get("relation") == "supported"
+        and units[uid].get("consistency") not in {"scope_differs", "not_addressed"}
+        for uid, item in material_suff.items())
+    record["scope_diagnostics"] = {
+        "requested_scope": scope, "input_source_cited": input_cited,
+        "source_statement": "supported_by_cited_input" if source_match else "not_established",
+        "primary_evidence": "not_established", "authority_scope": "not_established",
+        "independent_groups": len(independent), "independent_corroboration": "present" if all_independent else "not_established",
+        "independence_basis": "inferred from available provenance grouping; not guaranteed",
+        "scope_satisfied": all_independent if scope == "independent" else source_match if scope == "source_confirmation" else None,
+    }
+    if scope == "source_confirmation" and source_match and record.get("verdict") == "supported":
+        record["explanation"] = "The cited input source states the checked components. This confirms the source's statement, not the underlying facts independently."
+    missing_scope = (scope == "independent" and not all_independent) or (scope == "source_confirmation" and not source_match)
+    if missing_scope and record.get("verdict") in {"supported", "refuted"}:
+        record["verdict"] = "insufficient_evidence"
+        record.pop("sufficient_evidence_found", None)
+        record["explanation"] = ("Independent evidence was not established for every material component; the source cannot corroborate itself."
+                                 if scope == "independent" else "The cited source did not establish every material component of the requested source confirmation.")
+        integ["label"] = "insufficient_evidence"
+        integ["outcome"] = {**(integ.get("outcome") or {}), "label": "insufficient_evidence", "decisive": False, "withheld": True}
+        adjudication = verification.get("adjudication") or {}
+        adjudication.update(label="insufficient_evidence", decisive=False, withheld=True)
+        adjudication.setdefault("reasons", []).append(record["explanation"])
 
 
 def _is_model_error(exc: BaseException) -> bool:
@@ -379,6 +430,21 @@ def decorate(view: dict[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
             if extra not in str(item.get("role_label") or ""):
                 item["role_label"] = (str(item.get("role_label") or "") + " · " + extra).strip(" ·")
     q5 = card.setdefault("q5_uncertain", [])
+    scope_info = record.get("scope_diagnostics")
+    if scope_info:
+        view["scope_diagnostics"] = dict(scope_info)
+        note = ("The cited input article is a source for what it says; it is not independent corroboration. "
+                "Whether it provides direct primary evidence within its authority has not been established.") if scope_info.get("input_source_cited") else "The input article was not cited as independent corroboration."
+        note += (" Additional source groups were identified for every evaluated component; independence is inferred from available provenance, not guaranteed." if scope_info.get("independent_corroboration") == "present"
+                 else " Independent corroboration was not established for every evaluated component.")
+        if scope_info.get("requested_scope") == "source_confirmation" and scope_info.get("scope_satisfied") is True:
+            note += " The cited input supports what the source says; this alone does not establish the underlying fact."
+        q5.insert(0, {"kind": "source", "text": note})
+        if scope_info.get("requested_scope") in {"independent", "source_confirmation"} and scope_info.get("scope_satisfied") is False:
+            card["q6_rationale"] = {"text": record.get("explanation"), "grounded_in": [], "note": note}
+        else:
+            rationale = card.setdefault("q6_rationale", {})
+            rationale["note"] = (str(rationale.get("note") or "") + " " + note).strip()
     adj = v.get("adjudication") or {}
     search_down = status == "no_evidence_acquired" and record.get("search_status") == "search_unavailable"
     if status != "completed":

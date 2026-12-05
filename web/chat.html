@@ -548,6 +548,12 @@
     const busy = v.status === "running";
     const sel = m.selected || (m.selected = cands.filter((c) => c.default_selected).slice(0, max).map((c) => c.id));
     const list = el("ul", { class: "cands" });
+    const scope = el("select", { "aria-label": "Verification scope", disabled: checked.size > 0 || busy },
+      el("option", { value: "general", text: "General verification" }),
+      el("option", { value: "source_confirmation", text: "Confirm what the source says" }),
+      el("option", { value: "independent", text: "Independent verification" }));
+    scope.value = m.verification_scope || v.verification_scope || "general";
+    scope.addEventListener("change", () => { m.verification_scope = scope.value; save(); });
     const button = el("button", { type: "button", class: "primary btn", text: "Check selected", onclick: () => checkSelected(m) });
     const updateButton = () => { button.disabled = busy || !m.selected.length; button.textContent = "Check selected (" + m.selected.length + "/" + max + ")"; };
     for (const c of cands) {
@@ -562,7 +568,7 @@
       const state = got ? (got.assessment && got.assessment.label ? " · Checked" : " · Selected, " + ((got.assessment && got.assessment.workflow_zh) || "not finished")) : skip ? " · Not fact-checked (" + (c.fact_type_label || c.fact_type) + ")" : " · Not checked";
       list.append(el("li", { class: skip ? "skip" : "" }, box2, el("label", { for: m.id + "-" + c.id }, c.normalized_claim || c.source_quote, el("span", { class: "why", text: (c.fact_type_label || c.fact_type) + state + ((c.missing_context || []).length ? " · ⚠ " + c.missing_context.join("; ") : "") }))));
     }
-    box.append(list);
+    box.append(list, el("label", {}, "Verification scope: ", scope));
     updateButton();
     box.append(el("div", { class: "actions" }, button));
     if (busy) box.append(el("div", { class: "note", text: "Checking…" }));
@@ -606,14 +612,22 @@
           m.pending = "fetch"; refresh(m);
           let fetched;
           try { fetched = await api("/api/fetch-article", { url: text }); }
-          catch (e) { m.error = "Could not fetch the article text: " + ((e.data && e.data.error) || e.message); refresh(m); return; }
+          catch (e) {
+            m.error = "Could not fetch the article text: " + ((e.data && e.data.error) || e.message); refresh(m);
+            try { const sid = await ensureServerConversation(); await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "article-error-" + m.id, article_error: m.error }); }
+            catch (_) { m.error += " This failure could not be saved to conversation history."; refresh(m); }
+            return;
+          }
           body = fetched.text; source = fetched.final_url || text;
           m.source = source;
           const note = addMessage({ role: "assistant", kind: "note", text: "Fetched \u201c" + (fetched.title || "Untitled") + "\u201d, " + fetched.paragraph_count + " paragraph(s)" + (fetched.truncated ? " (too long; truncated at a paragraph boundary)" : "") + ". The text was extracted as-is, not rewritten." });
           current.messages.splice(current.messages.indexOf(note), 1); current.messages.splice(current.messages.indexOf(m), 0, note);
         }
         try {
-          const view = await api("/api/articles", source ? { text: body, article_source_url: source } : { text: body });
+          const sid = await ensureServerConversation();
+          const result = await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "article-" + m.id,
+            article: source ? { text: body, article_source_url: source } : { text: body } });
+          const view = result.article;
           m.ref = view.id; m.view = view; renderAll(); pollArticle(m);
         } catch (e) { m.error = e.message; refresh(m); }
       }
@@ -644,7 +658,7 @@
     tick();
   }
   async function checkSelected(m) {
-    try { m.view = await api("/api/articles/" + m.ref + "/check", { ids: m.selected }); refresh(m); pollArticle(m); }
+    try { m.view = await api("/api/articles/" + m.ref + "/check", { ids: m.selected, verification_scope: m.verification_scope || "general" }); refresh(m); pollArticle(m); }
     catch (e) { m.error = e.message; refresh(m); }
   }
   async function continueArticle(m) { try { m.view = await api("/api/articles/" + m.ref + "/continue", {}); refresh(m); pollArticle(m); } catch (e) { m.error = e.message; refresh(m); } }
@@ -692,6 +706,12 @@
         for (const msg of full.messages || []) {
           if (msg.role === "user") c.messages.push({ id: uid(), role: "user", kind: "text", text: msg.text });
           else if (msg.run_id) c.messages.push({ id: uid(), role: "assistant", kind: "job", ref: msg.run_id, view: (full.runs || {})[msg.run_id] || null });
+          else if (msg.kind === "article" && msg.meta && msg.meta.article_id) {
+            const article = (full.articles || {})[msg.meta.article_id] || null;
+            c.messages.push({ id: uid(), role: "assistant", kind: "article", ref: msg.meta.article_id,
+              source: article && article.article_source_url, view: article });
+          }
+          else if (msg.role === "assistant" && msg.kind === "note") c.messages.push({ id: uid(), role: "assistant", kind: "note", text: msg.text, error: true });
         }
         state.conversations.unshift(c); added = true;
       }

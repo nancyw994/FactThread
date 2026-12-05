@@ -499,6 +499,7 @@ class App:
         self.allow_openrouter = False
         self.jobs: dict[str, dict[str, Any]] = {}
         self.lock = threading.Lock()
+        self.article_message_lock = threading.Lock()
         self.runs_dir = (jobs_dir.parent / "runs") if jobs_dir is not None else (JOBS.parent / "runs")
         self.db_path = db_path or ((jobs_dir.parent / "factthread.db") if jobs_dir is not None else DB)
         for private_dir in (self.jobs_dir, self.runs_dir, self.uploads_dir, self.cache_dir):
@@ -1067,15 +1068,48 @@ class App:
             raise KeyError(conversation_id)
         messages = self.store.messages(conversation_id)
         runs = {}
+        articles = {}
         for message in messages:
             run_id = message.get("run_id")
             if run_id and run_id not in runs and run_id in self.jobs:
                 runs[run_id] = self.snapshot(run_id)
-        return {**conv, "messages": messages, "runs": runs}
+            article_id = (message.get("meta") or {}).get("article_id")
+            if article_id and article_id not in articles:
+                try:
+                    articles[article_id] = self.article_view(self.articles.snapshot(article_id))
+                except KeyError:
+                    pass
+        return {**conv, "messages": messages, "runs": runs, "articles": articles}
 
     def post_message(self, conversation_id: str, payload: dict[str, Any], owner: str | None = None) -> dict[str, Any]:
         if self.store.get_conversation(conversation_id) is None:
             raise KeyError(conversation_id)
+        if payload.get("article_error"):
+            with self.article_message_lock:
+                key = _idem(payload.get("idempotency_key"))
+                if key and any((m.get("meta") or {}).get("article_error_key") == key for m in self.store.messages(conversation_id)):
+                    return {"conversation_id": conversation_id, "idempotent_replay": True}
+                meta = {"article_error_key": key}
+                self.store.add_message(_job_id(), conversation_id, "user", "article", str(payload.get("text") or "")[:MAX_CLAIM], meta=meta)
+                self.store.add_message(_job_id(), conversation_id, "assistant", "note", str(payload["article_error"])[:500], meta=meta)
+                return {"conversation_id": conversation_id}
+        if isinstance(payload.get("article"), dict):
+            with self.article_message_lock:
+                article = payload["article"]
+                key = _idem(payload.get("idempotency_key"))
+                if key:
+                    for message in self.store.messages(conversation_id):
+                        meta = message.get("meta") or {}
+                        if meta.get("article_key") == key and meta.get("article_id"):
+                            return {"conversation_id": conversation_id, "article": self.article_view(self.articles.snapshot(meta["article_id"])), "idempotent_replay": True}
+                view = self.articles.start_extract(article.get("text"), article.get("article_source_url"), article.get("upload_id"),
+                                                   can_reuse=lambda aid: False)
+                if owner and self.auth.enabled:
+                    self.store.set_owner("article", view["id"], owner)
+                meta = {"article_id": view["id"], "article_key": key}
+                self.store.add_message(_job_id(), conversation_id, "user", "article", str(payload.get("text") or "")[:MAX_CLAIM], meta=meta)
+                self.store.add_message(_job_id(), conversation_id, "assistant", "article", "", meta=meta)
+                return {"conversation_id": conversation_id, "article": self.article_view(view)}
         key = _idem(payload.get("idempotency_key"))
         if key:
             row = self.store.run_by_key(key)
@@ -1990,6 +2024,9 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             refs: list[tuple[str, str]] = []
             if payload.get("upload_id"):
                 refs.append(("upload", str(payload["upload_id"])))
+            article = payload.get("article") if isinstance(payload.get("article"), dict) else {}
+            if article.get("upload_id"):
+                refs.append(("upload", str(article["upload_id"])))
             followup = payload.get("followup") if isinstance(payload.get("followup"), dict) else None
             if followup:
                 if followup.get("run_id"):
@@ -2185,6 +2222,7 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                             retry=bool(payload.get("retry")),
                             article_source_url=payload.get("article_source_url"),
                             mode=payload.get("mode"),
+                            verification_scope=payload.get("verification_scope"),
                         )),
                     )
                 if path.startswith("/api/articles/") and path.endswith("/followup"):

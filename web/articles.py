@@ -530,6 +530,7 @@ class ArticleBook:
         article["injection"] = _injection.scan(raw=article_text, visible=article_text)
         with self.lock:
             self.articles[article_id] = article
+        self._save(article)
         threading.Thread(target=self._extract, args=(article,), daemon=True).start()
         return self.snapshot(article_id)
 
@@ -542,12 +543,21 @@ class ArticleBook:
         retry: bool = False,
         article_source_url: Any = None,
         mode: Any = None,
+        verification_scope: str | None = None,
     ) -> dict[str, Any]:
         article = self._get(article_id)
         if article["status"] == "running":
             raise RuntimeError("running")
+        scope = verification_scope or article.get("verification_scope") or "general"
+        if scope not in {"general", "source_confirmation", "independent"}:
+            raise ValueError("Unknown verification scope.")
+        if scope != "general" and not integrated_product.enabled():
+            raise ValueError("This verification scope requires the integrated verifier.")
+        if article.get("selection") and scope != (article.get("verification_scope") or "general"):
+            raise ValueError("Verification scope cannot change for an existing article check.")
         selection = self._selection(article, ids, edits)
         with self.lock:
+            article["verification_scope"] = scope
             # No mode given keeps the article page's measured behaviour (one retrieval round),
             # which is the "quick" preset; "deep"/"research" are opt-in here (Slice 13).
             article["mode"] = orchestrator.mode(mode) if mode not in (None, "") else ARTICLE_DEFAULT_MODE
@@ -613,6 +623,7 @@ class ArticleBook:
                 "pipeline_id": item["pipeline_id"],
                 "record": record,
                 "article_source_url": article.get("article_source_url"),
+                "verification_scope": article.get("verification_scope") or "general",
                 "mode": article.get("mode") or ARTICLE_DEFAULT_MODE,
             }
 
@@ -647,6 +658,7 @@ class ArticleBook:
                 "uncovered_sentences": list(article.get("uncovered_sentences") or []),
                 "text_sha": article["text_sha"],
                 "article_source_url": article.get("article_source_url"),
+                "verification_scope": article.get("verification_scope") or "general",
                 "candidates": list(article.get("candidates") or []),
                 "mode": article.get("mode") or ARTICLE_DEFAULT_MODE,
                 "cancelled": bool(article.get("cancelled")),
@@ -700,6 +712,7 @@ class ArticleBook:
             "uncovered_sentences": shown_article.get("uncovered_sentences") or [],
             "text_sha": shown_article["text_sha"],
             "article_source_url": shown_article.get("article_source_url"),
+            "verification_scope": shown_article.get("verification_scope") or "general",
             "candidates": [_candidate_with_locator(item, document, article_text_now) for item in shown_article["candidates"]],
             "source_document": ingest_document.public_summary(document) if document else None,
             "source_fetch": source_fetch,
@@ -788,6 +801,7 @@ class ArticleBook:
                 article["status"] = "error"
                 article["error"] = _safe_error(exc)
                 article["extraction_status"] = "request_failed"
+            self._save(article)
             return
         extraction_status = str(extracted.get("status") or "completed")
         if extraction_status in {"request_failed", "parse_failed", "invalid_input"} | extract_claims.TERMINAL_OUTPUT_STATUSES:
@@ -935,7 +949,7 @@ class ArticleBook:
         provider. The article's own URL is the input document: read for what it says, never counted as independent."""
         records = []
         for item in pending:
-            job = {"id": item["pipeline_id"], "claim": item["claim"], "meta": {}}
+            job = {"id": item["pipeline_id"], "claim": item["claim"], "meta": {"article_context": True, "verification_scope": article.get("verification_scope") or "general"}}
             overrides = {"search": provider_search} if provider_search is not None else {}
             out = integrated_product.run(self, job, plan_overrides=overrides, progress=progress,
                                          input_source_url=article.get("article_source_url"))
@@ -1052,6 +1066,7 @@ class ArticleBook:
             "attempt_history": article.get("attempt_history") or {},
             "status": article.get("status"),
             "mode": article.get("mode"),
+            "verification_scope": article.get("verification_scope"),
             "cancelled": bool(article.get("cancelled")),
             **({"cancel_record": article["cancel_record"]} if article.get("cancel_record") else {}),
             "phase": article.get("phase"),
@@ -1120,7 +1135,10 @@ class ArticleBook:
                 # A process that stopped mid-request leaves its last stage checkpoint
                 # available; mark it idle so the user can continue that item.
                 if status == "running":
-                    status = "extracted" if saved.get("phase") == "extract" else "done"
+                    status = "error"
+                    saved["error"] = "The article operation was interrupted by a service restart. No unfinished result was published."
+                    if saved.get("phase") == "extract":
+                        saved["extraction_status"] = "request_failed"
                 restored = {
                     "id": path.stem,
                     "text": text,
@@ -1142,6 +1160,7 @@ class ArticleBook:
                     "records": records,
                     "attempt_history": saved.get("attempt_history") if isinstance(saved.get("attempt_history"), dict) else {},
                     "mode": orchestrator.mode(saved.get("mode")) if saved.get("mode") else None,
+                    "verification_scope": saved.get("verification_scope") or "general",
                     "cancelled": bool(saved.get("cancelled")),
                     "cancel_record": saved.get("cancel_record") if isinstance(saved.get("cancel_record"), dict) else None,
                     **({"claim_understanding": saved["claim_understanding"]}
