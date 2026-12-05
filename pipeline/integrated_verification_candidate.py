@@ -1060,6 +1060,8 @@ def judge(claim_id: str, claim: str, rd: Mapping[str, Any], complete: Callable[[
     judged = evidence_ids.judge_with_ids(row, dict(rd["bodies"]), complete=guided, pages=rd["page_meta"], max_repairs=max_repairs)
     refs = judged.get("evidence_refs") or []
     reqs = list(judged.get("judge_requests") or [])
+    if str(os.environ.get("FACTTHREAD_ACCEPTANCE_FAIL_CLOSED") or "").lower() in {"1", "on", "true", "yes"} and judged.get("validation_status") == "validation_failed":
+        raise RuntimeError("Acceptance stopped: the model response failed evidence or citation validation")
     accepted = reqs[-1]["raw_reply"] if reqs and not reqs[-1].get("validation_errors") else None
     ok = judged.get("validation_status") == "passed"
     return {"status": "judged" if ok else ("validation_failed" if reqs else "not_called"),

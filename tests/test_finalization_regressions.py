@@ -13,8 +13,19 @@ import tempfile
 import alpha_guard
 import json
 from types import SimpleNamespace
+from unittest import mock
+import os
 
 class FinalizationTests(unittest.TestCase):
+    def test_acceptance_stops_when_citations_fail_validation(self):
+        rd = {'spans': [{'evidence_id': 'ev_test'}], 'bodies': {}, 'page_meta': {}}
+        failed = {'validation_status': 'validation_failed', 'judge_requests': [{'validation_errors': ['unknown evidence id']}]}
+        with mock.patch.dict(os.environ, {'FACTTHREAD_ACCEPTANCE_FAIL_CLOSED': '1'}), \
+             mock.patch.object(candidate.er, '_row', return_value={}), \
+             mock.patch.object(candidate.evidence_ids, 'judge_with_ids', return_value=failed):
+            with self.assertRaisesRegex(RuntimeError, 'citation validation'):
+                candidate.judge('synthetic', 'claim', rd, lambda *_: '', '')
+
     def test_incomplete_scheduler_state_fails_closed(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'cerebras__gpt-oss-120b.json'

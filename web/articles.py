@@ -764,9 +764,19 @@ class ArticleBook:
                         intake.append({"attempt": "repair" if repair else "initial", "status": "malformed",
                                        "reason": "semantic intake failed; nothing from this reply is used", "chars": None})
                 return outcome
+        if str(os.environ.get("FACTTHREAD_ACCEPTANCE_FAIL_CLOSED") or "").lower() in {"1", "on", "true", "yes"}:
+            original_complete = complete
+            attempts = [0]
+            def complete(text: str, repair: Any) -> Any:
+                attempts[0] += 1
+                if attempts[0] > 1:
+                    raise RuntimeError("Acceptance stopped: automatic article extraction repair is disabled")
+                return original_complete(text, repair)
         try:
             with cancellation.scope(token):
                 extracted = extract_claims.extract_claims(article["text"], complete)
+            if str(os.environ.get("FACTTHREAD_ACCEPTANCE_FAIL_CLOSED") or "").lower() in {"1", "on", "true", "yes"} and extracted.get("repair_failure"):
+                raise RuntimeError("Acceptance stopped: article extraction required an automatic repair")
             with self.lock:
                 article["extraction_calls"] = list(extracted.get("calls") or [])
             candidates = [_stored_candidate(item) for item in extracted.get("claims") or []]

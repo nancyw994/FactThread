@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,6 +65,30 @@ class Base(NoNetworkTestCase):
 
 
 class OutcomeTests(Base):
+    def test_acceptance_stops_after_first_provider_failure(self):
+        for response in ((500, "{}"), (429, "{}"), TimeoutError("synthetic timeout")):
+            with self.subTest(response=response), tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"FACTTHREAD_ACCEPTANCE_FAIL_CLOSED": "1"}):
+                self.http = Http(response)
+                self.ledger = xs.TavilyLedger(Path(folder) / "ledger.json", 12, "synthetic")
+                s = xs.ExternalSearch("tavily", http_post=self.http, api_key=KEY, ledger=self.ledger)
+                with self.assertRaises(xs.AcceptanceSearchStopped):
+                    s("synthetic first", 5)
+                with self.assertRaises(xs.AcceptanceSearchStopped):
+                    s("synthetic second", 5)
+                self.assertEqual(len(self.http.requests), 1)
+                self.assertEqual(self.ledger.calls_sent, 1)
+
+    def test_acceptance_failure_never_reads_input_document_or_calls_judge(self):
+        import integrated_verification_candidate as candidate
+        s = self.make((503, "{}"))
+        touched = []
+        with mock.patch.dict(os.environ, {"FACTTHREAD_ACCEPTANCE_FAIL_CLOSED": "1"}):
+            with self.assertRaises(xs.AcceptanceSearchStopped):
+                candidate.verify({"claim_id": "synthetic", "claim": CLAIM}, None, search=s,
+                    fetch=lambda url: touched.append("fetch"), complete=lambda a, b: touched.append("model"),
+                    input_source_url="https://example.test/source", env={candidate.ENV: "on"})
+        self.assertEqual(touched, [])
+
     def test_ok_request_shape_hits_and_ledger(self):
         s = self.make((200, ok_body("https://a.example/1", "https://www.a.example/1/", "https://b.example/2", credits=1)))
         hits, err = s("  the   claim\ntext ", 5)

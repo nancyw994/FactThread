@@ -81,15 +81,21 @@ def for_check(app: Any, plan: Mapping[str, Any] | None = None, env: Mapping[str,
         return None, {"requested": "injected", "used": "injected", "fallback": None}
     info = status(env)
     if info["used"] == "default":
+        if str((os.environ if env is None else env).get("FACTTHREAD_ACCEPTANCE_FAIL_CLOSED") or "").lower() in {"1", "on", "true", "yes"}:
+            raise RuntimeError("Acceptance requires Tavily; search fallback is disabled")
         if info["fallback"]:
             info["notice"] = NOTICE_ZH[info["fallback"]]
         return None, info
     try:
         shared = _shared(app, env)
     except Exception:  # noqa: BLE001 - a configuration problem falls back; the message may not be shown (no key in it anyway)
+        if str((os.environ if env is None else env).get("FACTTHREAD_ACCEPTANCE_FAIL_CLOSED") or "").lower() in {"1", "on", "true", "yes"}:
+            raise RuntimeError("Acceptance requires a valid Tavily configuration; fallback is disabled") from None
         info = {"requested": info["requested"], "used": "default", "fallback": "config_error", "notice": NOTICE_ZH["config_error"]}
         return None, info
     if shared is None:
+        if str((os.environ if env is None else env).get("FACTTHREAD_ACCEPTANCE_FAIL_CLOSED") or "").lower() in {"1", "on", "true", "yes"}:
+            raise RuntimeError("Acceptance requires Tavily; search fallback is disabled")
         return None, {"requested": "default", "used": "default", "fallback": None}
     with shared._lock:
         reason = shared.benched.get("tavily") or ""

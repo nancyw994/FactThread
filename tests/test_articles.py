@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import unittest
@@ -61,6 +62,19 @@ def _hits(query: str, limit: int) -> tuple[list[dict[str, str]], None]:
 
 
 class ArticleModeTests(unittest.TestCase):
+    def test_acceptance_disables_automatic_extraction_repair(self) -> None:
+        from unittest.mock import patch
+        calls = []
+        def extract(text, repair):
+            calls.append(repair)
+            return {"claims": [{"source_quote": "Tim Berners-Lee invented the World Wide Web in 1989 while working at CERN.", "normalized_claim": "Tim Berners-Lee invented the World Wide Web in 1989 while working at CERN.", "category": "checkable_fact", "missing_context": []}, {"source_quote": "a quote not present in the article", "normalized_claim": "invented", "category": "checkable_fact", "missing_context": []}]}
+        with patch.dict(os.environ, {"FACTTHREAD_ACCEPTANCE_FAIL_CLOSED": "1"}):
+            book = check_server.article_mode.ArticleBook(view=check_server.public_view, extract=extract)
+            snap = book.start_extract(ARTICLE)
+            snap = self._wait_snapshot(book, snap["id"])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(snap["status"], "error")
+
     def test_incomplete_provider_reply_is_exposed_as_partial_extraction(self) -> None:
         quote = "Tim Berners-Lee invented the World Wide Web in 1989 while working at CERN."
         def extract(text: str, repair: list[str] | None) -> dict:

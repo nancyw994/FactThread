@@ -81,6 +81,10 @@ class TavilyCapReached(RuntimeError):
     """The hard cap on Tavily HTTP calls for this run is used up; nothing was sent."""
 
 
+class AcceptanceSearchStopped(RuntimeError):
+    """A live acceptance stop condition occurred; no further work should be dispatched."""
+
+
 def _iv() -> Any:
     import integrated_verification   # frozen 1.1 module, imported unchanged and lazily (for its exception classes and helpers)
 
@@ -429,6 +433,11 @@ class ExternalSearch:
         chars = len(text) if text is not None else None
         extra = {"request_id": res["request_id"], "credits": res["credits"], "elapsed_s": round(time.monotonic() - started, 3)}
         self._record(q, limit, self._engine(res["outcome"], res["detail"], len(hits), status, chars, **extra), len(hits), res["outcome"], scope)
+        if str(os.environ.get("FACTTHREAD_ACCEPTANCE_FAIL_CLOSED") or "").lower() in {"1", "on", "true", "yes"} and (
+            res["outcome"] == "backend_failure" or res.get("bench")
+        ):
+            self.benched["tavily"] = "acceptance_stop: " + res["detail"]
+            raise AcceptanceSearchStopped("Acceptance stopped after a search provider failure: " + res["detail"])
         if self.share_answers and res["outcome"] in ("ok", "genuine_zero"):
             self._memo[(q, limit)] = ([dict(h) for h in hits], {"outcome": res["outcome"], "status": status, "chars": chars})
         if hits:
@@ -441,6 +450,8 @@ class ExternalSearch:
     def _refused(self, q: str, limit: int, why: str, scope: "ScopedSearch | None" = None) -> tuple[list[dict[str, str]], str | None]:
         """Nothing was sent: the backend is benched (or the call cap is reached)."""
         self._record(q, limit, self._engine("backend_failure", "not sent - " + why[:200], 0, None, None), 0, "backend_failure", scope)
+        if "acceptance_stop:" in why:
+            raise AcceptanceSearchStopped("Acceptance is stopped; no further search was sent")
         raise _iv().SearchRateLimited("the external search backend is benched for this run: " +
                                       "; ".join(f"{k}: {v}" for k, v in self.benched.items()))
 

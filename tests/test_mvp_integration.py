@@ -85,6 +85,11 @@ class Base(unittest.TestCase):
 
 # ------------------------------------------------------------------------------------------------ provider resolution
 class ProviderResolutionTests(Base):
+    def test_acceptance_never_falls_back_when_tavily_is_missing(self):
+        app = mock.Mock(search=None)
+        with self.assertRaisesRegex(RuntimeError, "fallback is disabled"):
+            product_search.for_check(app, env={PROV: "tavily", xs.KEY_ENV: "", "FACTTHREAD_ACCEPTANCE_FAIL_CLOSED": "1"})
+
     def test_product_search_does_not_reuse_answers_between_checks(self):
         http = Http(tavily_ok(T.pages_quake()))
         app = mock.Mock(search=None, _product_search=None, search_http_post=http)
