@@ -45,6 +45,7 @@ import provenance  # noqa: E402
 import injection  # noqa: E402
 import integrated_product  # noqa: E402  (FACTTHREAD_UI_INTEGRATED_VERIFICATION, default off)
 import product_search  # noqa: E402  (FACTTHREAD_SEARCH_PROVIDER, default: the shipped search)
+import ui_text_en  # noqa: E402  (English text for the chat page, on request only)
 import ingest_document  # noqa: E402
 import iterative  # noqa: E402
 import orchestrator  # noqa: E402
@@ -516,6 +517,7 @@ class App:
             documents=self.get_document,
             fetch_lookup=self._fetch_record,
         )
+        self.articles.search_provider = lambda: product_search.for_check(self, {})   # t245u: same provider as typed claims
 
     def unified(self) -> Any:
         """M2 unified-input sessions (web/unified_input.py), created on first use; only reached with the flag on."""
@@ -1274,6 +1276,28 @@ class App:
                  "elapsed_s": r.get("elapsed_s")} for r in record.get("judge_requests") or []]
 
     # ------------------------------------------------------------------ follow-ups
+    def clarify(self, job_id: str, choice: str, answer: str = "", *, owner: str | None = None) -> dict[str, Any]:
+        """t245u: answer a ``clarification_required`` run. The user's chosen reading (or own answer) becomes an explicit
+        claim (integrated_product.clarified_claim) that is checked as a new run in the same conversation; the
+        original run is kept unchanged and linked from the new one's meta."""
+        with self.lock:
+            job = self.jobs[job_id]
+            if not self._mine("run", job_id, owner):
+                raise KeyError(job_id)
+            if job["status"] in ACTIVE:
+                raise RuntimeError("running")
+            record = ((job.get("pipeline") or {}).get("claims") or [None])[0]
+        if record is None:
+            raise ValueError("This check does not need clarification.")
+        claim = integrated_product.clarified_claim(record, str(choice or ""), str(answer or "")[:MAX_CLAIM])
+        view = self.start(claim, conversation_id=job.get("conversation_id"), mode=_job_mode(job), owner=owner)
+        with self.lock:
+            new = self.jobs.get(view["id"])
+            if new is not None and new is not job:
+                new.setdefault("meta", {})["clarification"] = {"of_run": job_id, "choice": choice, "original_claim": job["claim"]}
+        view["clarification_of"] = job_id
+        return view
+
     def followup(
         self, parent_id: str, ftype: str, *, conversation_id: str | None = None, text: str = "",
         as_of: Any = None, upload_id: Any = None, idempotency_key: str | None = None, claim: Any = None,
@@ -2039,6 +2063,10 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 if path.startswith("/api/jobs/") and path.endswith("/feedback"):
                     job_id = path.removeprefix("/api/jobs/").removesuffix("/feedback").strip("/")
                     return self._send_json(201, app.feedback(job_id, payload))
+                if path.startswith("/api/jobs/") and path.endswith("/clarify"):
+                    job_id = path.removeprefix("/api/jobs/").removesuffix("/clarify").strip("/")
+                    return self._send_json(202, app.clarify(job_id, str(payload.get("choice") or ""),
+                                                            str(payload.get("answer") or ""), owner=self.user))
                 if path.startswith("/api/jobs/") and path.endswith("/followup"):
                     job_id = path.removeprefix("/api/jobs/").removesuffix("/followup").strip("/")
                     return self._send_json(202, app.followup(
@@ -2197,6 +2225,8 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 self._adopt(status, payload)
             except Exception:  # noqa: BLE001 — ownership bookkeeping must not hide the answer
                 security.log_exception("adopt")
+            if ui_text_en.wants_english(self.headers):   # the chat page asks for English (X-FactThread-Lang: en)
+                payload = ui_text_en.translate(payload)
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self._send(status, body, "application/json; charset=utf-8")
 

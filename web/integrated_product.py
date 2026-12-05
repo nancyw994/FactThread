@@ -23,6 +23,7 @@ Outcome classes (1.1 ``outcome.status``) stay separate in the UI:
 from __future__ import annotations
 
 import os
+import re
 from typing import Any, Callable, Mapping
 
 import cancellation
@@ -136,7 +137,7 @@ def _live_complete(app: Any) -> Callable[[str, str], str]:
 
 
 def run(app: Any, job: Mapping[str, Any], *, plan_overrides: Mapping[str, Any] | None = None,
-        progress: Callable[[str, dict[str, Any]], None] | None = None) -> dict[str, Any]:
+        progress: Callable[[str, dict[str, Any]], None] | None = None, input_source_url: str | None = None) -> dict[str, Any]:
     """One typed claim through 1.1; returns a pipeline payload ``{"claims": [record], ...}`` like ``investigate``."""
     iv = _iv()
     plan_overrides = plan_overrides or {}
@@ -165,7 +166,8 @@ def run(app: Any, job: Mapping[str, Any], *, plan_overrides: Mapping[str, Any] |
     complete = _Adapter(app.complete if app.complete is not None else _live_complete(app), enter("judge"))
     plan = ((job.get("meta") or {}).get("verification_plan") or {}).get("plan")
     try:
-        out = iv.verify({"claim_id": job["id"], "claim": claim}, plan, search=search, fetch=fetch, complete=complete)
+        out = iv.verify({"claim_id": job["id"], "claim": claim}, plan, search=search, fetch=fetch, complete=complete,
+                        **({"input_source_url": input_source_url} if input_source_url else {}))
     except cancellation.Cancelled:
         raise
     except RuntimeError as exc:
@@ -407,9 +409,67 @@ def decorate(view: dict[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
         if status == "clarification_required" and clar.get("question"):
             q5.insert(1, {"kind": "inference", "text": "需要你澄清：" + str(clar["question"])})
     view["integrated_accounting"] = dict(integ.get("accounting") or {})
+    if status == "clarification_required":
+        view["clarification"] = clarification_options(record)
     _claim_understanding(card, integ)
     _evidence_inspection(view, card, record, integ)
     return view
+
+
+# ------------------------------------------------------------------------------------------------ clarification (t245u)
+_QUOTED = re.compile(r'[\u201c"\u2018\'](.+?)(?:[\u201d"\u2019\']|$)', re.S)
+MAX_SPEAKER_WORDS = 6
+
+
+def _quoted(claim: str) -> str | None:
+    m = _QUOTED.search(claim or "")
+    q = (m.group(1) if m else "").strip().rstrip(".,;: ")
+    return q or None
+
+
+def clarification_options(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What the user can answer for a ``clarification_required`` run. Each option is a rewritten claim that states the
+    reading explicitly (built deterministically from the claim text and the speaker the plan or the evidence named);
+    the user may also answer in their own words. Nothing is inferred: choosing is the user's decision."""
+    if outcome_of(record) != "clarification_required":
+        return None
+    integ = record.get("integrated") or {}
+    readings = integ.get("quotation_readings") or {}
+    clar = readings.get("clarification") or {}
+    claim = str(integ.get("original_claim") or record.get("claim") or "")
+    quote = _quoted(claim)
+    at = readings.get("attribution") or {}
+    speaker = at.get("plan_speaker") or next(iter(at.get("speaker_cues_in_evidence") or []), None)
+    options = []
+    if quote and speaker:
+        options.append({"id": "attribution", "label": f"Check it as a quotation by {speaker}",
+                        "claim": f'{speaker} said "{quote}."'})
+    if quote:
+        options.append({"id": "proposition", "label": "Check whether what the quotation says is true",
+                        "claim": quote[0].upper() + quote[1:] + "."})
+    return {"question": clar.get("question") or "What exactly should this claim be checked as?",
+            "why": clar.get("why"), "original_claim": claim, "quotation": quote, "options": options,
+            "answer_hint": ("Name who said it, or rewrite the claim the way you mean it." if quote
+                            else "Rewrite the claim the way you mean it.")}
+
+
+def clarified_claim(record: Mapping[str, Any], choice: str, answer: str = "") -> str:
+    """The claim to resubmit for a clarification answer. ``choice`` is an option id, or ``answer``: a short answer (at
+    most MAX_SPEAKER_WORDS words) to a quotation claim names the speaker; anything longer is the user's own wording."""
+    opts = clarification_options(record)
+    if opts is None:
+        raise ValueError("This check does not need clarification.")
+    if choice != "answer":
+        for o in opts["options"]:
+            if o["id"] == choice:
+                return o["claim"]
+        raise ValueError("Unknown clarification option.")
+    answer = " ".join(str(answer or "").split())
+    if not answer:
+        raise ValueError("Write an answer first.")
+    if opts["quotation"] and len(answer.split()) <= MAX_SPEAKER_WORDS and not answer.endswith((".", "?", "!")):
+        return f'{answer} said "{opts["quotation"]}."'
+    return answer
 
 
 def _units(integ: Mapping[str, Any]) -> dict[str, dict[str, Any]]:

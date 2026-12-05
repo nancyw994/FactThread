@@ -24,7 +24,9 @@ import claim_understanding_exp
 import claim_understanding_verify
 import extract_claims
 import ingest_document
+import integrated_product  # (FACTTHREAD_UI_INTEGRATED_VERIFICATION, default off) t245u: article claims too
 import orchestrator
+import product_search  # (FACTTHREAD_SEARCH_PROVIDER, default: the shipped search)
 import search_evidence
 import security
 
@@ -461,6 +463,9 @@ class ArticleBook:
         self.allow_openrouter = False
         self.articles: dict[str, dict[str, Any]] = {}
         self.lock = threading.Lock()
+        # t245u: ``() -> (scoped_search_or_None, info)``; the server sets it to product_search.for_check on its App so
+        # article claims use the same configured search provider (one shared adapter and ledger) as typed claims
+        self.search_provider: Callable[[], tuple[Any, dict[str, Any]]] | None = None
         self._restore()
 
     def start_extract(
@@ -878,24 +883,11 @@ class ArticleBook:
         flags = orchestrator.mode_options(article.get("mode") or ARTICLE_DEFAULT_MODE)
         try:
             with cancellation.scope(token):
-                result = search_evidence.investigate(
-                    [{"id": item["pipeline_id"], "claim": item["claim"]} for item in pending],
-                    search=cancellation.guard(self.search),
-                    getter=cancellation.guard(self.getter),
-                    judge="llm",
-                    allow_openrouter_fallback=False,
-                    allow_paid=False,
-                    cache_dir=self.cache_dir,
-                    complete=cancellation.guard(self.complete),
-                    input_source_url=article.get("article_source_url"),
-                    previous=previous if previous["claims"] else None,
-                    progress=progress,
-                    concurrency=orchestrator.retrieval_concurrency(),
-                    judge_concurrency=orchestrator.judge_concurrency(),
-                    iterative=flags["iterative"],
-                    skeptic=flags["skeptic"],
-                    **options,
-                )
+                provider_search, search_info = self.search_provider() if self.search_provider is not None else (None, {})
+                if integrated_product.enabled():   # UI flag (default off): the integrated verifier, one claim at a time
+                    result = self._check_integrated(article, pending, provider_search, search_info, progress)
+                else:
+                    result = self._check_baseline(article, pending, previous, provider_search, search_info, progress, flags, options)
                 cancellation.check()  # cancelled while the last request was on the wire: discard it
         except cancellation.Cancelled as exc:
             self._finish_cancelled(article, getattr(exc, "provider_status", None) or "stopped_before_next_request")
@@ -924,6 +916,48 @@ class ArticleBook:
             article["status"] = "done"
             article["phase"] = None
         self._save(article)
+
+    def _check_integrated(self, article: dict[str, Any], pending: list[dict[str, Any]], provider_search: Any,
+                          search_info: dict[str, Any], progress: Callable[[str, dict[str, Any]], None]) -> dict[str, Any]:
+        """Each selected claim through the integrated verifier (web/integrated_product.run), with the configured search
+        provider. The article's own URL is the input document: read for what it says, never counted as independent."""
+        records = []
+        for item in pending:
+            job = {"id": item["pipeline_id"], "claim": item["claim"], "meta": {}}
+            overrides = {"search": provider_search} if provider_search is not None else {}
+            out = integrated_product.run(self, job, plan_overrides=overrides, progress=progress,
+                                         input_source_url=article.get("article_source_url"))
+            for rec in out.get("claims") or []:
+                if provider_search is not None:
+                    rec["search_provider"] = {k: v for k, v in {**search_info, **product_search.summary(provider_search)}.items() if k != "notice"}
+                records.append(rec)
+        return {"claims": records}
+
+    def _check_baseline(self, article: dict[str, Any], pending: list[dict[str, Any]], previous: dict[str, Any],
+                        provider_search: Any, search_info: dict[str, Any], progress: Callable[[str, dict[str, Any]], None],
+                        flags: dict[str, Any], options: dict[str, Any]) -> dict[str, Any]:
+        result = search_evidence.investigate(
+            [{"id": item["pipeline_id"], "claim": item["claim"]} for item in pending],
+            search=cancellation.guard(product_search.baseline(provider_search) if provider_search is not None else self.search),
+            getter=cancellation.guard(self.getter),
+            judge="llm",
+            allow_openrouter_fallback=False,
+            allow_paid=False,
+            cache_dir=self.cache_dir,
+            complete=cancellation.guard(self.complete),
+            input_source_url=article.get("article_source_url"),
+            previous=previous if previous["claims"] else None,
+            progress=progress,
+            concurrency=orchestrator.retrieval_concurrency(),
+            judge_concurrency=orchestrator.judge_concurrency(),
+            iterative=flags["iterative"],
+            skeptic=flags["skeptic"],
+            **options,
+        )
+        if provider_search is not None:   # per-check search accounting (no key, no response bodies)
+            for rec in result.get("claims") or []:
+                rec["search_provider"] = {k: v for k, v in {**search_info, **product_search.summary(provider_search)}.items() if k != "notice"}
+        return result
 
     def _finish_cancelled(self, article: dict[str, Any], provider_status: str | None = None,
                           provider_error: str | None = None) -> None:
@@ -1161,6 +1195,9 @@ def _candidate_with_locator(claim: dict[str, Any], document: dict[str, Any] | No
 def _unfinished(record: dict[str, Any] | None) -> bool:
     if record is None:
         return True
+    outcome = ((record.get("integrated") or {}).get("outcome") or {}).get("status")
+    if outcome is not None:   # an integrated record: finished unless no evidence was acquired (search can be retried)
+        return outcome == "no_evidence_acquired"
     status = record.get("judge_status") or "not_run"
     if status in FINISHED:
         return False

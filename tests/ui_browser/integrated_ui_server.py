@@ -2,7 +2,7 @@
 
 Runs the real web/check_server.py App + HTTP handler with BOTH flags on and synthetic fixtures (the same ones as
 tests/test_integrated_verification.py): no network search, no page fetch, no model request. Claims are routed to the
-four 1.1 outcome classes by their text. Usage: python tests/ui_browser/integrated_ui_server.py PORT"""
+four outcome classes by their text; article mode uses a fixture extractor (one claim per paragraph). Usage: python tests/ui_browser/integrated_ui_server.py PORT"""
 
 from __future__ import annotations
 
@@ -67,6 +67,15 @@ def complete(system, user):
     return T.approx_supported(by_url)
 
 
+ARTICLE = COMPLETED + "\n\n" + INSUFFICIENT
+
+
+def extract(text, repair):
+    """Article-mode fixture: every paragraph is one checkable claim (no model)."""
+    paras = [p.strip() for p in text.split("\n\n") if p.strip()]
+    return {"claims": [{"source_quote": p, "normalized_claim": p, "category": "checkable_fact", "missing_context": []} for p in paras]}
+
+
 def plan_for(text, complete=None):
     return {"plan": T.quote_plan()} if text == CLARIFY else None
 
@@ -80,7 +89,7 @@ def main() -> None:
     check_server._user_claim_plan = plan_for
     integrated_product._live_complete = no_live
     tmp = tempfile.mkdtemp(prefix="ft-mvp-ui-")
-    app = check_server.App(search=search, getter=P.Getter(PAGES), complete=complete, jobs_dir=Path(tmp) / "jobs",
+    app = check_server.App(search=search, getter=P.Getter(PAGES), complete=complete, extract=extract, jobs_dir=Path(tmp) / "jobs",
                            cache_dir=Path(tmp) / "pages", sleeper=lambda s: None, rng=lambda: 0)
     server = check_server.serve(app, port)
     print(f"READY http://127.0.0.1:{server.server_address[1]}", flush=True)

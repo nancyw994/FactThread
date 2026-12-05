@@ -59,6 +59,8 @@
     .pill.disputed, .pill.misleading, .pill.partially_supported, .pill.outdated { background: #b54708; }
     .pill.insufficient_evidence, .pill.not_verifiable { background: #667085; }
     .pill.workflow { background: transparent; color: var(--muted); border: 1px dashed var(--muted); }
+    .clarify { border: 1px solid var(--muted); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.5rem 0; }
+    .clarify .answer { flex: 1; min-width: 12rem; padding: 0.35rem 0.5rem; }
     .card { border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 0.9rem; margin-top: 0.7rem; background: var(--panel); }
     .card > header { display: flex; gap: 0.6rem; align-items: flex-start; justify-content: space-between; }
     .card h3 { margin: 0; font-size: 1rem; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
@@ -104,6 +106,7 @@
       #side { position: fixed; z-index: 10; inset: 0 auto 0 0; transform: translateX(-100%); transition: transform 0.15s; }
       body.open #side { transform: none; }
       #menu { display: inline-block; }
+      .hint { display: none; }
     }
   </style>
 </head>
@@ -203,7 +206,10 @@
   const link = (u, text) => safeUrl(u) ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: text || u }) : el("span", { text: text || u || "" });
 
   async function api(path, body, method) {
-    const opts = body === undefined && !method ? undefined : { method: method || "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) };
+    /* the server answers in English for this page (X-FactThread-Lang); user and source text is never translated */
+    const headers = { "X-FactThread-Lang": "en" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const opts = { method: body === undefined && !method ? "GET" : (method || "POST"), headers, body: body === undefined ? undefined : JSON.stringify(body) };
     const res = await fetch(path, opts);
     let data = {};
     try { data = await res.json(); } catch (e) { /* non-JSON error body */ }
@@ -315,7 +321,10 @@
       q1b.push(el("div", { class: "note", text: "How the claim was split for checking (each part is checked against quoted evidence):" }),
         el("table", { class: "parts" }, el("tr", {}, ...["Part", "Text", "Kind", "Result", "Evidence"].map((h) => el("th", { text: h }))), ...rows));
       const val = q1.components_validation || {};
-      if (val.status && val.status !== "ok" && val.status !== "valid") q1b.push(el("div", { class: "note err", text: "The part list failed validation (" + (val.errors || []).join("; ") + "); it is shown for inspection, and no label was published from it." }));
+      if (val.status && val.status !== "ok" && val.status !== "valid") {
+        const why = (val.errors || []).length ? val.errors.join("; ") : (val.reason || val.status);
+        q1b.push(el("div", { class: "note err", text: "The part list failed validation (" + why + "); it is shown for inspection, and no label was published from it." }));
+      }
     }
     if ((q1.key_terms || []).length) q1b.push(el("details", {}, el("summary", { text: "Key terms extracted by code (" + q1.key_terms.length + ", diagnostic only)" }),
       el("ul", {}, q1.key_terms.map((k) => el("li", { text: k.kind + ": " + k.text + (k.covered === true ? " · covered" : k.covered === false ? " · not covered by a decisive part" : "") })))));
@@ -382,6 +391,23 @@
     if (causes.length) out.append(el("ul", {}, causes.map((c) => el("li", { text: c }))));
     return out;
   }
+  /* clarification_required: pick a reading or answer in your own words; the explicit claim is checked as a new run */
+  function renderClarify(m, c) {
+    const out = el("div", { class: "clarify", "data-clarify": m.ref || "" }, el("b", { text: "Your answer is needed" }), el("div", { text: c.question || "" }));
+    const row = el("div", { class: "actions" });
+    for (const o of c.options || []) row.append(el("button", { type: "button", class: "btn", "data-choice": o.id, title: o.claim, text: o.label, onclick: () => clarify(m, o.id, "", o.claim) }));
+    const input = el("input", { type: "text", class: "answer", maxlength: "4000", placeholder: c.answer_hint || "Your answer", "aria-label": "Your answer" });
+    const send = el("button", { type: "button", class: "btn", "data-choice": "answer", text: "Send answer", onclick: () => { const t = input.value.trim(); if (t) clarify(m, "answer", t, t); } });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); send.click(); } });
+    out.append(row, el("div", { class: "actions" }, input, send));
+    return out;
+  }
+  async function clarify(parent, choice, answer, shown) {
+    addMessage({ role: "user", kind: "text", text: "Clarification: " + shown });
+    const m = addMessage({ role: "assistant", kind: "job", ref: null, claim: shown });
+    try { const view = await api("/api/jobs/" + parent.ref + "/clarify", { choice, answer }); m.ref = view.id; m.claim = view.claim || shown; m.view = view; refresh(m); watchJob(m); }
+    catch (e) { m.error = e.message; refresh(m); }
+  }
   function renderJob(box, m) {
     const v = m.view;
     if (!v) { box.append(el("div", { class: "note", text: "Submitting check…" })); return; }
@@ -397,6 +423,7 @@
     if (v.error) box.append(el("div", { class: "note err", text: v.error }));
     if (v.evidence_scope === "user_upload") box.append(el("div", { class: "note", text: "Evidence scope: only your uploaded file" + (v.upload && v.upload.filename ? " \u201c" + v.upload.filename + "\u201d" : "") + " was used." }));
     if (!running && v.state) box.append(renderState(v.state));
+    if (!running && v.clarification) box.append(renderClarify(m, v.clarification));
     const sp = v.search_provider;
     if (!running && sp && sp.used && sp.used !== "injected") box.append(el("div", { class: "note", text: "Search: " + (sp.used === "default" ? "default search" : sp.used) + (sp.fallback ? " (fallback: " + sp.fallback.replace("_", " ") + ")" : "") }));
     if (!running || (v.card && v.card.q2_evidence && v.card.q2_evidence.items.length)) box.append(renderCard(v));
@@ -462,7 +489,7 @@
   async function uploadEvidence(parent, file) {
     let res, data = {};
     try {
-      res = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
+      res = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name), "X-FactThread-Lang": "en" }, body: file });
       data = await res.json();
     } catch (e) { addMessage({ role: "assistant", kind: "note", text: "Upload failed: " + e.message, error: true }); return; }
     if (!res.ok || !data.upload_id) { addMessage({ role: "assistant", kind: "note", text: "Could not read the file: " + (data.reason || data.error || res.status), error: true }); return; }
@@ -478,7 +505,7 @@
     let done = false;
     const pull = async () => { try { m.view = await api("/api/jobs/" + m.ref); refresh(m); } catch (e) { /* next event retries */ } };
     src.addEventListener("stage", pull);
-    src.addEventListener("result", (e) => { try { m.view = JSON.parse(e.data).view; refresh(m); } catch (err) { pull(); } });
+    src.addEventListener("result", pull);   // the English view comes from the API, not the event body
     src.addEventListener("status", (e) => {
       let st = ""; try { st = JSON.parse(e.data).status; } catch (err) { /* ignore */ }
       if (["done", "error", "cancelled", "interrupted"].includes(st)) { done = true; src.close(); pull(); } else pull();
