@@ -586,6 +586,10 @@
     }
     if (v.status === "running" && v.phase === "extract") { box.append(el("div", { class: "note", text: "Extracting checkable claims…" })); return; }
     if (v.status === "error") { box.append(el("div", { class: "note err", text: v.error || "Extraction failed." })); return; }
+    if (typeof v.source_text === "string") {
+      box.append(el("button", { type: "button", class: "btn", text: m.xrayOpen ? "Close reading view" : "Open reading view", onclick: () => { m.xrayOpen = !m.xrayOpen; save(); refresh(m); } }));
+      if (m.xrayOpen) box.append(renderXray(m, v));
+    }
     const cands = v.candidates || [];
     const checked = new Map((v.claims || []).map((c) => [c.candidate_id, c]));
     const counts = {};
@@ -628,6 +632,78 @@
     if (busy) box.append(el("div", { class: "note", text: "Checking…" }));
     for (const c of checked.values()) box.append(renderCard(c));
     if (v.can_continue && !busy) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "Continue unfinished checks", onclick: () => continueArticle(m) })));
+  }
+
+  // Use exact, validated code-point offsets from the saved document. No fuzzy relocation.
+  function renderXray(m, view) {
+    const codepoints = Array.from(view.source_text || "");
+    const candidates = view.candidates || [];
+    const results = new Map((view.claims || []).map((c) => [c.candidate_id, c]));
+    const resultOf = (id) => {
+      const result = results.get(id), a = result && result.assessment;
+      return a && a.workflow_state === "completed" && ["supported", "refuted", "insufficient_evidence"].includes(a.label) ? a.label : "not_checked";
+    };
+    const statusLabel = { supported: "Supported", refuted: "Refuted", insufficient_evidence: "Insufficient evidence", not_checked: "Not checked" };
+    const ranges = [];
+    for (const c of candidates) {
+      if (c.source_locator && c.source_locator.located === false) continue;
+      for (const pair of c.source_ranges || []) {
+        if (!Array.isArray(pair) || pair.length !== 2) continue;
+        const [start, end] = pair;
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > codepoints.length) continue;
+        if (codepoints.slice(start, end).join("") !== c.source_quote) continue;
+        ranges.push({ start, end, claim: c });
+      }
+    }
+    const panel = el("section", { class: "xray", "aria-label": "Information X-Ray reading view" });
+    panel.append(el("h3", { text: "Information X-Ray" }), el("p", { class: "note", text: view.source_document ? "Extracted text only. The original file is not retained for this view; OCR may contain errors." : view.article_source_url ? "Extracted source text, not the original live page." : "Text as submitted for analysis." }));
+    const filter = el("select", { "aria-label": "Filter claim highlights" }, ...[["all", "All claims"], ["not_checked", "Not checked"], ["supported", "Supported"], ["refuted", "Refuted"], ["insufficient_evidence", "Insufficient evidence"], ["original", "Original text"]].map(([value, text]) => el("option", { value, text })));
+    filter.value = m.xrayFilter || "all";
+    filter.addEventListener("change", () => { m.xrayFilter = filter.value; save(); refresh(m); });
+    panel.append(filter);
+    const workspace = el("div", { class: "xray-workspace" });
+    const reader = el("div", { class: "xray-reader", tabindex: "0", "aria-label": "Source text" });
+    const shown = m.xrayFilter === "original" ? [] : ranges.filter((r) => !m.xrayFilter || m.xrayFilter === "all" || resultOf(r.claim.id) === m.xrayFilter);
+    const breaks = [...new Set([0, codepoints.length, ...shown.flatMap((r) => [r.start, r.end])])].sort((a, b) => a - b);
+    for (let i = 0; i < breaks.length - 1; i++) {
+      const start = breaks[i], end = breaks[i + 1], text = codepoints.slice(start, end).join("");
+      const active = shown.filter((r) => r.start <= start && r.end >= end);
+      if (!active.length) { reader.append(document.createTextNode(text)); continue; }
+      const claim = active[0].claim, state = resultOf(claim.id);
+      reader.append(el("button", { type: "button", class: "xray-highlight " + state + (m.xraySelected === claim.id ? " selected" : ""), "data-claim": claim.id, "aria-label": statusLabel[state] + ": " + claim.source_quote, title: statusLabel[state] + (active.length > 1 ? " · overlapping claims; use claim list to select" : ""), text, onclick: () => { m.xraySelected = claim.id; m.xrayScroll = reader.scrollTop; save(); refresh(m); } }));
+    }
+    reader.addEventListener("scroll", () => { m.xrayScroll = reader.scrollTop; });
+    const inspector = el("aside", { class: "xray-inspector", "aria-label": "Claim inspector" });
+    const selector = el("select", { "aria-label": "Select claim" }, el("option", { value: "", text: "Select a claim" }), ...candidates.map((c) => el("option", { value: c.id, text: c.normalized_claim || c.source_quote })));
+    selector.value = m.xraySelected || "";
+    selector.addEventListener("change", () => { m.xraySelected = selector.value; m.xrayScroll = reader.scrollTop; m.xrayNavigate = true; save(); refresh(m); });
+    inspector.append(el("h4", { text: "Claim inspector" }), selector);
+    const selected = candidates.find((c) => c.id === m.xraySelected);
+    if (selected) {
+      const state = resultOf(selected.id), result = results.get(selected.id), loc = selected.source_locator || {};
+      inspector.append(el("p", { text: selected.source_quote }), el("p", { class: "note", text: "Status: " + statusLabel[state] + (loc.label ? " · " + loc.label : "") }));
+      if (!ranges.some((r) => r.claim.id === selected.id)) inspector.append(el("p", { class: "note", text: "Location unavailable in the original source." }));
+      if (selected.normalized_claim && selected.normalized_claim !== selected.source_quote) inspector.append(el("p", { class: "note", text: "Claim: " + selected.normalized_claim }));
+      if (result && state !== "not_checked") inspector.append(renderCard(result));
+      else {
+        inspector.append(el("p", { class: "note", text: "No completed verification is available." }));
+        if (!NOT_CHECKED.has(selected.fact_type) && view.status !== "running") inspector.append(el("button", { type: "button", class: "btn", text: "Verify claim", onclick: () => { m.selected = [selected.id]; save(); checkSelected(m); } }));
+      }
+      const index = candidates.findIndex((c) => c.id === selected.id);
+      const move = (step) => { const next = candidates[index + step]; if (!next) return; m.xraySelected = next.id; m.xrayNavigate = true; save(); refresh(m); };
+      inspector.append(el("div", { class: "actions" }, el("button", { type: "button", text: "Previous claim", disabled: index === 0, onclick: () => move(-1) }), el("button", { type: "button", text: "Next claim", disabled: index === candidates.length - 1, onclick: () => move(1) })));
+    }
+    workspace.append(reader, inspector); panel.append(workspace);
+    queueMicrotask(() => {
+      reader.scrollTop = m.xrayScroll || 0;
+      if (m.xrayNavigate) {
+        const target = [...reader.querySelectorAll("[data-claim]")].find((node) => node.dataset.claim === m.xraySelected);
+        if (target) reader.scrollTop += target.getBoundingClientRect().top - reader.getBoundingClientRect().top - 20;
+        m.xrayNavigate = false;
+      }
+    });
+    if (view.article_source_url) panel.append(link(view.article_source_url, "Open original source"));
+    return panel;
   }
 
   /* ---------- actions ---------- */

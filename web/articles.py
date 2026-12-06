@@ -711,6 +711,7 @@ class ArticleBook:
             "extraction_diagnostics": shown_article.get("extraction_diagnostics") or [],
             "uncovered_sentences": shown_article.get("uncovered_sentences") or [],
             "text_sha": shown_article["text_sha"],
+            "source_text": article_text_now,
             "article_source_url": shown_article.get("article_source_url"),
             "verification_scope": shown_article.get("verification_scope") or "general",
             "candidates": [_candidate_with_locator(item, document, article_text_now) for item in shown_article["candidates"]],

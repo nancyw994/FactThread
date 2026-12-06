@@ -59,7 +59,8 @@ class ArticleConversationTests(unittest.TestCase):
                 time.sleep(.02)
             self.assertEqual(len(article['selected']),2)
             _,history=e.req('GET','/api/conversations/'+conv['id']);self.assertEqual(len(history['messages']),2);self.assertEqual(len(history['articles'][aid]['claims']),2)
-            fresh=check_server.App(jobs_dir=e.root/'jobs',cache_dir=e.root/'pages');reopened=fresh.conversation(conv['id']);self.assertEqual(len(reopened['articles'][aid]['claims']),2);fresh.store.close()
+            fresh=check_server.App(jobs_dir=e.root/'jobs',cache_dir=e.root/'pages');reopened=fresh.conversation(conv['id']);self.assertEqual(len(reopened['articles'][aid]['claims']),2)
+            self.assertEqual(reopened['articles'][aid]['source_text'],body['article']['text']);fresh.store.close()
         finally:e.close()
 
     def test_other_user_cannot_view_article_in_conversation(self):
@@ -67,7 +68,7 @@ class ArticleConversationTests(unittest.TestCase):
         try:
             _,conv,_=s.req('POST','/api/conversations',{'title':'private'},user='alice')
             status,out,_=s.req('POST','/api/conversations/'+conv['id']+'/messages',{'text':'article','article':{'text':SENTENCE}},user='alice');self.assertEqual(status,202)
-            aid=out['article']['id'];self.assertEqual(s.req('GET','/api/conversations/'+conv['id'],user='bob')[0],404);self.assertEqual(s.req('GET','/api/articles/'+aid,user='bob')[0],404)
+            aid=out['article']['id'];self.assertEqual(out['article']['source_text'],SENTENCE);self.assertEqual(s.req('GET','/api/conversations/'+conv['id'],user='bob')[0],404);self.assertEqual(s.req('GET','/api/articles/'+aid,user='bob')[0],404)
             for _ in range(300):
                 _,v,_=s.req('GET','/api/articles/'+aid,user='alice')
                 if v['status']!='running':break

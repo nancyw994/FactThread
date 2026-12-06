@@ -118,6 +118,10 @@ class UploadFlowTests(unittest.TestCase):
         article_id = result["article"]["id"]
         snap = self.wait(article_id)
         self.assertEqual(snap["source_document"]["filename"], "festival.pdf")
+        self.assertEqual(snap["source_text"], up["text"].strip())
+        for candidate in snap["candidates"]:
+            for start, end in candidate.get("source_ranges") or []:
+                self.assertEqual(snap["source_text"][start:end], candidate["source_quote"])
         self.assertTrue(any(c.get("source_locator", {}).get("pages") for c in snap["candidates"]))
         with urllib.request.urlopen(self.base + "/api/conversations/" + conversation["id"]) as response:
             history = json.load(response)
