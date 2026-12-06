@@ -366,7 +366,11 @@ def page_bodies(record: dict[str, Any], cache_dir: Any = None) -> dict[str, str]
     import json
     from pathlib import Path
 
-    folder = Path(cache_dir) if cache_dir else Path(__file__).resolve().parents[1] / "data" / "dev" / "url" / "cache"
+    if cache_dir:
+        folder = Path(cache_dir)
+    else:   # the configured default page cache (FACTTHREAD_PAGE_CACHE_DIR), else the repository dev cache
+        raw = os.environ.get("FACTTHREAD_PAGE_CACHE_DIR", "").strip()
+        folder = Path(raw).expanduser() if raw else Path(__file__).resolve().parents[1] / "data" / "dev" / "url" / "cache"
     out: dict[str, str] = {}
     for f in record.get("fetches") or []:
         sha = f.get("content_sha256")

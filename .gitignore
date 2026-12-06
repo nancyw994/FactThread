@@ -19,3 +19,13 @@ data/web/uploads/
 
 # conversation / run history (Slice 12); local only
 data/web/factthread.db*
+
+# third-party full texts and early legacy run outputs (Release Readiness content audit): local only.
+# Already-tracked files (the documented 2026-09-18-qwen25-3b run, rebuttal_marcus.md) stay tracked.
+data/uploads/
+data/runs/
+data/essays/*
+!data/essays/self-found/
+
+# old legacy source ledgers (third-party snippets): local only (Private Alpha preflight)
+data/notes/

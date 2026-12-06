@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FactThread — unified input (dev)</title>
+<style>
+  :root {
+    --bg:#ffffff; --side:#f7f7f8; --ink:#1f2328; --muted:#6b7280; --line:#e5e7eb; --soft:#f3f4f6;
+    --accent:#2f5bd3; --accent-soft:#eef2fd; --ok:#1a7f37; --bad:#c62828; --warn:#9a6700; --warn-soft:#fff8e6;
+    --sim:#7c3aed; --sim-soft:#f3edff; --radius:14px;
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { height:100%; }
+  body { margin:0; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+         color:var(--ink); background:var(--bg); }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
+  .app { display:grid; grid-template-columns:260px 1fr; height:100vh; height:100dvh; }
+  /* ---------------------------------------------------------------- sidebar */
+  aside { background:var(--side); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  .brand { display:flex; align-items:center; gap:8px; padding:14px 14px 8px; font-weight:650; }
+  .brand .logo { width:26px; height:26px; border-radius:8px; background:linear-gradient(135deg,#2f5bd3,#7c3aed);
+                 color:#fff; display:grid; place-items:center; font-size:13px; }
+  .newchat { margin:6px 12px 10px; padding:9px 12px; border:1px solid var(--line); border-radius:10px; background:#fff;
+             text-align:left; display:flex; gap:8px; align-items:center; }
+  .newchat:hover { background:var(--soft); }
+  .convs { flex:1; overflow:auto; padding:4px 8px 12px; }
+  .convs h3 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:10px 8px 4px; font-weight:600; }
+  .conv { display:block; width:100%; text-align:left; border:0; background:none; padding:8px 10px; border-radius:8px;
+          white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:14px; }
+  .conv:hover { background:#ececee; } .conv.active { background:#e6e8ec; font-weight:550; }
+  .side-foot { border-top:1px solid var(--line); padding:10px 14px; font-size:12px; color:var(--muted); }
+  /* ---------------------------------------------------------------- main */
+  .main { display:flex; flex-direction:column; min-width:0; min-height:0; }
+  .topbar { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--line); min-height:52px; }
+  .topbar .title { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; }
+  .menu-btn { display:none; border:1px solid var(--line); background:#fff; border-radius:8px; padding:4px 9px; }
+  .pill { font-size:12px; padding:2px 9px; border-radius:999px; background:var(--soft); color:var(--muted); white-space:nowrap; }
+  .pill.sim { background:var(--sim-soft); color:var(--sim); font-weight:600; }
+  .banner { margin:0; padding:8px 16px; background:var(--sim-soft); color:#4c1d95; font-size:13px; border-bottom:1px solid #e4d8fb; }
+  /* the scroll area and the composer are siblings: the composer can never cover a message */
+  .scroll { flex:1; overflow-y:auto; min-height:0; scroll-behavior:smooth; }
+  .thread { max-width:820px; margin:0 auto; padding:20px 18px 28px; display:flex; flex-direction:column; gap:18px; }
+  .empty { text-align:center; color:var(--muted); padding:9vh 10px 0; }
+  .empty h2 { color:var(--ink); font-size:26px; margin:0 0 6px; font-weight:650; }
+  .starters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; max-width:620px; margin:24px auto 0; }
+  .starter { text-align:left; border:1px solid var(--line); background:#fff; border-radius:12px; padding:12px 14px; font-size:14px; }
+  .starter:hover { background:var(--soft); } .starter b { display:block; font-weight:600; margin-bottom:2px; }
+  .msg-user { align-self:flex-end; max-width:78%; background:var(--soft); border-radius:18px; padding:9px 15px; white-space:pre-wrap; word-break:break-word; }
+  .msg-user .att { display:block; font-size:12px; color:var(--muted); margin-top:4px; }
+  .msg-bot { display:flex; gap:12px; align-items:flex-start; }
+  .avatar { flex:none; width:28px; height:28px; border-radius:50%; background:linear-gradient(135deg,#2f5bd3,#7c3aed); color:#fff;
+            display:grid; place-items:center; font-size:12px; font-weight:700; margin-top:2px; }
+  .bot-body { flex:1; min-width:0; }
+  .card { border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px; background:#fff; }
+  .card + .card { margin-top:10px; }
+  .muted { color:var(--muted); } .small { font-size:13px; } .tiny { font-size:12px; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .spacer { flex:1; }
+  .verdict { display:inline-flex; align-items:center; gap:6px; font-weight:650; font-size:13px; padding:3px 10px; border-radius:999px; }
+  .v-supported { background:#e7f5ec; color:var(--ok); } .v-refuted { background:#fdecec; color:var(--bad); }
+  .v-disputed, .v-misleading, .v-partially_supported, .v-outdated { background:var(--warn-soft); color:var(--warn); }
+  .v-insufficient_evidence, .v-none { background:var(--soft); color:#374151; }
+  .simtag { font-size:11px; font-weight:700; letter-spacing:.04em; color:var(--sim); background:var(--sim-soft); padding:2px 8px; border-radius:6px; }
+  .claim { font-weight:600; margin:8px 0 4px; }
+  .explain { margin:4px 0 0; }
+  .section-h { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:14px 0 6px; font-weight:600; }
+  .ev { border-left:3px solid var(--accent); background:#fafbff; padding:7px 10px; border-radius:0 8px 8px 0; margin:6px 0; font-size:14px; }
+  .ev .src { display:block; font-size:12px; margin-top:3px; color:var(--muted); word-break:break-all; }
+  .warnbox { border:1px solid #f3d38a; background:var(--warn-soft); color:#6b4a00; border-radius:10px; padding:8px 11px; font-size:13px; margin-top:10px; }
+  .warnbox b { color:#5a3d00; }
+  details { border-top:1px solid var(--line); margin-top:12px; padding-top:8px; }
+  details > summary { cursor:pointer; font-weight:600; font-size:14px; list-style:none; display:flex; align-items:center; gap:6px; }
+  details > summary::before { content:"›"; display:inline-block; transition:transform .15s; color:var(--muted); font-size:16px; }
+  details[open] > summary::before { transform:rotate(90deg); }
+  .qa { margin:8px 0 0; display:grid; gap:8px; }
+  .qa > div { background:var(--soft); border-radius:10px; padding:8px 11px; font-size:14px; }
+  .qa .q { font-weight:600; font-size:13px; display:block; margin-bottom:2px; }
+  table.reads { width:100%; border-collapse:collapse; font-size:13px; margin-top:6px; }
+  table.reads td { border-top:1px solid var(--line); padding:5px 4px; vertical-align:top; word-break:break-all; }
+  .raw { white-space:pre-wrap; font:12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background:#f8f8fa; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:6px 0; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:4px 11px; font-size:13px; }
+  .chip:hover { background:var(--soft); } .chip.task { border-style:dashed; }
+  .chip.task::after { content:" · new task"; color:var(--muted); font-size:11px; }
+  .btn { border:1px solid var(--line); background:#fff; border-radius:10px; padding:6px 13px; font-size:14px; }
+  .btn:hover { background:var(--soft); } .btn:disabled { opacity:.5; cursor:not-allowed; }
+  .btn.primary { background:var(--ink); color:#fff; border-color:var(--ink); } .btn.primary:hover { background:#000; }
+  .btn.danger { color:var(--bad); }
+  .steps { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .step { font-size:12px; padding:3px 9px; border-radius:999px; background:var(--soft); color:var(--muted); display:inline-flex; gap:5px; align-items:center; }
+  .step.active { background:var(--accent-soft); color:var(--accent); } .step.done { background:#e7f5ec; color:var(--ok); }
+  .step.fail { background:#fdecec; color:var(--bad); }
+  .step.cancelled { background:#f1f1f1; color:var(--muted); text-decoration:line-through; }
+  .contam { border:1px solid #e0b04a; background:#fff8e6; color:#6b4b00; border-radius:8px; padding:8px 10px; font-size:13px; margin:8px 0; }
+  .acct { font-size:12px; color:var(--muted); margin-top:8px; } .acct table { border-collapse:collapse; margin-top:4px; } .acct td { padding:1px 8px 1px 0; }
+  .dot { width:7px; height:7px; border-radius:50%; background:currentColor; }
+  .step.active .dot { animation:pulse 1s infinite ease-in-out; }
+  @keyframes pulse { 50% { opacity:.25; } }
+  .typing { display:inline-flex; gap:4px; } .typing i { width:6px; height:6px; border-radius:50%; background:#9ca3af; animation:pulse 1s infinite; }
+  .typing i:nth-child(2) { animation-delay:.2s; } .typing i:nth-child(3) { animation-delay:.4s; }
+  .err { border-color:#f2c4c4; background:#fff8f8; }
+  .err-title { color:var(--bad); font-weight:600; }
+  .claims { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:8px; }
+  .claims li { border:1px solid var(--line); border-radius:12px; padding:9px 11px; }
+  .claims label { display:flex; gap:10px; align-items:flex-start; cursor:pointer; }
+  .claims input { margin-top:4px; }
+  .cstat { font-size:12px; padding:1px 8px; border-radius:999px; background:var(--soft); color:var(--muted); white-space:nowrap; }
+  .cstat.checking { background:var(--accent-soft); color:var(--accent); } .cstat.queued { background:#f1f5f9; }
+  .cstat.done { background:#eef0f3; color:#111827; font-weight:600; } .cstat.done::before { content:"✓ "; color:var(--ok); } .cstat.error { background:#fdecec; color:var(--bad); }
+  .claim-result { margin-top:8px; }
+  .opts { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .suggest { font-size:11px; color:var(--accent); font-weight:600; margin-left:4px; }
+  .answer-items { margin:8px 0 0; padding-left:18px; font-size:14px; } .answer-items li { margin:3px 0; }
+  /* ---------------------------------------------------------------- composer */
+  .composer-wrap { border-top:1px solid transparent; padding:8px 16px calc(12px + env(safe-area-inset-bottom)); background:var(--bg); }
+  .composer { max-width:820px; margin:0 auto; border:1px solid #d1d5db; border-radius:22px; background:#fff;
+              box-shadow:0 2px 10px rgba(0,0,0,.05); padding:8px 10px 8px 14px; }
+  .composer:focus-within { border-color:#9ca3af; }
+  .context { display:flex; gap:6px; align-items:center; font-size:12.5px; color:var(--accent); background:var(--accent-soft); border-radius:10px; padding:4px 8px; margin-bottom:6px; }
+  .context span { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .x { border:0; background:none; color:var(--muted); padding:0 4px; font-size:15px; line-height:1; }
+  .attachment { display:flex; gap:8px; align-items:center; font-size:13px; background:var(--soft); border-radius:10px; padding:6px 9px; margin-bottom:6px; }
+  .attachment.bad { background:#fdecec; color:var(--bad); } .attachment.note { background:var(--warn-soft); color:#6b4a00; }
+  .attachment span { flex:1; min-width:0; }
+  textarea#text { width:100%; border:0; outline:0; resize:none; font:inherit; max-height:200px; min-height:26px; padding:4px 0; background:transparent; }
+  .ctrl { display:flex; align-items:center; gap:8px; margin-top:4px; }
+  .icon-btn { border:1px solid var(--line); background:#fff; width:34px; height:34px; border-radius:50%; display:grid; place-items:center; font-size:17px; }
+  .icon-btn:hover { background:var(--soft); }
+  .modes { display:inline-flex; background:var(--soft); border-radius:999px; padding:3px; }
+  .modes button { border:0; background:none; border-radius:999px; padding:4px 11px; font-size:13px; color:var(--muted); }
+  .modes button[aria-pressed="true"] { background:#fff; color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.08); font-weight:600; }
+  .send { width:34px; height:34px; border-radius:50%; border:0; background:var(--ink); color:#fff; font-size:17px; display:grid; place-items:center; }
+  .send:disabled { background:#d1d5db; cursor:not-allowed; }
+  .hint { max-width:820px; margin:6px auto 0; font-size:11.5px; color:var(--muted); text-align:center; }
+  .hint.url { color:var(--accent); }
+  .backdrop { display:none; }
+  @media (max-width: 820px) {
+    .app { grid-template-columns:1fr; }
+    aside { position:fixed; inset:0 auto 0 0; width:82vw; max-width:300px; z-index:30; transform:translateX(-100%); transition:transform .2s; box-shadow:4px 0 20px rgba(0,0,0,.12); }
+    .app.side-open aside { transform:none; }
+    .app.side-open .backdrop { display:block; position:fixed; inset:0; background:rgba(0,0,0,.25); z-index:20; }
+    .menu-btn { display:inline-block; }
+    .thread { padding:14px 12px 20px; gap:14px; }
+    .msg-user { max-width:88%; }
+    .avatar { display:none; }
+    .card { padding:12px 13px; }
+    .starters { grid-template-columns:1fr; }
+    .composer-wrap { padding:6px 8px calc(8px + env(safe-area-inset-bottom)); }
+    .modes button { padding:4px 8px; }
+    .topbar .pill.mode { display:none; }
+    .banner { font-size:12px; padding:6px 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside aria-label="Conversations">
+    <div class="brand"><span class="logo">F</span>FactThread <span class="pill" id="brand-pill">dev</span></div>
+    <button class="newchat" id="new-chat" type="button">＋ New check</button>
+    <nav class="convs" id="convs"></nav>
+    <div class="side-foot" id="side-foot">Unified input · behind FACTTHREAD_UNIFIED_INPUT</div>
+  </aside>
+  <div class="backdrop" id="backdrop"></div>
+  <section class="main">
+    <div class="topbar">
+      <button class="menu-btn" id="menu" type="button" aria-label="Open conversations">☰</button>
+      <div class="title" id="conv-title">New check</div>
+      <span class="pill mode" id="mode-pill">Deep</span>
+      <span class="pill" id="env-pill">…</span>
+    </div>
+    <p class="banner" id="offline-banner" hidden>Offline dev mode — searches use a synthetic corpus (example.com/offline) and the judge is a dry run. Every result here is <b>SIMULATED</b>: it is not a fact-check and no model was called.</p>
+    <div class="scroll" id="scroll">
+      <div class="thread" id="thread" aria-live="polite"></div>
+    </div>
+    <div class="composer-wrap">
+      <form class="composer" id="composer" autocomplete="off">
+        <div class="context" id="context" hidden><span id="context-text"></span><button class="x" id="context-x" type="button" aria-label="Stop asking about this">×</button></div>
+        <div class="attachment" id="attachment" hidden><span id="attachment-text"></span><button class="x" id="attachment-x" type="button" aria-label="Remove file">×</button></div>
+        <textarea id="text" rows="1" placeholder="Paste a claim, an article or a link — or attach a PDF"></textarea>
+        <div class="ctrl">
+          <button class="icon-btn" id="attach" type="button" title="Attach a PDF or image" aria-label="Attach a PDF or image">＋</button>
+          <input id="file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" hidden>
+          <div class="modes" role="group" aria-label="Mode">
+            <button type="button" data-mode="quick" aria-pressed="false">Quick</button>
+            <button type="button" data-mode="deep" aria-pressed="true">Deep</button>
+            <button type="button" data-mode="research" aria-pressed="false">Research</button>
+          </div>
+          <span class="spacer"></span>
+          <button class="send" id="send" type="submit" aria-label="Send" disabled>↑</button>
+        </div>
+      </form>
+      <div class="hint" id="hint">FactThread checks claims against sources it reads; it can be wrong. Open the evidence before relying on a result.</div>
+    </div>
+  </section>
+</div>
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const safeUrl = (u) => /^https?:\/\//i.test(String(u || "")) ? String(u) : null;
+  const host = (u) => { try { return new URL(u).hostname; } catch { return u || ""; } };
+  const URL_RE = /https?:\/\/[^\s<>"')\]]+/i;
+  const STORE = "factthread.unified.v2";
+  const VERDICTS = { supported: "Supported", refuted: "Refuted", disputed: "Disputed", insufficient_evidence: "Insufficient evidence",
+    misleading: "Misleading", outdated: "Outdated", partially_supported: "Partially supported" };
+  const ANSWERS = [["why", "Why?"], ["evidence", "Show evidence"], ["sources", "Show sources"], ["uncertain", "What is uncertain?"],
+    ["warning", "Explain the warning"], ["excerpt", "Show original excerpt"]];
+  const TASKS = [["recheck", "Recheck"], ["challenge", "Challenge"], ["compare_evidence", "Compare evidence"], ["find_primary_source", "Find primary source"]];
+  const state = { offline: false, mode: "deep", convs: [], current: null, attachment: null, context: null, uploadInfo: null, busy: false };
+  const timers = new Map();
+
+  // ------------------------------------------------------------------ storage (this browser only)
+  function load() { try { const s = JSON.parse(localStorage.getItem(STORE) || "{}"); state.convs = s.convs || []; state.mode = s.mode || "deep"; } catch { state.convs = []; } }
+  function save() { try { localStorage.setItem(STORE, JSON.stringify({ convs: state.convs.slice(0, 50), mode: state.mode })); } catch {} }
+  const conv = () => state.convs.find((c) => c.key === state.current) || null;
+
+  async function api(path, body, opts = {}) {
+    const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+    const res = await fetch(path, Object.assign(init, opts));
+    let data = null; try { data = await res.json(); } catch { data = { error: "Unexpected response (" + res.status + ")" }; }
+    return { status: res.status, data };
+  }
+
+  // ------------------------------------------------------------------ sidebar
+  function renderSidebar() {
+    const groups = { Today: [], Earlier: [] };
+    const today = new Date().toDateString();
+    for (const c of state.convs) (new Date(c.created).toDateString() === today ? groups.Today : groups.Earlier).push(c);
+    let html = "";
+    for (const [name, list] of Object.entries(groups)) {
+      if (!list.length) continue;
+      html += `<h3>${name}</h3>` + list.map((c) => `<button class="conv${c.key === state.current ? " active" : ""}" data-key="${esc(c.key)}" title="${esc(c.title)}">${esc(c.title)}</button>`).join("");
+    }
+    $("convs").innerHTML = html || `<p class="muted small" style="padding:8px">No conversations yet.</p>`;
+    $("conv-title").textContent = conv() ? conv().title : "New check";
+  }
+  $("convs").addEventListener("click", (e) => { const b = e.target.closest(".conv"); if (b) { open(b.dataset.key); closeSide(); } });
+  $("new-chat").addEventListener("click", () => { state.current = null; state.context = null; renderAll(); closeSide(); $("text").focus(); });
+  $("menu").addEventListener("click", () => $("app").classList.add("side-open"));
+  $("backdrop").addEventListener("click", closeSide);
+  function closeSide() { $("app").classList.remove("side-open"); }
+  function open(key) { state.current = key; state.context = null; renderAll(); }
+
+  // ------------------------------------------------------------------ thread
+  function renderAll() {
+    for (const t of timers.values()) clearTimeout(t); timers.clear();
+    renderSidebar(); renderContext();
+    const th = $("thread"); th.innerHTML = "";
+    const c = conv();
+    if (!c || !c.items.length) { th.appendChild(emptyState()); return; }
+    for (const item of c.items) th.appendChild(renderItem(item));
+    scrollEnd(false);
+  }
+  function emptyState() {
+    const d = document.createElement("div"); d.className = "empty";
+    const ex = state.offline
+      ? [["Check a claim", "Mira Selt won the Varnholt Prize in Geology in 2031."], ["Check an article", "https://example.com/offline/norland-week-in-review"],
+         ["Check a sports result", "Tallis Rovers won the cup tie 3-1."], ["Inspect a source", "Who published this page? https://example.com/offline/varnholt-prize-2031"]]
+      : [["Check a claim", ""], ["Check an article", "https://"], ["Inspect a source", "Who published this page? https://"], ["Check pasted text", ""]];
+    d.innerHTML = `<h2>What should we check?</h2><div>Paste a claim, an article or a link, or attach a PDF. FactThread reads sources and shows its evidence.</div>
+      <div class="starters">${ex.map(([t, v]) => `<button class="starter" type="button" data-v="${esc(v)}"><b>${esc(t)}</b><span class="muted">${esc(v || "Type or paste…")}</span></button>`).join("")}</div>`;
+    d.addEventListener("click", (e) => { const b = e.target.closest(".starter"); if (!b) return; $("text").value = b.dataset.v; onInput(); $("text").focus(); });
+    return d;
+  }
+  function push(item) {
+    let c = conv();
+    if (!c) { c = { key: "k" + Date.now().toString(36), server_id: null, title: "New check", created: Date.now(), items: [] }; state.convs.unshift(c); state.current = c.key; }
+    if (c.items.length === 0) $("thread").innerHTML = "";
+    item.uid = item.uid || "i" + Math.random().toString(36).slice(2, 10);
+    c.items.push(item); save();
+    const el = renderItem(item); $("thread").appendChild(el); scrollEnd(true);
+    return item;
+  }
+  function update(item) { save(); const old = document.querySelector(`[data-uid="${item.uid}"]`); if (old) { const n = renderItem(item); old.replaceWith(n); } }
+  function scrollEnd(smooth) { const s = $("scroll"); requestAnimationFrame(() => s.scrollTo({ top: s.scrollHeight, behavior: smooth ? "smooth" : "auto" })); }
+  // Release Readiness B: the job shows "Cancelled"; what the provider really did with the request in flight stays visible.
+  function providerNote(c) {
+    if (!c || !c.provider_status) return "";
+    const labels = { completed: "the request in flight completed; its answer was discarded", timeout: "the request in flight timed out",
+      rate_limited: "the request in flight was rate limited", model_error: "the request in flight failed",
+      stopped_before_next_request: "no request was in flight", not_sent: "the request was never sent" };
+    const text = labels[c.provider_status] || ("the request in flight ended: " + c.provider_status);
+    return `<div class="tiny muted" data-provider-status="${esc(c.provider_status)}">Provider status: ${esc(text)}. Requests already sent still count against quota; nothing is resent automatically.</div>`;
+  }
+  function botWrap(inner, uid) { const d = document.createElement("div"); d.className = "msg-bot"; d.dataset.uid = uid; d.innerHTML = `<div class="avatar">F</div><div class="bot-body">${inner}</div>`; return d; }
+
+  function renderItem(item) {
+    if (item.role === "user") {
+      const d = document.createElement("div"); d.className = "msg-user"; d.dataset.uid = item.uid;
+      d.innerHTML = esc(item.text || "") + (item.attachment ? `<span class="att">📎 ${esc(item.attachment)}</span>` : "");
+      return d;
+    }
+    const kind = item.kind;
+    let el;
+    if (kind === "pending") el = botWrap(`<div class="typing" aria-label="Working"><i></i><i></i><i></i></div>`, item.uid);
+    else if (kind === "run") el = runItem(item);
+    else if (kind === "article") el = articleItem(item);
+    else if (kind === "clarify") el = clarifyItem(item);
+    else if (kind === "answer") el = answerItem(item);
+    else if (kind === "inspect") el = inspectItem(item);
+    else el = botWrap(`<div class="card ${item.tone === "error" ? "err" : ""}">${item.tone === "error" ? `<div class="err-title">${esc(item.title || "Something went wrong")}</div>` : ""}<div>${esc(item.text)}</div>${item.retry ? `<div class="opts"><button class="btn" data-act="retry">Try again</button></div>` : ""}</div>`, item.uid);
+    el.addEventListener("click", (e) => onAction(e, item));
+    return el;
+  }
+
+  // ------------------------------------------------------------------ verdict card (a run or one document claim)
+  function isSimulated(v) { return state.offline || /^DRY RUN/.test(String(v.explanation || "")); }
+  function warningsOf(v) {
+    const a = v.assessment || (v.card || {}).assessment || {}; const out = [];
+    for (const f of ((a.audit_l1 || {}).failures || [])) out.push({ code: "audit_l1_failure", message: "A cited passage is not an exact slice of a page read in this run." });
+    if ((a.audit_l2 || {}).status === "flagged") out.push({ code: "audit_l2_flag", message: "The cited text may not contain the names or numbers the verdict relies on (lexical check, not entailment)." });
+    for (const w of ((a.audit_warnings || {}).warnings || [])) out.push({ code: w.code, message: w.message });
+    if (v.only_input_article_support) out.push({ code: "input_article_only", message: "Supported only by the article being checked, not by an independent source." });
+    return out;
+  }
+  function verdictPill(v) {
+    const key = v.verdict || "none";
+    return `<span class="verdict v-${esc(key)}">${esc(VERDICTS[key] || v.verdict_label || "No verdict")}</span>`;
+  }
+  function verdictCard(v, opts = {}) {
+    const card = v.card || {}; const cites = v.citations || [];
+    const warns = warningsOf(v); const sim = isSimulated(v);
+    const key = cites.slice(0, 3).map((c) => evidenceHtml(c)).join("");
+    const q = (n, title, body) => `<div><span class="q">${n}. ${title}</span>${body}</div>`;
+    const q1 = card.q1_claimed || {}, q2 = card.q2_evidence || {}, q3 = card.q3_reliability || {}, q4 = card.q4_contradiction || {}, q6 = card.q6_rationale || {};
+    const six = card.q1_claimed ? `<details><summary>Six-question analysis</summary><div class="qa">
+        ${q(1, "What exactly is claimed?", esc(q1.normalized || v.claim) + (q1.note ? `<div class="tiny muted">${esc(q1.note)}</div>` : ""))}
+        ${q(2, "What evidence was found?", `${esc((q2.items || []).length)} cited passage(s), ${esc((q2.pages_read || []).length)} page(s) read · status ${esc(q2.status || "–")}`)}
+        ${q(3, "How reliable are the sources?", `Level: <b>${esc(q3.level || "unknown")}</b>` + ((q3.reasons || []).length ? `<div class="tiny muted">${(q3.reasons || []).map(esc).join(" · ")}</div>` : ""))}
+        ${q(4, "Is there contradicting evidence?", esc(q4.status || "–") + (q4.note ? `<div class="tiny muted">${esc(q4.note)}</div>` : ""))}
+        ${q(5, "What is still uncertain?", (card.q5_uncertain || []).length ? (card.q5_uncertain || []).map((u) => esc(u.text)).join("<br>") : "Nothing recorded.")}
+        ${q(6, "Why this verdict?", esc(q6.text || v.explanation || "–") + (q6.note ? `<div class="tiny muted">${esc(q6.note)}</div>` : ""))}
+      </div></details>` : "";
+    const authority = {}; for (const p of (q3.per_source || [])) authority[p.url] = p.authority;
+    const reads = (v.reads || []).map((r) => `<tr><td>${safeUrl(r.url) ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(host(r.url))}</a><div class="tiny muted">${esc(r.url)}</div>` : esc(r.url)}</td><td>${esc(r.fetch_status || r.status || "")}</td><td>${esc(r.role_label || r.role || "")}</td><td>${esc(authority[r.url] || "")}</td></tr>`).join("");
+    const explorer = `<details><summary>Evidence explorer</summary>
+        <div class="section-h">Raw excerpts (${cites.length})</div>
+        ${cites.length ? cites.map((c) => `<div class="tiny">${esc(c.title || host(c.url))} ${safeUrl(c.url) ? `· <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.url)}</a>` : ""}</div><div class="raw">${esc(c.excerpt || c.quote || "")}</div>`).join("") : `<div class="muted small">No excerpt stored.</div>`}
+        <div class="section-h">Pages read (${(v.reads || []).length})</div>
+        <table class="reads"><tr class="tiny muted"><td>Page</td><td>Fetch</td><td>Role</td><td>Authority</td></tr>${reads}</table>
+        ${(v.scope || []).length ? `<div class="tiny muted" style="margin-top:6px">${(v.scope || []).map(esc).join(" · ")}</div>` : ""}
+      </details>`;
+    const chips = opts.chips === false ? "" : `<div class="chips">${ANSWERS.map(([k, l]) => `<button class="chip" data-act="answer" data-answer="${k}" data-label="${esc(l)}">${esc(l)}</button>`).join("")}
+        ${TASKS.map(([k, l]) => `<button class="chip task" data-act="task" data-task="${k}" data-label="${esc(l)}">${esc(l)}</button>`).join("")}</div>`;
+    return `<div class="row">${verdictPill(v)}${sim ? `<span class="simtag" title="Offline dev mode: synthetic corpus and dry-run judge">SIMULATED</span>` : ""}<span class="spacer"></span>
+        ${v.mode ? `<span class="tiny muted">${esc(v.mode)}</span>` : ""}</div>
+      ${opts.claim === false ? "" : `<div class="claim">${esc(v.claim || "")}</div>`}
+      ${annotationHtml(v)}
+      <p class="explain">${esc(v.explanation || "")}</p>
+      ${warns.length ? `<div class="warnbox"><b>Citation quality warning${warns.length > 1 ? "s" : ""}:</b> ${warns.map((w) => esc(w.message)).join(" ")}</div>` : ""}
+      ${key ? `<div class="section-h">Key evidence</div>${key}` : `<div class="section-h">Key evidence</div><div class="muted small">No passage was cited.</div>`}
+      ${six}${explorer}${accountingHtml(v)}${chips}`;
+  }
+  function evidenceHtml(c) {
+    const u = safeUrl(c.url);
+    return `<div class="ev">“${esc(c.quote || c.excerpt || "")}”<span class="src">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(c.title || host(u))}</a> · ${esc(host(u))}` : esc(c.title || "")}${c.role_label ? " · " + esc(c.role_label) : ""}</span></div>`;
+  }
+  function stepsHtml(stages, withStatus) {
+    const names = [["search", "Searching"], ["fetch", "Reading pages"], ["judge", "Weighing evidence"]];
+    return `<div class="steps">${names.map(([k, l]) => { const s = (stages || {})[k] || {}; const st = s.status;
+      const cls = st === "ok" || st === "completed" ? "done" : st === "running" ? "active" : st === "error" || st === "failed" || st === "stopped" || st === "budget_exhausted" ? "fail" : st === "cancelled" ? "cancelled" : "";
+      const word = !withStatus ? "" : st === "cancelled" ? " · cancelled" : st === "unknown" ? " · not recorded" : (!st || st === "not_run") ? " · not started" : cls === "done" ? " · done" : " · " + st;
+      return `<span class="step ${cls}" data-stage="${k}" data-status="${esc(st || "not_run")}"><span class="dot"></span>${l}${esc(word)}</span>`; }).join("")}</div>`;
+  }
+  // Phase 1 remediation: a historical run marked outside its record (verdict and citations unchanged)
+  function annotationHtml(v) {
+    const a = (v && v.annotations) || {};
+    if (!a.retrieval_contaminated) return "";
+    return `<div class="contam" data-annotation="retrieval_contaminated"><b>${esc(a.label || "Retrieval contaminated")}</b> — ${esc(a.summary || "")}${(a.contaminated_urls || []).length ? `<div class="tiny">Synthetic copies read: ${(a.contaminated_urls || []).map(esc).join(" · ")}</div>` : ""}</div>`;
+  }
+  // request accounting: the scheduler ledger is the authority; actual usage and reservations are shown apart
+  function accountingHtml(v) {
+    const r = v && v.request_accounting; if (!r) return "";
+    const rows = (r.requests || []).map((q) => `<tr><td>${esc((q.request_id || "").slice(0, 8))}</td><td>${esc(q.purpose || "–")}${q.round ? " · round " + esc(q.round) : ""}</td><td>${esc(q.status)}${q.sent ? "" : " (not sent)"}</td><td>${esc(q.tokens_charged)} tok · ${esc(q.charge_basis === "actual_usage" ? "actual usage" : q.charge_basis === "reservation" ? "reservation" : q.charge_basis || "–")}${q.charge_basis_inferred ? " (inferred)" : ""}</td></tr>`).join("");
+    const lr = r.legacy_record;
+    const legacy = lr ? `<div class="tiny" data-legacy-record="${lr.matches_ledger ? "match" : "mismatch"}">Pre-remediation record counted ${esc(lr.request_attempts ?? "?")} request(s) / ${esc(lr.tokens ?? "?")} tokens; ledger: ${esc(r.requests_sent)} / ${esc(r.tokens_charged)}${lr.matches_ledger ? " — consistent" : " — the record under-counts; the ledger is authoritative"}.</div>` : "";
+    return `<details class="acct" data-accounting="ledger"><summary>Requests (scheduler ledger): ${esc(r.requests_sent)} sent · ${esc(r.tokens_charged)} tokens charged (${esc(r.tokens_actual_usage)} actual usage, ${esc(r.tokens_reservation_only)} reservation)${r.reconciled === true ? " · matches the record" : r.reconciled === false ? " · does not match the record" : ""}</summary><table>${rows}</table>${legacy}${r.note ? `<div class="tiny">${esc(r.note)}</div>` : ""}</details>`;
+  }
+
+  // ------------------------------------------------------------------ run items
+  function runItem(item) {
+    const v = item.view; let inner;
+    const label = (item.followup ? `<div class="tiny muted" style="margin-bottom:6px">New task · ${esc(item.followup)}</div>` : "")
+      + (v && v.reused ? `<div class="tiny muted" style="margin-bottom:6px">Reused the saved result of an identical earlier check — no new request was sent.</div>` : "");
+    if (!v) inner = `<div class="card">${label}<div class="typing"><i></i><i></i><i></i></div></div>`;
+    else if (v.status === "running" || v.status === "cancelling" || v.status === "queued") {
+      inner = `<div class="card">${label}<div class="row"><b>Checking…</b><span class="spacer"></span>${v.can_cancel !== false ? `<button class="btn danger" data-act="cancel">${v.status === "cancelling" ? "Cancelling…" : "Cancel"}</button>` : ""}</div>
+        <div class="claim">${esc(v.claim || "")}</div>${stepsHtml(v.stages)}</div>`;
+    } else if (v.status === "done" && (v.verdict || ((v.stages || {}).judge || {}).status === "completed")) {
+      inner = `<div class="card">${label}${verdictCard(v)}</div>`;
+    } else if (v.status === "cancelled") {
+      // no automatic retry prompt: checking again is an explicit new task with its own budget
+      inner = `<div class="card">${label}<div class="err-title" style="color:var(--muted)">Cancelled</div><div class="claim">${esc(v.claim || "")}</div><div class="small muted">Nothing more will be sent for this check.</div>${stepsHtml(v.stages, true)}${providerNote(v.cancel)}${annotationHtml(v)}${accountingHtml(v)}<div class="tiny muted" style="margin-top:6px">To check this claim again, send it again: that starts a new task and its requests count against the budget again.</div></div>`;
+    } else {
+      const judge = ((v.stages || {}).judge || {}).status;
+      const limited = v.status === "rate_limited" || judge === "rate_limited";
+      const stopped = judge === "stopped";   // a persisted scheduler stop (provider 429 / 5xx / timeout): shown with its reason
+      const stopDetail = stopped ? ((v.budget_exhausted || {}).detail || "") : "";
+      const msg = stopped ? "Stopped: " + (stopDetail || "the scheduler stopped after a provider error") + ". No further model request is sent, also after a restart; nothing is retried or switched to another model, and this is not a verdict on the claim." : v.error || v.status_note || ("The check ended with status “" + (v.status || "unknown") + "”" + (judge ? ", judge: " + judge : "") + ".");
+      const when = v.retry_at ? new Date(typeof v.retry_at === "number" ? v.retry_at * 1000 : v.retry_at) : null;
+      inner = `<div class="card err">${label}<div class="row"><span class="err-title">${item.cancelRequested ? "Cancel requested — the request already in flight ended without a verdict" : stopped ? "Stopped — no verdict yet" : limited ? "Rate limited — no verdict yet" : "The check did not finish"}</span>${state.offline ? `<span class="simtag">SIMULATED</span>` : ""}</div><div class="claim">${esc(v.claim || "")}</div>
+        <div class="small">${esc(msg)}${limited && !stopped ? " The evidence read so far is saved; nothing is resent automatically." : ""}</div>${when && !isNaN(when) ? `<div class="tiny muted">Earliest retry: ${esc(when.toLocaleTimeString())}</div>` : ""}
+        ${stepsHtml(v.stages)}${stopped ? "" : `<div class="opts"><button class="btn" data-act="retry">Retry</button></div>`}</div>`;
+    }
+    return botWrap(inner, item.uid);
+  }
+  function pollRun(item) {
+    clearTimeout(timers.get(item.uid));
+    api(`/api/jobs/${encodeURIComponent(item.run_id)}`).then(({ status, data }) => {
+      if (status === 404) { item.view = { status: "error", error: "This check is no longer on the server.", claim: (item.view || {}).claim }; update(item); return; }
+      item.view = data; update(item);
+      if (["running", "cancelling", "queued"].includes(data.status)) timers.set(item.uid, setTimeout(() => pollRun(item), 600));
+      else { scrollEnd(true); if (data.status === "done" && !item.followup) setContext({ type: "run", run_id: item.run_id, claim: data.claim }); }
+    }).catch(() => timers.set(item.uid, setTimeout(() => pollRun(item), 1500)));
+  }
+
+  // ------------------------------------------------------------------ document items (existing article workflow, same conversation)
+  function claimStatus(item, a, cand) {
+    const res = (a.claims || []).find((c) => c.candidate_id === cand.id);
+    if (res && res.verdict) return ["done", VERDICTS[res.verdict] || res.verdict_label || "Done", res];
+    const inBatch = a.status === "running" && a.phase === "check" && (a.selected || []).includes(cand.id) && (item.batch || []).includes(cand.id);
+    if (inBatch) return ["checking", "Checking…", res];
+    if ((item.queue || []).includes(cand.id)) return ["queued", "Queued", res];
+    if (a.status === "error" && (item.batch || []).includes(cand.id)) return ["error", "Failed", res];
+    if (a.cancelled && (item.batch || []).includes(cand.id)) return ["error", "Cancelled", res];
+    return ["", "Not checked", res];
+  }
+  function articleItem(item) {
+    const a = item.view; let inner;
+    if (!a) inner = `<div class="card"><div class="typing"><i></i><i></i><i></i></div></div>`;
+    else if (a.status === "running" && a.phase !== "check") {
+      inner = `<div class="card"><div class="row"><b>Reading the document…</b><span class="spacer"></span><button class="btn danger" data-act="acancel">Cancel</button></div>
+        <div class="small muted">${esc(a.article_source_url || "Uploaded / pasted text")}</div><div class="steps"><span class="step active"><span class="dot"></span>Extracting claims</span></div></div>`;
+    } else if (a.status === "error" && !(a.candidates || []).length) {
+      inner = `<div class="card err"><div class="err-title">Could not extract claims</div><div class="small">${esc(a.error || "Unknown error")}</div><div class="opts"><button class="btn" data-act="retry">Try again</button></div></div>`;
+    } else {
+      const cands = a.candidates || []; const running = a.status === "running";
+      const sel = item.selected || cands.filter((c) => c.default_selected !== false).map((c) => c.id);
+      const sim = state.offline;
+      const doneN = cands.filter((c) => claimStatus(item, a, c)[0] === "done").length;
+      const src = a.article_source_url ? `<a href="${esc(safeUrl(a.article_source_url) || "#")}" target="_blank" rel="noopener noreferrer">${esc(host(a.article_source_url))}</a>` : "your document";
+      inner = `<div class="card"><div class="row"><b>${cands.length} claim${cands.length === 1 ? "" : "s"} found in ${src}</b>${sim ? `<span class="simtag">SIMULATED</span>` : ""}<span class="spacer"></span><span class="tiny muted">${doneN}/${cands.length} checked</span></div>
+        <div class="small muted">Choose one claim or all of them; each is verified separately and gets its own status.</div>
+        <ul class="claims">${cands.map((c) => { const [cls, lab, res] = claimStatus(item, a, c); const open = item.openClaim === c.id;
+          return `<li data-cid="${esc(c.id)}"><label><input type="checkbox" data-act="toggle" data-cid="${esc(c.id)}" ${sel.includes(c.id) ? "checked" : ""} ${running ? "disabled" : ""}>
+            <span style="flex:1">${esc(c.normalized_claim || c.source_quote)}${c.fact_type && c.fact_type !== "checkable_fact" ? ` <span class="tiny muted">(${esc(c.fact_type_label || c.fact_type)})</span>` : ""}</span>
+            <span class="cstat ${cls}">${esc(lab)}</span></label>
+            ${res && res.verdict ? `<div class="row" style="margin-top:6px"><button class="btn" data-act="openclaim" data-cid="${esc(c.id)}">${open ? "Hide result" : "Show result"}</button><button class="btn" data-act="checkone" data-cid="${esc(c.id)}" ${running ? "disabled" : ""}>Recheck this claim · new task</button></div>
+              ${open ? `<div class="claim-result card" data-claim="${esc(c.id)}">${verdictCard(Object.assign({ mode: a.mode }, res), { claim: false })}</div>` : ""}` :
+              (cls === "" || cls === "error") && !running ? `<div class="row" style="margin-top:6px"><button class="btn" data-act="checkone" data-cid="${esc(c.id)}">Check only this claim</button></div>` : ""}</li>`; }).join("")}</ul>
+        <div class="opts">${running ? `<button class="btn danger" data-act="acancel">${a.cancelling ? "Cancelling…" : "Cancel"}</button><span class="small muted">Checking ${esc((item.batch || []).length)} claim(s)${(item.queue || []).length ? `, ${item.queue.length} queued` : ""}…</span>` :
+          `<button class="btn primary" data-act="checksel" ${sel.length ? "" : "disabled"}>Check selected (${sel.length})</button><button class="btn" data-act="checkall">Check all</button>`}</div>
+        ${a.cancelled ? `<div class="small muted" data-cancelled="article">Cancelled. Claims finished before the cancel keep their result.</div>${providerNote(a.cancel_record)}` : ""}
+        ${a.status === "error" ? `<div class="warnbox">${item.cancelRequested ? "Cancel requested; the claim already in flight ended without a verdict: " : ""}${esc(a.error || "A claim could not be checked.")} <button class="btn" data-act="checkretry">Retry failed (new task)</button></div>` : ""}
+        <div class="tiny muted" style="margin-top:8px">At most ${esc(a.max_select || 3)} claims are checked per batch; “Check all” runs the batches one after another.</div></div>`;
+    }
+    return botWrap(inner, item.uid);
+  }
+  function pollArticle(item) {
+    clearTimeout(timers.get(item.uid));
+    api(`/api/articles/${encodeURIComponent(item.article_id)}`).then(({ status, data }) => {
+      if (status === 404) { item.view = { status: "error", error: "This document is no longer on the server.", candidates: [] }; update(item); return; }
+      const wasRunning = item.view && item.view.status === "running";
+      item.view = data;
+      if (data.status === "running") { update(item); timers.set(item.uid, setTimeout(() => pollArticle(item), 500)); return; }
+      if (wasRunning && data.phase !== "extract" && (item.queue || []).length && !data.cancelled && data.status !== "error") { update(item); return nextBatch(item); }
+      if (data.cancelled || data.status === "error") item.queue = [];
+      update(item);
+      if (!item.selected && data.candidates) { item.selected = data.candidates.filter((c) => c.default_selected !== false).map((c) => c.id); save(); }
+    }).catch(() => timers.set(item.uid, setTimeout(() => pollArticle(item), 1500)));
+  }
+  async function startChecks(item, ids, retry = false) {
+    const size = (item.view && item.view.max_select) || 3;
+    item.queue = ids.slice(size); item.batch = ids.slice(0, size);
+    const { status, data } = await api(`/api/articles/${encodeURIComponent(item.article_id)}/check`, { ids: item.batch, mode: state.mode, retry });
+    if (status >= 300) { item.queue = []; push({ kind: "notice", tone: "error", title: "Could not start the check", text: data.error || "Error " + status }); update(item); return; }
+    item.view = data; update(item); pollArticle(item);
+  }
+  async function nextBatch(item) {
+    const size = (item.view && item.view.max_select) || 3;
+    const ids = item.queue.slice(0, size); item.queue = item.queue.slice(size); item.batch = (item.batch || []).concat(ids);
+    const { status, data } = await api(`/api/articles/${encodeURIComponent(item.article_id)}/check`, { ids, mode: state.mode });
+    if (status >= 300) { item.queue = []; update(item); return; }
+    item.view = data; update(item); pollArticle(item);
+  }
+
+  // ------------------------------------------------------------------ clarification / answers / inspection
+  function clarifyItem(item) {
+    const d = item.decision || {}; const opts = d.options || [];
+    const unsupported = item.state === "unsupported";
+    const inner = `<div class="card">${unsupported ? `<div class="err-title" style="color:var(--warn)">Not available yet</div>` : ""}
+      <div>${esc(d.reason || "")}</div>${d.capability ? `<div class="tiny muted">Missing capability: ${esc(d.capability)}</div>` : ""}
+      ${item.chosen != null ? `<div class="tiny muted" style="margin-top:6px">You chose: ${esc((opts[item.chosen] || {}).label || "")}</div>` :
+        opts.length ? `<div class="opts">${opts.map((o, i) => `<button class="btn ${o.default ? "primary" : ""}" data-act="choose" data-i="${i}">${esc(o.label)}${o.default ? "" : ""}</button>${o.default ? `<span class="suggest">Suggested</span>` : ""}`).join("")}</div>` : ""}</div>`;
+    return botWrap(inner, item.uid);
+  }
+  function answerItem(item) {
+    const a = item.answer || {};
+    const rows = (a.items || []).map((x) => {
+      if (a.answer_type === "evidence") return evidenceHtml(x);
+      if (a.answer_type === "excerpt") return `<div class="tiny">${esc(x.title || host(x.url))}${safeUrl(x.url) ? ` · <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.url)}</a>` : ""}</div><div class="raw">${esc(x.excerpt || "")}</div>`;
+      if (a.answer_type === "sources") return `<li>${safeUrl(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.url)}</a>` : esc(x.url)} <span class="tiny muted">${esc([x.fetch_status, x.role, x.authority && "authority: " + x.authority].filter(Boolean).join(" · "))}</span></li>`;
+      if (a.answer_type === "warning") return `<li><b>${esc(x.source || x.code)}</b>: ${esc(x.message)}</li>`;
+      if (a.answer_type === "uncertain") return `<li>${esc(x.text)} <span class="tiny muted">${esc(x.kind || "")}</span></li>`;
+      if (a.answer_type === "why") return x.value ? `<li>${esc(x.label)}: ${esc(x.value)}</li>` : "";
+      return "";
+    }).join("");
+    const listy = ["sources", "warning", "uncertain", "why"].includes(a.answer_type);
+    const inner = `<div class="card"><div class="row"><span class="tiny muted">From the saved record · no model call · no new search</span>${state.offline ? `<span class="simtag">SIMULATED RECORD</span>` : ""}</div>
+      ${a.claim ? `<div class="tiny muted" style="margin-top:4px">About: ${esc(a.claim)}</div>` : ""}
+      <p class="explain">${esc(a.text || "")}</p>${rows ? (listy ? `<ul class="answer-items">${rows}</ul>` : rows) : ""}
+      ${a.answer_type === "warning" && !(a.items || []).length ? `<div class="tiny muted">Warnings are display-only and never change a verdict.</div>` : ""}
+      <div class="chips"><span class="tiny muted" style="align-self:center">Need new evidence?</span>
+        <button class="chip task" data-act="task" data-task="recheck" data-label="Recheck">Recheck</button><button class="chip task" data-act="task" data-task="challenge" data-label="Challenge">Challenge</button></div></div>`;
+    return botWrap(inner, item.uid);
+  }
+  function inspectItem(item) {
+    const s = item.inspection || {};
+    const rows = s.kind === "url"
+      ? [["URL", s.final_url || s.url], ["HTTP status", s.http_status], ["Fetched at", s.fetched_at], ["Content type", s.content_type], ["Characters", s.chars], ["Paywall suspected", String(!!s.paywall_suspected)]]
+      : [["File", (s.summary || {}).filename], ["Pages", (s.summary || {}).pages], ["Characters", s.chars]];
+    const inner = `<div class="card"><div class="row"><b>Source inspection</b><span class="tiny muted">no verdict</span>${state.offline ? `<span class="simtag">SIMULATED</span>` : ""}</div>
+      ${s.error ? `<div class="warnbox">${esc(s.error)}</div>` : ""}
+      <table class="reads">${rows.map(([k, v]) => `<tr><td class="muted" style="width:150px">${esc(k)}</td><td>${esc(v ?? "–")}</td></tr>`).join("")}</table>
+      ${s.excerpt ? `<div class="section-h">Excerpt</div><div class="raw">${esc(s.excerpt)}</div>` : ""}
+      <div class="tiny muted">${esc(s.note || "")} ${esc(s.authenticity_notice || "")}</div>
+      <div class="opts"><button class="btn" data-act="inspect-check">Check the claims in it</button></div></div>`;
+    return botWrap(inner, item.uid);
+  }
+
+  // ------------------------------------------------------------------ actions
+  function onAction(e, item) {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    const act = b.dataset.act; const cid = b.dataset.cid;
+    if (act === "toggle") { const set = new Set(item.selected || []); b.checked ? set.add(cid) : set.delete(cid); item.selected = [...set]; save(); update(item); return; }
+    e.preventDefault();
+    if (act === "cancel") { item.cancelRequested = true; save(); api(`/api/jobs/${encodeURIComponent(item.run_id)}/cancel`, {}).then(() => pollRun(item)); }
+    else if (act === "acancel") { item.queue = []; item.cancelRequested = true; api(`/api/articles/${encodeURIComponent(item.article_id)}/cancel`, {}).then(() => pollArticle(item)); }
+    else if (act === "retry") { if (item.payload) send(Object.assign({}, item.payload), item.userText || item.payload.text || "Retry", "Retry · new task"); }
+    else if (act === "choose") { const i = Number(b.dataset.i); item.chosen = i; update(item);
+      send(Object.assign({}, item.payload, { choice: i, pending_id: item.pending_id }), item.decision.options[i].label); }
+    else if (act === "checksel") startChecks(item, (item.selected || []).filter((id) => (item.view.candidates || []).some((c) => c.id === id)));
+    else if (act === "checkall") { const all = (item.view.candidates || []).map((c) => c.id); item.selected = all; startChecks(item, all.filter((id) => claimStatus(item, item.view, { id })[0] !== "done").length ? all.filter((id) => claimStatus(item, item.view, { id })[0] !== "done") : all, true); }
+    else if (act === "checkone") { const done = claimStatus(item, item.view, { id: cid })[0] === "done";
+      if (done) send({ intent: "recheck", target_article_id: item.article_id, target_candidate_id: cid }, "Recheck this claim", "Recheck");
+      else startChecks(item, [cid]); }
+    else if (act === "checkretry") startChecks(item, (item.batch || []).filter((id) => claimStatus(item, item.view, { id })[0] !== "done"), true);
+    else if (act === "openclaim") { item.openClaim = item.openClaim === cid ? null : cid; save(); update(item);
+      if (item.openClaim) setContext({ type: "claim", article_id: item.article_id, candidate_id: cid, claim: ((item.view.candidates || []).find((c) => c.id === cid) || {}).normalized_claim }); }
+    else if (act === "answer" || act === "task") {
+      const target = targetFor(b, item); if (!target) return;
+      const body = Object.assign({}, target);
+      if (act === "answer") Object.assign(body, { intent: "record_answer", answer_type: b.dataset.answer });
+      else if (b.dataset.task === "recheck") body.intent = "recheck";
+      else Object.assign(body, { intent: "followup", followup_type: b.dataset.task });
+      send(body, b.dataset.label, b.dataset.label);
+    }
+    else if (act === "inspect-check") send({ intent: "check_document", urls: item.inspection.url ? [item.inspection.url] : [] }, "Check the claims in it");
+  }
+  function targetFor(btn, item) {
+    const claimBox = btn.closest("[data-claim]");
+    if (claimBox && item.kind === "article") return { target_article_id: item.article_id, target_candidate_id: claimBox.dataset.claim };
+    if (item.kind === "run") return { target_run_id: item.run_id };
+    if (item.kind === "answer") return item.target;
+    return null;
+  }
+
+  // ------------------------------------------------------------------ context chip ("asking about")
+  function setContext(ctx) { state.context = ctx; renderContext(); }
+  function renderContext() {
+    const c = state.context;
+    $("context").hidden = !c;
+    if (c) $("context-text").textContent = "Asking about: " + (c.claim || (c.type === "claim" ? "document claim " + c.candidate_id : "the last check"));
+  }
+  $("context-x").addEventListener("click", () => setContext(null));
+
+  // ------------------------------------------------------------------ composer
+  const ta = $("text");
+  function onInput() {
+    ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
+    $("send").disabled = state.busy || !(ta.value.trim() || (state.attachment && state.attachment.upload_id));
+    const urlOnly = URL_RE.test(ta.value) && ta.value.trim().replace(URL_RE, "").trim() === "";
+    $("hint").className = "hint" + (urlOnly ? " url" : "");
+    $("hint").textContent = urlOnly ? "Link detected — FactThread will suggest “Check this article”." : "FactThread checks claims against sources it reads; it can be wrong. Open the evidence before relying on a result.";
+  }
+  ta.addEventListener("input", onInput);
+  ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); } });
+  document.querySelectorAll(".modes button").forEach((b) => b.addEventListener("click", () => { state.mode = b.dataset.mode; save(); renderModes(); }));
+  function renderModes() { document.querySelectorAll(".modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
+    $("mode-pill").textContent = { quick: "Quick", deep: "Deep", research: "Research" }[state.mode]; }
+  $("attach").addEventListener("click", () => $("file").click());
+  $("attachment-x").addEventListener("click", () => { state.attachment = null; renderAttachment(); onInput(); });
+  $("file").addEventListener("change", async () => {
+    const f = $("file").files[0]; $("file").value = ""; if (!f) return;
+    const isImage = /^image\//.test(f.type);
+    if (!state.uploadInfo) state.uploadInfo = (await api("/api/upload-info")).data || {};
+    const ocr = state.uploadInfo.ocr || {};
+    if (isImage && !(ocr.available || ocr.engine)) {
+      state.attachment = { name: f.name, bad: true, note: "Images are not supported on this server: it has no OCR engine, so their text cannot be read. Only the visible text of an image could ever be checked, never whether the image itself is authentic." };
+      renderAttachment(); onInput(); return;
+    }
+    state.attachment = { name: f.name, note: "Uploading…" }; renderAttachment();
+    const res = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream", "X-Filename": encodeURIComponent(f.name) }, body: f });
+    let data = {}; try { data = await res.json(); } catch {}
+    if (!res.ok || !data.upload_id) { state.attachment = { name: f.name, bad: true, note: data.error || "The file could not be read." }; }
+    else state.attachment = { name: f.name, upload_id: data.upload_id, kind: isImage ? "image" : "pdf",
+      note: (isImage ? "Image: only its visible text is read (OCR, may contain errors); whether the image is authentic is not checked. " : "") + `${data.page_count || "?"} page(s), ${String(data.text || "").length} characters read.` };
+    renderAttachment(); onInput();
+  });
+  function renderAttachment() {
+    const a = state.attachment; $("attachment").hidden = !a; if (!a) return;
+    $("attachment").className = "attachment" + (a.bad ? " bad" : a.kind === "image" ? " note" : "");
+    $("attachment-text").innerHTML = `📎 <b>${esc(a.name)}</b> — ${esc(a.note || "")}`;
+  }
+  $("composer").addEventListener("submit", (e) => {
+    e.preventDefault(); if ($("send").disabled) return;
+    const text = ta.value.trim(); const body = { text };
+    const att = state.attachment && state.attachment.upload_id ? state.attachment : null;
+    if (att) body.attachments = [{ upload_id: att.upload_id, kind: att.kind, filename: att.name }];
+    const c = state.context;
+    if (c && c.type === "run") body.target_run_id = c.run_id;
+    if (c && c.type === "claim") Object.assign(body, { target_article_id: c.article_id, target_candidate_id: c.candidate_id });
+    ta.value = ""; state.attachment = null; renderAttachment(); onInput();
+    send(body, text, undefined, att ? att.name : null);
+  });
+
+  async function ensureServerConversation(title) {
+    let c = conv();
+    if (!c) { push({ role: "user", text: "" }); c = conv(); c.items.pop(); }
+    if (!c.server_id) {
+      const { status, data } = await api("/api/conversations", { title: String(title || "").slice(0, 60) });
+      if (status < 300 && data.id) c.server_id = data.id;
+    }
+    return c;
+  }
+  async function send(body, shownText, followupLabel, attachmentName) {
+    state.busy = true; onInput();
+    const title = shownText || (attachmentName ? attachmentName : "");
+    const c = await ensureServerConversation(title);
+    if (c.title === "New check" && title) { c.title = title.replace(/\s+/g, " ").slice(0, 90); renderSidebar(); }
+    body.mode = body.mode || state.mode;
+    if (c.server_id) body.conversation_id = c.server_id;
+    push({ role: "user", text: shownText || "", attachment: attachmentName || null });
+    const pending = push({ kind: "pending" });
+    let res;
+    try { res = await api("/api/unified", body); } catch (err) { res = { status: 0, data: { error: "Network error: the dev server is not reachable." } }; }
+    state.busy = false; onInput();
+    const items = conv().items; const idx = items.indexOf(pending); if (idx >= 0) items.splice(idx, 1);
+    document.querySelector(`[data-uid="${pending.uid}"]`)?.remove();
+    handle(res, body, shownText, followupLabel);
+  }
+  function handle({ status, data }, body, shownText, followupLabel) {
+    const payload = Object.assign({}, body); delete payload.choice; delete payload.pending_id;
+    if (status === 429) return push({ kind: "notice", tone: "error", title: "Too many requests", text: `Please wait ${data.retry_after_s || "a few"} s and try again. (Rate limit of this server.)`, payload, retry: true });
+    if (status === 0 || status >= 400 && !data.state) return push({ kind: "notice", tone: "error", text: data.error || "Error " + status, payload, retry: true });
+    if (data.state === "invalid") return push({ kind: "notice", tone: "error", title: "Can't do that", text: (data.decision || {}).reason || data.error || "Invalid request." });
+    if (data.state === "needs_clarification" || data.state === "unsupported") {
+      if (data.state === "unsupported" && !(data.decision.options || []).length) return push({ kind: "notice", tone: "error", title: "Not available yet", text: data.decision.reason + (data.decision.capability ? " (missing: " + data.decision.capability + ")" : "") });
+      return push({ kind: "clarify", state: data.state, decision: data.decision, pending_id: data.pending_id, payload });
+    }
+    const r = data.result || {};
+    if (data.state === "error" || !r.ok) return push({ kind: "notice", tone: "error", title: "Could not do that", text: r.error || "Unknown error", payload, retry: true });
+    const action = String(data.action || "");
+    if (r.run_id) { const fu = action.startsWith("followup:") ? (followupLabel || action.replace("followup:", "").replace(/_/g, " ")) : null;
+      const item = push({ kind: "run", run_id: r.run_id, view: r.run, followup: fu, payload, userText: shownText }); pollRun(item); return; }
+    if (r.article_id) { const item = push({ kind: "article", article_id: r.article_id, view: r.article, payload }); pollArticle(item); return; }
+    if (r.answer) return push({ kind: "answer", answer: r.answer, target: Object.fromEntries(Object.entries(payload).filter(([k]) => k.startsWith("target_"))) });
+    if (r.inspection) return push({ kind: "inspect", inspection: r.inspection });
+    push({ kind: "notice", text: "Done." });
+  }
+
+  // ------------------------------------------------------------------ boot
+  async function boot() {
+    load(); renderModes();
+    const { data } = await api("/api/unified/state").catch(() => ({ data: {} }));
+    state.offline = !!(data && data.offline);
+    $("offline-banner").hidden = !state.offline;
+    state.alpha = !!(data && data.alpha);
+    $("env-pill").textContent = state.alpha ? (state.offline ? "Private Alpha · offline · simulated" : "Private Alpha") : state.offline ? "Offline · simulated" : "Dev"; $("env-pill").className = "pill" + (state.offline ? " sim" : "");
+    if (state.alpha) { $("brand-pill").textContent = "Private Alpha"; $("side-foot").textContent = "Private Alpha · invited testers · results can be wrong"; }
+    state.current = (state.convs[0] || {}).key || null;
+    renderAll();
+    const c = conv(); if (c) for (const it of c.items) { if (it.kind === "run") pollRun(it); if (it.kind === "article") pollArticle(it); }
+    onInput();
+  }
+  window.addEventListener("pageshow", () => {});
+  boot();
+})();
+</script>
+</body>
+</html>

@@ -12,6 +12,7 @@ UserFeedback (``feedback``).
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -106,6 +107,9 @@ class Store:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        fd = os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600)
+        os.close(fd)
+        os.chmod(self.path, 0o600)
         self._db = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         with self._lock:
@@ -179,6 +183,9 @@ class Store:
         else:
             self._exec("UPDATE conversations SET updated_at = ? WHERE id = ?", (now(), conversation_id))
 
+    def rename_conversation(self, conversation_id: str, title: str) -> None:
+        self._exec("UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?", (title[:200], now(), conversation_id))
+
     def delete_conversation(self, conversation_id: str) -> list[dict[str, Any]]:
         """Delete the conversation, its messages and every run made in it. Returns the deleted runs."""
         with self._lock:
@@ -214,6 +221,13 @@ class Store:
             row["meta"] = _load(row.pop("meta_json"))
             out.append(row)
         return out
+
+    def article_in_use(self, article_id: str) -> bool:
+        for row in self._rows("SELECT meta_json FROM messages WHERE kind = 'article'"):
+            meta = _load(row.get("meta_json"))
+            if isinstance(meta, dict) and meta.get("article_id") == article_id:
+                return True
+        return False
 
     # ------------------------------------------------------------ runs
     def create_run(self, run_id: str, *, kind: str, claim: str, status: str = "running", **fields: Any) -> None:

@@ -63,9 +63,10 @@ def _env_flag(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
-# OpenRouter fallback stays available until a caller disables it.
+# Safety defaults (Private Alpha preflight, intentional behaviour change): every fallback is explicit opt-in.
+# OpenRouter fallback is OFF unless FACTTHREAD_OPENROUTER_FALLBACK is set true (it used to default on).
 # Paid fallback models stay off until a caller sets FACTTHREAD_ALLOW_PAID.
-ALLOW_OPENROUTER_FALLBACK = _env_flag("FACTTHREAD_OPENROUTER_FALLBACK", True)
+ALLOW_OPENROUTER_FALLBACK = _env_flag("FACTTHREAD_OPENROUTER_FALLBACK", False)
 ALLOW_PAID = _env_flag("FACTTHREAD_ALLOW_PAID", False)
 
 
@@ -294,8 +295,15 @@ def ask_llm_usage(
     temperature: float = 0.0,
     response_format: dict | None = None,
     max_completion_tokens: int | None = None,
+    include_reasoning: bool = False,
+    reasoning_effort: str | None = None,
 ) -> dict:
     """Same call as ask_llm, plus the served model, token usage, cost, and elapsed seconds.
+
+    ``content_source`` says where ``content`` came from: ``content`` (the answer), ``reasoning`` (the answer was empty
+    and the reasoning text was substituted, the existing fallback) or ``empty``. ``include_reasoning`` adds the raw
+    reasoning text (``reasoning_text``) for callers that store private diagnostics; it changes nothing that is sent.
+    ``reasoning_effort`` is sent only when given (None: the parameter is omitted and the provider default applies).
 
     cost_usd is "unknown" when the provider does not report a cost. It is not estimated and it is not recorded as zero.
     """
@@ -304,11 +312,12 @@ def ask_llm_usage(
     else:
         yaml.safe_load(yaml_spec)
 
+    max_completion_tokens = _effective_max_completion(max_completion_tokens)
     started = time.perf_counter()
     response, target = _complete(
         _messages(yaml_spec, text), model=model, temperature=temperature,
         include_usage=True, response_format=response_format,
-        max_completion_tokens=max_completion_tokens,
+        max_completion_tokens=max_completion_tokens, reasoning_effort=reasoning_effort,
     )
     elapsed = time.perf_counter() - started
     usage_data = _usage_dict(getattr(response, "usage", None))
@@ -319,8 +328,19 @@ def ask_llm_usage(
     if attempts:
         attempts[-1]["cost_usd"] = cost if reported else "unknown"
         attempts[-1]["served_model"] = served
+    message = response.choices[0].message
+    answer = message.content or ""
+    content = _message_text(response)
+    content_source = "content" if answer.strip() else ("reasoning" if content else "empty")
+    extra_fields: dict = {}
+    if include_reasoning:
+        message_extra = getattr(message, "model_extra", None) or {}
+        extra_fields["reasoning_text"] = getattr(message, "reasoning", None) or (
+            message_extra.get("reasoning") if isinstance(message_extra, dict) else None)
     return {
-        "content": _message_text(response),
+        "content": content,
+        "content_source": content_source,
+        **extra_fields,
         "model": served,
         "requested_model": target["model"],
         "provider": target["provider"],
@@ -331,6 +351,7 @@ def ask_llm_usage(
         "rate_limit_headers": target.get("rate_limit_headers") or {},
         "finish_reason": getattr(response.choices[0], "finish_reason", None),
         "max_completion_tokens": max_completion_tokens,
+        "reasoning_effort": reasoning_effort,   # what was sent (None: omitted, provider default)
         "cost_usd": cost if reported else "unknown",
         "elapsed_s": elapsed,
         "attempts": attempts,
@@ -353,11 +374,13 @@ def _message_text(response: object) -> str:
     return getattr(message, "reasoning", None) or (extra.get("reasoning") if isinstance(extra, dict) else "") or ""
 
 
-def _client(target: dict):
+def _client(target: dict, timeout: float | None = None):
     from openai import OpenAI
 
     # Retry policy is owned by the caller so rate limits and transient errors are recorded once.
     options = {"api_key": target["api_key"], "base_url": target["base_url"], "max_retries": 0}
+    if timeout is not None:  # only the scheduler path (FACTTHREAD_SCHEDULER) passes a timeout
+        options["timeout"] = timeout
     return OpenAI(**options)
 
 
@@ -528,21 +551,228 @@ def _fail(message: str, exc: BaseException, attempts: list[dict]):
     raise error from exc
 
 
-def call_with_fallback(model: str, send):
+# ---------------------------------------------------------------- offline mode and call scheduler (Sprint 1)
+# FACTTHREAD_OFFLINE (default off): every model call is refused before a key is looked up; offline product flows
+# inject dry-run adapters instead (web/offline_adapters.py).
+# FACTTHREAD_SCHEDULER (default off): each provider attempt goes through one process-wide
+# pipeline/scheduler.Scheduler per (provider, model): RPM/TPM/RPD/TPD buckets, FIFO, timeout, cancellation.
+# A scheduler stop/park/budget/timeout/429 never falls through to another provider (no silent switch); other
+# provider errors keep the existing fallback rules (OpenRouter and paid routes stay behind their own switches).
+# With both flags off this module behaves exactly as before.
+OFFLINE_ENV = "FACTTHREAD_OFFLINE"
+SCHEDULER_ENV = "FACTTHREAD_SCHEDULER"
+SCHEDULER_STATE_DIR_ENV = "FACTTHREAD_SCHED_STATE_DIR"
+SCHEDULER_COMPLETION_ALLOWANCE = 2048  # tokens assumed for the reply when the caller sets no max_completion_tokens
+DEFAULT_MAX_COMPLETION_ENV = "FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS"   # unset (default): behaviour unchanged
+
+
+def _effective_max_completion(value: int | None) -> int | None:
+    """A caller's own ``max_completion_tokens`` wins. Otherwise ``FACTTHREAD_DEFAULT_MAX_COMPLETION_TOKENS`` (Private
+    Alpha) both caps the provider's output AND is the scheduler's output reservation (input estimate + this cap), so
+    the reservation is a real maximum instead of the 2,048-token allowance assumed for an uncapped reply."""
+    if value is not None:
+        return value
+    raw = (os.environ.get(DEFAULT_MAX_COMPLETION_ENV) or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = int(raw)
+    except ValueError:
+        parsed = 0
+    if parsed <= 0:
+        raise RuntimeError(f"{DEFAULT_MAX_COMPLETION_ENV} must be a positive integer")
+    return parsed
+_SCHEDULERS: dict = {}
+_POOLS: dict = {}  # (provider, key_name) -> SharedQuota: models behind one key are NOT assumed independent
+_SCHEDULERS_LOCK = None
+
+
+def _alpha_guard_errors() -> list[str]:
+    import importlib
+    import sys
+
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    return importlib.import_module("alpha_guard").errors()
+
+
+def _alpha_purpose_errors() -> list[str]:
+    import importlib
+    import sys
+
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    return importlib.import_module("alpha_guard").purpose_errors(
+        os.environ, _pipeline_module("cancellation").current_labels())
+
+
+def _pipeline_module(name: str):
+    import importlib
+    import sys
+
+    pipeline = str(Path(__file__).resolve().parents[1] / "pipeline")
+    if pipeline not in sys.path:
+        sys.path.insert(0, pipeline)
+    return importlib.import_module(name)
+
+
+def _flag(name: str) -> bool:
+    """Same rule as pipeline/recovery._flag (on/1/true/yes, default off). Kept local so that with the flags off
+    this module never imports from pipeline/ or touches sys.path."""
+    return str(os.environ.get(name) or "off").strip().lower() in {"on", "1", "true", "yes"}
+
+
+def offline_enabled() -> bool:
+    return _flag(OFFLINE_ENV)
+
+
+def scheduler_enabled() -> bool:
+    return _flag(SCHEDULER_ENV)
+
+
+def _provider_from_detail(detail: str | None) -> str | None:
+    match = re.search(r"provider: ([\w:]+)", str(detail or ""))
+    return match.group(1) if match else None
+
+
+def shared_pool_for(provider: str, key_name: str | None = None):
+    """The process-wide account-level quota for one provider + API key name (never the key value)."""
+    scheduler = _pipeline_module("scheduler")
+    key = (provider, key_name or provider)
+    if key not in _POOLS:
+        state_dir = (os.environ.get(SCHEDULER_STATE_DIR_ENV) or "").strip()
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", f"pool__{provider}__{key_name or provider}")
+        state_path = Path(state_dir) / f"{name}.json" if state_dir else None
+        pool = scheduler.SharedQuota(name, scheduler.shared_limits_for(provider), state_path=state_path)
+        saved = scheduler.load_state(state_path) if state_path else None
+        if saved:
+            pool.restore(saved)
+        _POOLS[key] = pool
+    return _POOLS[key]
+
+
+def scheduler_for(provider: str, model: str, key_name: str | None = None):
+    """The process-wide scheduler for one provider/model (created on first use from FACTTHREAD_SCHED_*), attached to
+    the shared account-level pool of its provider + key name."""
+    global _SCHEDULERS_LOCK
+    import dataclasses
+    import threading
+
+    scheduler = _pipeline_module("scheduler")
+    if _SCHEDULERS_LOCK is None:
+        _SCHEDULERS_LOCK = threading.Lock()
+    with _SCHEDULERS_LOCK:
+        key = (provider, model)
+        if key not in _SCHEDULERS:
+            limits = scheduler.limits_for(provider)
+            pname = re.sub(r"[^A-Z0-9]", "_", provider.upper())
+            if not (os.environ.get("FACTTHREAD_SCHED_ON_RATE_LIMIT") or os.environ.get(f"FACTTHREAD_SCHED_{pname}_ON_RATE_LIMIT")):
+                limits = dataclasses.replace(limits, on_rate_limit="park")  # a server parks; experiments set stop
+            if _flag("FACTTHREAD_ALPHA"):   # Private Alpha: a provider 5xx or timeout always stops (persisted); not configurable
+                limits = dataclasses.replace(limits, on_server_error="stop")
+            state_dir = (os.environ.get(SCHEDULER_STATE_DIR_ENV) or "").strip()
+            state_path = None
+            if state_dir:
+                state_path = Path(state_dir) / (re.sub(r"[^A-Za-z0-9._-]", "_", f"{provider}__{model}") + ".json")
+            sched = scheduler.Scheduler(provider, model, limits, lambda payload, timeout: payload(),
+                                        state_path=state_path, shared=[shared_pool_for(provider, key_name)])
+            saved = scheduler.load_state(state_path) if state_path else None
+            if saved:
+                sched.restore(saved)  # in-flight entries from a previous process become "unknown", never resent
+            _SCHEDULERS[key] = sched
+        return _SCHEDULERS[key]
+
+
+class AlphaGuardError(RuntimeError):
+    """The Private Alpha configuration does not allow a real model call (for example the scheduler is off)."""
+
+    factthread_no_fallback = True
+
+
+class RequestTooLarge(RuntimeError):
+    """A single request's token estimate exceeds a scheduler token bucket's capacity (it could never be admitted)."""
+
+
+def _scheduled_send(target: dict, send, estimate: int | None):
+    """Run one provider attempt through the scheduler. Returns the provider result or raises."""
+    import uuid
+
+    scheduler = _pipeline_module("scheduler")
+    cancellation = _pipeline_module("cancellation")
+    sched = scheduler_for(target["provider"], target["model"], target.get("key_name"))
+    client = _client(target, timeout=sched.limits.request_timeout_s)
+    request = scheduler.Request(uuid.uuid4().hex, target["provider"], target["model"],
+                                int(estimate or SCHEDULER_COMPLETION_ALLOWANCE),
+                                payload=lambda: send(client, target))
+    out = sched.submit(request, cancellation.current())
+    target["scheduler"] = out.public()
+    if out.status == "ok":
+        sched.observe_headers(target.get("rate_limit_headers"))
+        return out.result
+    if out.status == "cancelled":
+        raise cancellation.cancelled_with(_provider_from_detail(out.detail))
+    if out.status in ("error", "timeout") and sched.stopped and str(sched.stopped).endswith(":" + request.request_id):
+        # this very request (provider 5xx / timeout) stopped the scheduler: shown as a stop, never retried or switched
+        error = RateLimited(f"Scheduler: stopped ({out.detail})")
+        error.__cause__ = out.error
+        error.factthread_budget_exhausted = {"kind": "stopped", "detail": str(out.detail or "")}
+        error.factthread_no_fallback = True
+        raise error
+    if out.status == "error" and out.error is not None:
+        raise out.error  # existing fallback rules decide what happens next
+    if out.status in ("rate_limited", "parked", "stopped", "budget_exhausted", "max_wait_exceeded"):
+        retry = None if out.retry_at is None else max(0.0, out.retry_at - time.time())
+        error = RateLimited(f"Scheduler: {out.status} ({out.detail or 'provider quota'})", retry_after=retry)
+        if out.error is not None:
+            error.__cause__ = out.error
+        if out.status == "budget_exhausted":   # a local cumulative budget, not a provider limit: shown as such
+            error.factthread_budget_exhausted = {
+                "kind": "tokens" if str(out.detail).startswith("token") else "requests", "detail": str(out.detail or "")}
+        elif out.status == "stopped":   # a persisted stop (429 / 5xx / timeout): not retryable, shown with its reason
+            error.factthread_budget_exhausted = {"kind": "stopped", "detail": str(out.detail or "")}
+    elif out.status == "too_large":   # never fits the token budget: fail fast, no fallback, no retry
+        error = RequestTooLarge(f"Scheduler: too_large ({out.detail})")
+    else:  # timeout, unknown_needs_resolution, abandoned, provider_mismatch
+        error = RuntimeError(f"Scheduler: {out.status} ({out.detail})")
+    error.factthread_no_fallback = True
+    raise error
+
+
+def call_with_fallback(model: str, send, estimate: int | None = None):
     """Call send(client, target). A later provider is used only when that route is allowed."""
+    if offline_enabled():
+        raise RuntimeError("Offline mode (FACTTHREAD_OFFLINE): model calls are disabled; no provider was called. "
+                           "The fixed_rules baseline was not substituted.")
+    if _flag("FACTTHREAD_ALPHA"):   # Private Alpha: checked before any key lookup or provider attempt
+        problems = _alpha_guard_errors()
+        if not scheduler_enabled() and not any("FACTTHREAD_SCHEDULER" in p for p in problems):
+            problems.append("FACTTHREAD_SCHEDULER is off: real model calls are not allowed without the scheduler")
+        problems += [f"provider {t['provider']} is not allowed in the alpha" for t in provider_chain(model)
+                     if t["provider"] != "cerebras"]
+        problems += _alpha_purpose_errors()   # extraction-smoke: extraction requests only
+        if problems:
+            raise AlphaGuardError("Alpha guard: no provider was called. " + "; ".join(problems))
     targets = available_targets(model)
     errors: list[str] = []
     attempts: list[dict] = []
+    scheduled = scheduler_enabled()
     for index, target in enumerate(targets):
         attempt = _attempt(target)
-        client = _client(target)
+        client = None if scheduled else _client(target)
         try:
-            result = send(client, target)
+            result = _scheduled_send(target, send, estimate) if scheduled else send(client, target)
         except Exception as exc:  # noqa: BLE001 — an allowed provider may follow a failed one
             attempt["error"] = type(exc).__name__
             attempt.update(_provider_error_details(exc))
+            if scheduled and target.get("scheduler"):
+                attempt["scheduler"] = target["scheduler"]
             attempts.append(attempt)
             errors.append(f"{target['provider']} {target['model']}: {type(exc).__name__}")
+            if getattr(exc, "factthread_no_fallback", False) or (scheduled and is_rate_limit(exc)):
+                _fail("Model request not completed (scheduler). " + " ".join(errors)
+                      + " No other provider was tried. The fixed_rules baseline was not substituted.", exc, attempts)
             if index == len(targets) - 1 or not should_fallback(exc):
                 message = "Model request failed. " + " ".join(errors) + " The fixed_rules baseline was not substituted."
                 if ALLOW_OPENROUTER_FALLBACK and not ALLOW_PAID and model == GROQ_MODEL and target["provider"] == "groq":
@@ -550,6 +780,8 @@ def call_with_fallback(model: str, send):
                 _fail(message, exc, attempts)
             continue
         attempt["ok"] = True
+        if scheduled and target.get("scheduler"):   # the ledger entry behind this successful attempt
+            attempt["scheduler"] = target["scheduler"]
         attempts.append(attempt)
         target["attempts"] = attempts
         return result, target
@@ -560,7 +792,10 @@ def _complete(
     messages: list[dict[str, str]], model: str, temperature: float, include_usage: bool,
     response_format: dict | None = None,
     max_completion_tokens: int | None = None,
+    reasoning_effort: str | None = None,
 ):
+    max_completion_tokens = _effective_max_completion(max_completion_tokens)
+
     def send(client, target):
         kwargs = {
             "model": target["model"],
@@ -571,6 +806,8 @@ def _complete(
             kwargs["response_format"] = response_format
         if max_completion_tokens is not None:
             kwargs["max_completion_tokens"] = max_completion_tokens
+        if reasoning_effort is not None:   # only callers that ask for it (Article/PDF extraction); never by default
+            kwargs["reasoning_effort"] = reasoning_effort
         extra: dict = {}
         if target["provider"] == "openrouter":
             extra["models"] = target["models"]
@@ -597,7 +834,12 @@ def _complete(
                 pass
             raise
 
-    return call_with_fallback(model, send)
+    estimate = None
+    if scheduler_enabled():
+        estimate = _pipeline_module("scheduler").estimate_tokens(
+            sum(len(str(m.get("content") or "")) for m in messages),
+            max_completion_tokens if max_completion_tokens is not None else SCHEDULER_COMPLETION_ALLOWANCE)
+    return call_with_fallback(model, send, estimate=estimate)
 
 
 if __name__ == "__main__":

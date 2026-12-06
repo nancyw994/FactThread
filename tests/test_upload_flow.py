@@ -105,6 +105,91 @@ class UploadFlowTests(unittest.TestCase):
         opened = by_quote["The Harbor Lights Festival opened in 1998."]
         self.assertEqual([p["page"] for p in opened["source_locator"]["pages"]], [1])
 
+    def test_uploaded_document_is_linked_to_conversation_and_retains_locations(self):
+        status, up = self.upload((FIX / "text_two_pages.pdf").read_bytes(), "festival.pdf")
+        self.assertEqual(status, 200)
+        status, conversation = self.post("/api/conversations", {"title": "Document check"})
+        self.assertEqual(status, 201)
+        path = "/api/conversations/" + conversation["id"] + "/messages"
+        payload = {"text": "Document: festival.pdf", "idempotency_key": "document-1",
+                   "article": {"text": up["text"], "upload_id": up["upload_id"]}}
+        status, result = self.post(path, payload)
+        self.assertEqual(status, 202)
+        article_id = result["article"]["id"]
+        snap = self.wait(article_id)
+        self.assertEqual(snap["source_document"]["filename"], "festival.pdf")
+        self.assertEqual(snap["source_text"], up["text"].strip())
+        for candidate in snap["candidates"]:
+            for start, end in candidate.get("source_ranges") or []:
+                self.assertEqual(snap["source_text"][start:end], candidate["source_quote"])
+        self.assertTrue(any(c.get("source_locator", {}).get("pages") for c in snap["candidates"]))
+        with urllib.request.urlopen(self.base + "/api/conversations/" + conversation["id"]) as response:
+            history = json.load(response)
+        self.assertEqual(history["messages"][-1]["meta"]["article_id"], article_id)
+        self.assertEqual(history["articles"][article_id]["source_document"]["filename"], "festival.pdf")
+        status, duplicate = self.post(path, payload)
+        self.assertEqual(status, 202)
+        self.assertTrue(duplicate["idempotent_replay"])
+        again = check_server.App(extract=extract, jobs_dir=Path(self.tmp.name) / "jobs", cache_dir=Path(self.tmp.name) / "pages")
+        restored = again.conversation(conversation["id"])
+        self.assertEqual(restored["articles"][article_id]["source_document"]["filename"], "festival.pdf")
+        self.assertTrue(any(c.get("source_locator", {}).get("pages") for c in restored["articles"][article_id]["candidates"]))
+        again.store.close()
+
+    def test_original_is_private_and_restored_after_restart(self):
+        data = (FIX / "text_two_pages.pdf").read_bytes()
+        status, up = self.upload(data, "festival.pdf")
+        self.assertEqual(status, 200)
+        raw = self.app.uploads_dir / (up["upload_id"] + ".bin")
+        self.assertEqual(raw.read_bytes(), data)
+        self.assertEqual(raw.stat().st_mode & 0o777, 0o600)
+        status, started = self.post("/api/articles", {"text": up["text"], "upload_id": up["upload_id"]})
+        self.assertEqual(status, 202)
+        self.wait(started["id"])
+        with urllib.request.urlopen(self.base + "/api/articles/" + started["id"] + "/original") as response:
+            self.assertEqual(response.headers["Content-Type"], "application/pdf")
+            self.assertEqual(response.read(), data)
+        again = check_server.App(extract=extract, jobs_dir=Path(self.tmp.name) / "jobs", cache_dir=Path(self.tmp.name) / "pages")
+        self.assertEqual(again.article_original(started["id"])[0], data)
+        raw.write_bytes(b"%PDF-1.4\ntampered")
+        with self.assertRaises(KeyError):
+            again.article_original(started["id"])
+        raw.write_bytes(data)
+        again.delete_article_original(started["id"])
+        self.assertFalse(raw.exists())
+        with self.assertRaises(KeyError):
+            again.article_original(started["id"])
+        again.store.close()
+
+    def test_deleting_conversation_removes_unshared_original(self):
+        data = (FIX / "text_two_pages.pdf").read_bytes()
+        _, up = self.upload(data, "festival.pdf")
+        _, conversation = self.post("/api/conversations", {"title": "Document check"})
+        status, result = self.post("/api/conversations/" + conversation["id"] + "/messages",
+                                   {"text": "Document", "article": {"text": up["text"], "upload_id": up["upload_id"]}})
+        self.assertEqual(status, 202)
+        self.wait(result["article"]["id"])
+        raw = self.app.uploads_dir / (up["upload_id"] + ".bin")
+        self.assertTrue(raw.exists())
+        req = urllib.request.Request(self.base + "/api/conversations/" + conversation["id"], method="DELETE")
+        with urllib.request.urlopen(req) as response:
+            self.assertEqual(json.load(response)["originals_failed"], 0)
+        self.assertFalse(raw.exists())
+
+    def test_deleting_one_conversation_preserves_shared_original(self):
+        data = (FIX / "text_two_pages.pdf").read_bytes()
+        _, up = self.upload(data, "festival.pdf")
+        conversations = [self.post("/api/conversations", {"title": "Document check"})[1] for _ in range(2)]
+        for conversation in conversations:
+            status, result = self.post("/api/conversations/" + conversation["id"] + "/messages",
+                                       {"text": "Document", "article": {"text": up["text"], "upload_id": up["upload_id"]}})
+            self.assertEqual(status, 202)
+            self.wait(result["article"]["id"])
+        req = urllib.request.Request(self.base + "/api/conversations/" + conversations[0]["id"], method="DELETE")
+        with urllib.request.urlopen(req) as response:
+            self.assertEqual(json.load(response)["originals_failed"], 0)
+        self.assertTrue((self.app.uploads_dir / (up["upload_id"] + ".bin")).exists())
+
     def test_scan_flows_with_ocr_marked_locator(self):
         status, up = self.upload((FIX / "scan_one_page.pdf").read_bytes(), "scan.pdf")
         self.assertEqual(status, 200)

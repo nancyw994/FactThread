@@ -25,6 +25,24 @@ def _page(url: str) -> dict:
     return {"http_status": 200, "final_url": url, "raw": BODY, "truncated": False, "error": None}
 
 
+_CACHE_TMP: tempfile.TemporaryDirectory | None = None
+_CACHE_BEFORE = acquire_url.CACHE
+
+
+def setUpModule() -> None:
+    """Phase 1 remediation: calls without cache_dir use the default page cache; point it at a temporary folder so
+    the synthetic pages of these tests never land in the repository's data/dev/url/cache (read by real runs)."""
+    global _CACHE_TMP
+    _CACHE_TMP = tempfile.TemporaryDirectory()
+    acquire_url.CACHE = Path(_CACHE_TMP.name)
+
+
+def tearDownModule() -> None:
+    acquire_url.CACHE = _CACHE_BEFORE
+    if _CACHE_TMP is not None:
+        _CACHE_TMP.cleanup()
+
+
 class SearchEvidenceTests(unittest.TestCase):
     def test_queries_candidates_and_pages_stay_inside_the_budget(self) -> None:
         calls: list[str] = []
@@ -343,6 +361,9 @@ class SearchEvidenceTests(unittest.TestCase):
         result = search_evidence.investigate(
             [{"id": "retry", "claim": CLAIM}],
             search=search,
+            # Sprint 1: no real fetch in default tests (this test used the live getter for example.com)
+            getter=lambda url: {"http_status": None, "final_url": url, "raw": "", "truncated": False,
+                                "error": "offline test: not fetched"},
             judge="none",
             sleeper=waits.append,
             rng=lambda: 0,

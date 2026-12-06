@@ -24,6 +24,8 @@ import document_reading as dr  # noqa: E402
 import eval_document_reading as edr  # noqa: E402
 import evidence_ids  # noqa: E402
 import iterative  # noqa: E402
+__import__("sys").path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))  # tests/ helpers
+import private_data  # noqa: E402  (tests/: private-only data rule)
 
 CLAIM = "The Varnholt Prize in Geology was awarded to Mira Selt in 2031 for mapping the Ostrava Rift."
 P_GOOD = "In 2031 Mira Selt received the Varnholt Prize in Geology for her mapping of the Ostrava Rift."
@@ -305,7 +307,7 @@ class IsolationTests(unittest.TestCase):
             self.assertNotIn("os.environ", source)
         self.assertNotIn("DOCUMENT_READING", (ROOT / ".env.example").read_text(encoding="utf-8"))
 
-    @unittest.skipUnless(all((ROOT / rel).exists() for rel in edr.RUNS.values()), "saved v1-v4 records not on this machine")
+    @private_data.skip_unless_data(all((ROOT / rel).exists() for rel in edr.RUNS.values()), "saved v1-v4 records not on this machine")
     def test_assess_is_byte_identical_with_the_module_imported(self) -> None:
         script = (
             "import sys, json, hashlib; sys.path.insert(0, %r)\n"

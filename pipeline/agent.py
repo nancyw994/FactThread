@@ -23,8 +23,8 @@ sys.path.insert(0, str(ROOT / "verify"))
 from lib import API_BACKEND, read_json  # noqa: E402
 from llm_client import DEFAULT_MODEL  # noqa: E402  (lib.py puts scripts/ on sys.path)
 
-DEFAULT_ESSAY = ROOT / "data" / "essays" / "shumer_2026-02-09.md"
-DEFAULT_ESSAY_URL = "https://shumer.dev/something-big-is-happening"
+DEFAULT_ESSAY = ROOT / "data" / "dev" / "extract" / "harbor.txt"  # synthetic sample; third-party essays are not in the repo
+DEFAULT_ESSAY_URL = ""
 RUNS = ROOT / "data" / "runs"
 
 # (stage key, output file) in execution order; the server uses this to draw progress.

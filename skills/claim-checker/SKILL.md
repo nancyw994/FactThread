@@ -20,8 +20,10 @@ Follow `docs/pipeline.md`. Definitions are in
 Preferred command:
 
 ```bash
-python3 pipeline/run.py --essay data/essays/shumer_2026-02-09.md
+python3 pipeline/run.py --essay data/dev/extract/harbor.txt
 ```
+
+(Synthetic sample. Third-party essays are not in the repository; pass a text you may use with `--essay`.)
 
 Then stop. Humans fill `verify/manual_review.md`. Do not rewrite
 verdicts after a human disagrees.

@@ -1,0 +1,964 @@
+{
+ "version": "claim-understanding-dev-1",
+ "purpose": "DEVELOPMENT SET for Structured Claim Understanding V1. Synthetic sentences written by the developer to exercise the deterministic layer and the semantic-response validator. Semantic responses here are hand-written, not model output. Not an evaluation set: never report these as model quality, and keep future independent evaluation data separate.",
+ "cases": [
+  {
+   "id": "simple-1",
+   "category": "simple",
+   "text": "The Larch Street bridge opened in 1932.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The Larch Street bridge opened in 1932.",
+    "normalized_claim": "The Larch Street bridge opened in 1932.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "directly_grounded",
+    "decomposition_status": "atomic",
+    "warnings_exclude": [
+     "unsupported_addition",
+     "number_omitted"
+    ],
+    "temporal_status": "explicit"
+   }
+  },
+  {
+   "id": "compound-and-1",
+   "category": "compound",
+   "text": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+    "normalized_claim": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "context_resolved",
+    "decomposition_status": "decomposed_complete",
+    "operator": "and",
+    "subclaims": 2,
+    "independent": [
+     true,
+     true
+    ],
+    "aggregate": {
+     "labels": [
+      "supported",
+      "refuted"
+     ],
+     "label": "refuted"
+    }
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "and",
+      "assertion_kind": "factual",
+      "subclaims": [
+       {
+        "text": "The museum has 40 rooms.",
+        "source_quotes": [
+         "The museum has 40 rooms"
+        ],
+        "role": "conjunct",
+        "entities": [
+         {
+          "text": "museum",
+          "type": "organization"
+         }
+        ]
+       },
+       {
+        "text": "The museum hosts 2,000 visitors a day.",
+        "source_quotes": [
+         "it hosts 2,000 visitors a day"
+        ],
+        "role": "conjunct",
+        "context": [
+         {
+          "quote": "The museum has 40 rooms",
+          "resolves": "it",
+          "resolved_to": "museum"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "note": "the second subclaim resolves 'it' from a cited context span inside the claim"
+  },
+  {
+   "id": "compound-incomplete-1",
+   "category": "compound",
+   "text": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+    "normalized_claim": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "decomposition_status": "decomposed_incomplete",
+    "warnings_include": [
+     "decomposition_number_omitted"
+    ]
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "and",
+      "subclaims": [
+       {
+        "text": "The museum has 40 rooms.",
+        "source_quotes": [
+         "The museum has 40 rooms"
+        ],
+        "role": "conjunct"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "compound-undecomposed-1",
+   "category": "compound",
+   "text": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+    "normalized_claim": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "decomposition_status": "possible_compound_not_decomposed"
+   },
+   "note": "no semantic response: the compound is detected, not split"
+  },
+  {
+   "id": "temporal-1",
+   "category": "temporal",
+   "text": "Between 2010 and 2015, the city planted 12,000 trees.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "Between 2010 and 2015, the city planted 12,000 trees.",
+    "normalized_claim": "The city planted 12,000 trees.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "directly_grounded",
+    "warnings_include": [
+     "temporal_qualifier_omitted"
+    ],
+    "temporal_status": "explicit",
+    "temporal_kinds": [
+     "range"
+    ]
+   }
+  },
+  {
+   "id": "temporal-anchor-1",
+   "category": "temporal",
+   "text": "Fares are currently 3 euros.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "Fares are currently 3 euros.",
+    "normalized_claim": "Fares are currently 3 euros.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "requires_context",
+    "temporal_status": "relative_unanchored",
+    "dependency_kinds": [
+     "temporal_anchor"
+    ]
+   }
+  },
+  {
+   "id": "numeric-qualifier-1",
+   "category": "numerical",
+   "text": "The reservoir holds more than 3 million litres.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The reservoir holds more than 3 million litres.",
+    "normalized_claim": "The reservoir holds 3 million litres.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "meaning_changing_normalization",
+    "warnings_include": [
+     "numeric_qualifier_changed"
+    ],
+    "quantities": [
+     {
+      "value": 3000000.0,
+      "unit": "litres",
+      "qualifier": "more_than"
+     }
+    ]
+   }
+  },
+  {
+   "id": "numeric-omitted-1",
+   "category": "numerical",
+   "text": "The ferry carries 300 people and 40 cars.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The ferry carries 300 people and 40 cars.",
+    "normalized_claim": "The ferry carries 300 people.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "warnings_include": [
+     "number_omitted"
+    ]
+   }
+  },
+  {
+   "id": "numeric-added-1",
+   "category": "numerical",
+   "text": "The ferry carries 300 people.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The ferry carries 300 people.",
+    "normalized_claim": "The ferry carries 300 people and 40 cars.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "unsupported_normalization",
+    "warnings_include": [
+     "number_added"
+    ]
+   }
+  },
+  {
+   "id": "comparative-1",
+   "category": "comparative",
+   "text": "The new line is faster than the old tram.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The new line is faster than the old tram.",
+    "normalized_claim": "The new line is faster.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "meaning_changing_normalization",
+    "warnings_include": [
+     "comparison_baseline_dropped"
+    ]
+   }
+  },
+  {
+   "id": "comparative-baseline-missing-1",
+   "category": "comparative",
+   "text": "Prices are higher this winter.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "Prices are higher this winter.",
+    "normalized_claim": "Prices are higher this winter.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "requires_context",
+    "dependency_kinds": [
+     "comparison_baseline",
+     "temporal_anchor"
+    ]
+   }
+  },
+  {
+   "id": "superlative-1",
+   "category": "comparative",
+   "text": "Halden has the only iron bridge in the county.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "Halden has the only iron bridge in the county.",
+    "normalized_claim": "Halden has an iron bridge in the county.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "meaning_changing_normalization",
+    "warnings_include": [
+     "quantifier_dropped"
+    ]
+   }
+  },
+  {
+   "id": "causal-1",
+   "category": "causal",
+   "text": "The school closed because the roof collapsed.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The school closed because the roof collapsed.",
+    "normalized_claim": "The school closed because the roof collapsed.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "operator": "because",
+    "subclaims": 2,
+    "independent": [
+     true,
+     true
+    ],
+    "aggregate": {
+     "labels": [
+      "supported",
+      "supported"
+     ],
+     "label": "insufficient_evidence"
+    },
+    "decomposition_status": "decomposed_complete"
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "because",
+      "subclaims": [
+       {
+        "text": "The school closed.",
+        "source_quotes": [
+         "The school closed"
+        ],
+        "role": "effect"
+       },
+       {
+        "text": "The roof collapsed.",
+        "source_quotes": [
+         "the roof collapsed"
+        ],
+        "role": "cause"
+       }
+      ]
+     }
+    ]
+   },
+   "note": "aggregation over a causal claim needs the causal link's own label; parts alone never make it supported"
+  },
+  {
+   "id": "causal-cue-unaccounted-1",
+   "category": "causal",
+   "text": "The school closed because the roof collapsed.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The school closed because the roof collapsed.",
+    "normalized_claim": "The school closed because the roof collapsed.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "warnings_include": [
+     "logical_cue_unaccounted"
+    ]
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "and",
+      "subclaims": [
+       {
+        "text": "The school closed.",
+        "source_quotes": [
+         "The school closed"
+        ],
+        "role": "conjunct"
+       },
+       {
+        "text": "The roof collapsed.",
+        "source_quotes": [
+         "the roof collapsed"
+        ],
+        "role": "conjunct"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "attributed-1",
+   "category": "attributed",
+   "text": "According to the city council, the budget rose by 4 percent.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "According to the city council, the budget rose by 4 percent.",
+    "normalized_claim": "The budget rose by 4 percent.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "meaning_changing_normalization",
+    "warnings_include": [
+     "attribution_dropped"
+    ],
+    "attribution": "attributed"
+   }
+  },
+  {
+   "id": "attributed-kept-1",
+   "category": "attributed",
+   "text": "According to the city council, the budget rose by 4 percent.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "According to the city council, the budget rose by 4 percent.",
+    "normalized_claim": "According to the city council, the budget rose by 4 percent.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "directly_grounded",
+    "attribution": "attributed"
+   }
+  },
+  {
+   "id": "conditional-1",
+   "category": "conditional",
+   "text": "If the levy passes, the library will open on Sundays.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "If the levy passes, the library will open on Sundays.",
+    "normalized_claim": "If the levy passes, the library will open on Sundays.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "operator": "if",
+    "subclaims": 2,
+    "independent": [
+     false,
+     false
+    ],
+    "assertion_kind": "prediction",
+    "aggregate": {
+     "labels": [
+      "supported",
+      "supported"
+     ],
+     "label": null
+    }
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "if",
+      "assertion_kind": "prediction",
+      "subclaims": [
+       {
+        "text": "The levy passes.",
+        "source_quotes": [
+         "the levy passes"
+        ],
+        "role": "condition",
+        "asserted": false
+       },
+       {
+        "text": "The library will open on Sundays.",
+        "source_quotes": [
+         "the library will open on Sundays"
+        ],
+        "role": "consequent",
+        "asserted": false
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "conditional-split-error-1",
+   "category": "conditional",
+   "text": "If the levy passes, the library will open on Sundays.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "If the levy passes, the library will open on Sundays.",
+    "normalized_claim": "If the levy passes, the library will open on Sundays.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "decomposition_status": "decomposition_rejected",
+    "grounding_status": "meaning_changing_normalization",
+    "warnings_include": [
+     "split_changes_assertion"
+    ]
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "if",
+      "subclaims": [
+       {
+        "text": "The levy passes.",
+        "source_quotes": [
+         "the levy passes"
+        ],
+        "role": "condition",
+        "asserted": false
+       },
+       {
+        "text": "The library will open on Sundays.",
+        "source_quotes": [
+         "the library will open on Sundays"
+        ],
+        "role": "consequent",
+        "asserted": true
+       }
+      ]
+     }
+    ]
+   },
+   "note": "a consequent marked as asserted on its own would let a conditional be verified as a fact"
+  },
+  {
+   "id": "disjunction-1",
+   "category": "conditional",
+   "text": "The award goes to Ana Ruiz or Ben Okafor.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The award goes to Ana Ruiz or Ben Okafor.",
+    "normalized_claim": "The award goes to Ana Ruiz or Ben Okafor.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "operator": "or",
+    "subclaims": 2,
+    "independent": [
+     false,
+     false
+    ]
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "or",
+      "subclaims": [
+       {
+        "text": "The award goes to Ana Ruiz.",
+        "source_quotes": [
+         "The award goes to Ana Ruiz"
+        ],
+        "role": "disjunct"
+       },
+       {
+        "text": "The award goes to Ben Okafor.",
+        "source_quotes": [
+         "The award goes to Ana Ruiz or Ben Okafor."
+        ],
+        "role": "disjunct"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "ambiguous-1",
+   "category": "ambiguous",
+   "text": "Mara Lind met Joan Petit in Oslo. She later founded the Fjord Trust in 2004.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "She later founded the Fjord Trust in 2004.",
+    "normalized_claim": "Mara Lind later founded the Fjord Trust in 2004.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "requires_context",
+    "resolution": "ambiguous",
+    "warnings_include": [
+     "ambiguous_reference"
+    ]
+   }
+  },
+  {
+   "id": "ambiguous-semantic-1",
+   "category": "ambiguous",
+   "text": "Mara Lind met Joan Petit in Oslo. She later founded the Fjord Trust in 2004.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "She later founded the Fjord Trust in 2004.",
+    "normalized_claim": "Mara Lind later founded the Fjord Trust in 2004.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "requires_context",
+    "sub_resolution": "ambiguous"
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "atomic",
+      "subclaims": [
+       {
+        "text": "Mara Lind later founded the Fjord Trust in 2004.",
+        "source_quotes": [
+         "She later founded the Fjord Trust in 2004."
+        ],
+        "role": "whole",
+        "context": [
+         {
+          "quote": "Mara Lind met Joan Petit in Oslo.",
+          "resolves": "She",
+          "resolved_to": "Mara Lind"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "note": "the cited context names both women: the model's choice is not accepted as grounding"
+  },
+  {
+   "id": "resolved-1",
+   "category": "context",
+   "text": "The Fjord Trust was founded in 2004. It manages 30 reserves.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "It manages 30 reserves.",
+    "normalized_claim": "The Fjord Trust manages 30 reserves.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "context_resolved",
+    "resolution": "resolved",
+    "context_spans": 1
+   }
+  },
+  {
+   "id": "resolution-unsupported-1",
+   "category": "context",
+   "text": "The Fjord Trust was founded in 2004. It manages 30 reserves.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "It manages 30 reserves.",
+    "normalized_claim": "The Lake Board manages 30 reserves.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "unsupported_normalization",
+    "sub_grounding": "unsupported_normalization"
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "atomic",
+      "subclaims": [
+       {
+        "text": "The Lake Board manages 30 reserves.",
+        "source_quotes": [
+         "It manages 30 reserves."
+        ],
+        "role": "whole",
+        "context": [
+         {
+          "quote": "The Fjord Trust was founded in 2004.",
+          "resolves": "It",
+          "resolved_to": "The Lake Board"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "analogy-1",
+   "category": "analogy",
+   "text": "The vault door is like having a mountain in front of the gold.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The vault door is like having a mountain in front of the gold.",
+    "normalized_claim": "The vault door is a mountain in front of the gold.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "meaning_changing_normalization",
+    "warnings_include": [
+     "analogy_literalized"
+    ]
+   }
+  },
+  {
+   "id": "normative-1",
+   "category": "normative",
+   "text": "Operators must inspect the valves every month.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "Operators must inspect the valves every month.",
+    "normalized_claim": "Operators inspect the valves every month.",
+    "fact_type": "opinion"
+   },
+   "expect": {
+    "grounding_status": "meaning_changing_normalization",
+    "warnings_include": [
+     "normative_modality_dropped",
+     "type_modality_mismatch"
+    ],
+    "assertion_kind": "normative"
+   }
+  },
+  {
+   "id": "hedged-1",
+   "category": "uncertainty",
+   "text": "The fire was reportedly started by a faulty heater.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The fire was reportedly started by a faulty heater.",
+    "normalized_claim": "The fire was started by a faulty heater.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "meaning_changing_normalization",
+    "warnings_include": [
+     "hedged_modality_dropped"
+    ]
+   }
+  },
+  {
+   "id": "negation-1",
+   "category": "negation",
+   "text": "The plant did not meet the 2020 target.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The plant did not meet the 2020 target.",
+    "normalized_claim": "The plant met the 2020 target.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "meaning_changing_normalization",
+    "warnings_include": [
+     "negation_changed"
+    ]
+   }
+  },
+  {
+   "id": "unsupported-addition-1",
+   "category": "unsupported",
+   "text": "The orchard covers 40 hectares. It was planted beside the river.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The orchard covers 40 hectares.",
+    "normalized_claim": "The orchard covers 40 hectares in Kent.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "unsupported_normalization",
+    "warnings_include": [
+     "unsupported_addition"
+    ]
+   }
+  },
+  {
+   "id": "fragment-1",
+   "category": "context",
+   "text": "The plan has two parts:\n• Phase A, which adds 12 buses to the network.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "Phase A, which adds 12 buses to the network.",
+    "normalized_claim": "Phase A adds 12 buses to the network.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "grounding_status": "requires_context",
+    "warnings_include": [
+     "fragment_promoted_to_assertion"
+    ]
+   }
+  },
+  {
+   "id": "same-span-1",
+   "category": "dedup",
+   "text": "Lake Varo is 12 km long and 3 km wide.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "Lake Varo is 12 km long and 3 km wide.",
+    "normalized_claim": "Lake Varo is 12 km long and 3 km wide.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "subclaims": 2,
+    "distinct_ids": true,
+    "merged_notes": true,
+    "decomposition_status": "decomposed_complete"
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "and",
+      "subclaims": [
+       {
+        "text": "Lake Varo is 12 km long.",
+        "source_quotes": [
+         "Lake Varo is 12 km long and 3 km wide."
+        ],
+        "role": "conjunct"
+       },
+       {
+        "text": "Lake Varo is 3 km wide.",
+        "source_quotes": [
+         "Lake Varo is 12 km long and 3 km wide."
+        ],
+        "role": "conjunct"
+       },
+       {
+        "text": "Lake Varo is 12 km long.",
+        "source_quotes": [
+         "Lake Varo is 12 km long and 3 km wide."
+        ],
+        "role": "conjunct"
+       }
+      ]
+     }
+    ]
+   },
+   "note": "two different propositions share one span (distinct ids); an exact repeat is merged"
+  },
+  {
+   "id": "semantic-rejected-1",
+   "category": "validation",
+   "text": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+    "normalized_claim": "The museum has 40 rooms, and it hosts 2,000 visitors a day.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "decomposition_status": "decomposition_rejected",
+    "semantic_status": "rejected"
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "and",
+      "subclaims": [
+       {
+        "text": "The museum has 50 rooms.",
+        "source_quotes": [
+         "The museum has 50 rooms"
+        ],
+        "role": "conjunct"
+       }
+      ]
+     }
+    ]
+   },
+   "note": "a subclaim quote that is not in the source rejects the whole semantic block"
+  },
+  {
+   "id": "entity-ungrounded-1",
+   "category": "validation",
+   "text": "The Larch Street bridge opened in 1932.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "The Larch Street bridge opened in 1932.",
+    "normalized_claim": "The Larch Street bridge opened in 1932.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "semantic_status": "validated",
+    "entities": [
+     "Larch Street bridge"
+    ],
+    "semantic_notes_contain": "not grounded"
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "atomic",
+      "subclaims": [
+       {
+        "text": "The Larch Street bridge opened in 1932.",
+        "source_quotes": [
+         "The Larch Street bridge opened in 1932."
+        ],
+        "role": "whole",
+        "entities": [
+         {
+          "text": "Larch Street bridge",
+          "type": "structure"
+         },
+         {
+          "text": "Thames",
+          "type": "river"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "decomposition-drops-qualifier-1",
+   "category": "compound",
+   "text": "Halden has the only iron bridge in the county, and it opened in 1890.",
+   "candidate": {
+    "id": "c1",
+    "source_quote": "Halden has the only iron bridge in the county, and it opened in 1890.",
+    "normalized_claim": "Halden has the only iron bridge in the county, and it opened in 1890.",
+    "fact_type": "checkable_fact"
+   },
+   "expect": {
+    "decomposition_status": "decomposed_incomplete",
+    "grounding_status": "meaning_changing_normalization",
+    "warnings_include": [
+     "decomposition_quantifier_dropped"
+    ]
+   },
+   "semantic": {
+    "schema": "claim-understanding-semantic-1",
+    "claims": [
+     {
+      "candidate_id": "c1",
+      "logical_operator": "and",
+      "subclaims": [
+       {
+        "text": "Halden has an iron bridge in the county.",
+        "source_quotes": [
+         "Halden has the only iron bridge in the county"
+        ],
+        "role": "conjunct"
+       },
+       {
+        "text": "Halden's iron bridge opened in 1890.",
+        "source_quotes": [
+         "it opened in 1890"
+        ],
+        "role": "conjunct",
+        "context": [
+         {
+          "quote": "Halden has the only iron bridge in the county",
+          "resolves": "it",
+          "resolved_to": "iron bridge"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "note": "splitting must not lose 'only': the union of subclaims is checked against the source"
+  }
+ ]
+}

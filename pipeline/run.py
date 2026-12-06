@@ -33,8 +33,8 @@ def require_openai() -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--essay", type=Path, default=ROOT / "data/essays/shumer_2026-02-09.md")
-    p.add_argument("--essay-url", default="https://shumer.dev/something-big-is-happening")
+    p.add_argument("--essay", type=Path, default=ROOT / "data/dev/extract/harbor.txt")  # synthetic sample
+    p.add_argument("--essay-url", default="")
     p.add_argument("--run-id", default=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     p.add_argument("--model", default="qwen2.5:3b")
     p.add_argument("--base-url", default="http://127.0.0.1:11434/v1")

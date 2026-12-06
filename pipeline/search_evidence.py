@@ -377,6 +377,7 @@ def investigate(
             rng=rng,
             input_source_url=record.get("article_source_url"),
         )
+        _actual_identity(record)
         _mark_evidence(record)
         if record.get("judge_status") == "rate_limited" and record.get("retry_at"):
             kept = remember_shared_retry(store, provider, model_name, str(record["retry_at"]))
@@ -489,7 +490,7 @@ def _adopt(case: dict[str, Any], index: int, old: dict[str, Any] | None) -> dict
     record["fetches"] = list(saved.get("fetches") or [])
     record["passages"] = list(saved.get("passages") or [])
     record["sources"] = list(saved.get("sources") or [])
-    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page", "retrieval_rounds", "compound", "provenance", "injection"):
+    for field in ("verdict", "explanation", "evidence_refs", "validation_status", "citation_passed", "call_usage", "judge_requests", "retry_after_s", "retry_at", "limitations", "article_source_url", "page_fetch_succeeded", "relevant_passage_found", "sufficient_evidence_found", "counter_search", "adjudication", "primary_outcome", "passages_per_page", "retrieval_rounds", "compound", "provenance", "injection", "budget_exhausted"):
         if field in saved:
             record[field] = saved[field]
     record["human_label"] = case.get("human_label", saved.get("human_label"))
@@ -867,6 +868,12 @@ def _fetch_view(record: dict[str, Any], item: dict[str, str], page: dict[str, An
         "error": page.get("error"),
         "passage": None,
     }
+    if isinstance(page.get("acquisition"), dict):   # evidence provenance (mode, URL, fetch time, content hash)
+        fetched["acquisition"] = dict(page["acquisition"])
+        use = acquire_url.acquisition_use(state, page["acquisition"])   # for THIS read: live_fetch / verified_live_cache_hit
+        fetched["acquisition_use"] = use
+        fetched["acquisition"]["acquisition"] = use
+        fetched["acquisition"]["original_fetched_at"] = page["acquisition"].get("fetched_at")
     if page.get("injection"):
         fetched["injection"] = page["injection"]
     else:
@@ -1163,6 +1170,10 @@ def _judge_record(
     record["judge_requests"] = list(verdict.get("judge_requests") or [])
     record["verdict"] = verdict.get("verdict")
     record["judge_status"] = "not_run" if verdict.get("judge_status") == "pending" else verdict.get("judge_status")
+    if verdict.get("budget_exhausted"):   # local cumulative budget (Private Alpha): shown as budget exhausted, not as a 429
+        record["budget_exhausted"] = dict(verdict["budget_exhausted"])
+    else:
+        record.pop("budget_exhausted", None)
     _remember_retry(record, verdict)
     _apply_named_attribution(record)
     if record.get("judge_status") != "rate_limited":
@@ -1263,8 +1274,32 @@ def _bind_citations(refs: list[dict[str, Any]], pages: list[dict[str, Any]]) -> 
 
 
 def _model_identity(model: str | None) -> tuple[str, str]:
-    """The judge uses Groq unless a caller names another model. OpenRouter stays off."""
-    return DEFAULT_PROVIDER, model or DEFAULT_MODEL
+    """The provider and model the request will be dispatched to: the first target of ``llm_client.provider_chain``
+    (the router the call itself uses; no key lookup, no network). It is Groq by default and Cerebras with
+    FACTTHREAD_PROVIDER=cerebras. Without a usable chain (offline, injected ``complete``, unknown route) the old
+    default label is kept. After the call ``_actual_identity`` replaces it with what was really used."""
+    name = model or DEFAULT_MODEL
+    try:
+        import judge_evidence
+
+        chain = judge_evidence._llm_client().provider_chain(name)
+    except Exception:  # noqa: BLE001 — an unreadable route must never stop a check
+        chain = []
+    if chain and chain[0].get("provider") and chain[0].get("model"):
+        return str(chain[0]["provider"]), str(chain[0]["model"])
+    return DEFAULT_PROVIDER, name
+
+
+def _actual_identity(record: dict[str, Any]) -> None:
+    """Provenance of a NEW judge call: the provider (and model) the last recorded request was really sent to."""
+    for row in reversed(record.get("judge_requests") or []):
+        provider = row.get("provider")
+        if provider:
+            if str(provider) != str(record.get("provider")):
+                record["provider"] = str(provider)
+                if row.get("model"):
+                    record["model"] = str(row["model"])
+            return
 
 
 def _cooldown_path(cache_dir: Path) -> Path:
@@ -1486,7 +1521,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cases", type=Path, default=CASES)
     parser.add_argument("--judge", choices=("none", "fixed_rules", "llm"), default="llm")
     parser.add_argument("--model", default=None)
-    parser.add_argument("--no-openrouter-fallback", action="store_true")
+    parser.add_argument("--no-openrouter-fallback", action="store_true", help="default; kept for old commands")
+    parser.add_argument("--openrouter-fallback", action="store_true", help="explicit opt-in to the OpenRouter fallback")
     parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--only", action="append", default=None, help="Resume only these claim ids.")
@@ -1499,7 +1535,7 @@ def main(argv: list[str] | None = None) -> None:
         cases,
         judge=args.judge,
         model=args.model,
-        allow_openrouter_fallback=not args.no_openrouter_fallback,
+        allow_openrouter_fallback=args.openrouter_fallback and not args.no_openrouter_fallback,
         allow_paid=args.allow_paid,
         previous=previous,
         checkpoint=args.out,

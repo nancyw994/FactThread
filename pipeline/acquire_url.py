@@ -39,7 +39,22 @@ import safe_fetch
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "dev" / "url" / "last_url.json"
-CACHE = ROOT / "data" / "dev" / "url" / "cache"
+LEGACY_CACHE = ROOT / "data" / "dev" / "url" / "cache"   # dev/eval default; tests and offline fixtures may have written here
+# Evidence cache isolation (Phase 1 remediation P0). FACTTHREAD_PAGE_CACHE_DIR moves the default page cache (the real
+# Private Alpha sets its own directory outside the repository). FACTTHREAD_EVIDENCE_MODE=live makes every read check
+# the copy's acquisition record: only a page this mode fetched live over the network, for this URL and with a matching
+# content hash, is reused; synthetic, injected, legacy or unconfirmable copies are never used (the page is read again).
+PAGE_CACHE_DIR_ENV = "FACTTHREAD_PAGE_CACHE_DIR"
+EVIDENCE_MODE_ENV = "FACTTHREAD_EVIDENCE_MODE"
+EVIDENCE_MODES = frozenset({"live"})
+ACQUISITION_VERSION = "acquisition-2"
+SESSION_ID_ENV = "FACTTHREAD_ALPHA_SESSION_ID"   # set by the check server for the authorized alpha session; recorded, never trusted
+EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+CLOCK_SKEW_S = 300.0
+CACHE_MARKER = "EVIDENCE_CACHE.json"
+_cache_env = os.environ.get(PAGE_CACHE_DIR_ENV, "").strip()
+CACHE = Path(_cache_env).expanduser() if _cache_env else LEGACY_CACHE
 CONTEXT_LIMIT = 12000
 TIMEOUT = 30
 VERDICTS = frozenset({"supported", "refuted", "insufficient_evidence"})
@@ -77,6 +92,9 @@ def fetch_page(url: str, *, getter: Callable[[str], dict[str, Any]] | None = Non
         return _page(original, final_url, fetched_at, status, "", truncated, "empty_body", "The response had no text.", title=title)
     fetch_status = "truncated" if truncated else "ok"
     page = _page(original, final_url, fetched_at, status, body, truncated, fetch_status, None, title=title)
+    if evidence_mode():   # provenance hash of the response text this process actually received (never supplied by a caller)
+        page["raw_sha256"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        page["raw_chars"] = len(raw)
     import injection
     page["injection"] = injection.scan(raw=raw, visible=body)
     return page
@@ -250,7 +268,7 @@ def judge_acquired(
     *,
     judge: str,
     model: str | None = None,
-    allow_openrouter_fallback: bool = True,
+    allow_openrouter_fallback: bool = False,   # explicit opt-in only (safety default, Private Alpha preflight)
     allow_paid: bool = False,
     complete: Callable[[str, str], str] | None = None,
     sleeper: Callable[[float], None] = time.sleep,
@@ -332,6 +350,15 @@ def judge_acquired(
                     "model_error",
                     f"The model request failed ({type(exc).__name__}). No provider fallback was used. The claim is not treated as false.",
                 )
+            elif getattr(exc, "factthread_budget_exhausted", None):
+                # a local cumulative request/token budget (Private Alpha), not a provider limit: no waiting, no retry
+                stopped = True
+                result = _unfinished(
+                    row,
+                    "rate_limited",
+                    "The run's request or token budget is used up. No model request was sent. The claim is not treated as false.",
+                )
+                result["budget_exhausted"] = dict(exc.factthread_budget_exhausted)
             else:
                 consecutive += 1
                 delay = _wait_for_limit(wait, backoff_step, rng)
@@ -458,6 +485,101 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def evidence_mode(env: dict[str, str] | None = None) -> str | None:
+    """``live`` when the real alpha requires confirmed live evidence; None (legacy behaviour) otherwise."""
+    raw = str((os.environ if env is None else env).get(EVIDENCE_MODE_ENV) or "").strip().lower()
+    return raw or None
+
+
+def _acquisition(page: dict[str, Any], url: str, getter: Callable[[str], dict[str, Any]] | None) -> dict[str, Any]:
+    """How this copy was obtained: ``live`` (this process read it over the network) or ``injected`` (a caller-supplied
+    getter: tests, offline fixtures, synthetic corpora). Kept with the copy; never inferred later."""
+    return {"version": ACQUISITION_VERSION, "mode": "live" if getter is None else "injected",
+            "evidence_mode": evidence_mode(), "url": url, "fetched_at": page.get("fetched_at"),
+            "content_sha256": page.get("content_sha256"), "raw_sha256": page.get("raw_sha256"),
+            "acquisition": "live_fetch" if getter is None else "injected_fetch",
+            "session": os.environ.get(SESSION_ID_ENV) or None}
+
+
+def acquisition_use(state: str, acq: Any) -> str | None:
+    """How a page was obtained *for this read*: ``live_fetch`` (this read fetched it over the network),
+    ``verified_live_cache_hit`` (a saved copy whose live acquisition record was verified at read time was reused),
+    ``injected_fetch`` (a caller-supplied getter) or None (no evidence mode, nothing recorded)."""
+    if not isinstance(acq, dict):
+        return None
+    if state == "hit":
+        return "verified_live_cache_hit"
+    return "live_fetch" if acq.get("mode") == "live" else "injected_fetch"
+
+
+def acquisition_problem(page: Any, url: str, mode: str | None) -> str | None:
+    """Why a saved copy may not be used under ``mode`` (None: usable). Without a mode nothing is checked."""
+    if not mode:
+        return None
+    if not isinstance(page, dict):
+        return "unreadable copy"
+    acq = page.get("acquisition")
+    if not isinstance(acq, dict):
+        return "no acquisition record: provenance cannot be confirmed (legacy or synthetic copy)"
+    if acq.get("mode") != "live":
+        return f"acquired as {acq.get('mode')!r}, not live"
+    if acq.get("evidence_mode") != mode:
+        return f"written under evidence mode {acq.get('evidence_mode')!r}, not {mode!r}"
+    if acq.get("url") != url:
+        return "acquisition URL does not match"
+    body_hash = hashlib.sha256(str(page.get("body") or "").encode("utf-8")).hexdigest()
+    if acq.get("content_sha256") != page.get("content_sha256") or body_hash != page.get("content_sha256"):
+        return "content hash does not match the acquisition record"
+    # a provenance hash must come from bytes this process fetched: well-formed, not a placeholder, and recorded twice
+    # (extracted text and the response text) by the live fetch path itself
+    for name, value in (("content", page.get("content_sha256")), ("response", page.get("raw_sha256"))):
+        if not isinstance(value, str) or not _HEX64.fullmatch(value) or value in {EMPTY_SHA256, "0" * 64}:
+            return f"synthetic or missing {name} hash: it was not computed from fetched bytes"
+    if acq.get("raw_sha256") != page.get("raw_sha256"):
+        return "response hash does not match the acquisition record"
+    if not page.get("body") or page.get("fetch_status") not in {"ok", "truncated"}:
+        return "the copy holds no fetched page body"
+    if not acq.get("fetched_at") or acq.get("fetched_at") != page.get("fetched_at"):
+        return "fetch time does not match the acquisition record"
+    moment = _parse_time(acq.get("fetched_at"))
+    if moment is None or (moment - _now()).total_seconds() > CLOCK_SKEW_S:
+        return "fetch time is unreadable or in the future"
+    return None
+
+
+def _parse_time(raw: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def cache_dir_problem(cache_dir: Path, mode: str | None) -> str | None:
+    """The cache directory's own marker must name the same evidence mode (a startup / first-write check)."""
+    if not mode:
+        return None
+    marker = Path(cache_dir) / CACHE_MARKER
+    if not marker.is_file():
+        return None
+    try:
+        saved = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return f"unreadable cache marker {marker}"
+    if not isinstance(saved, dict) or saved.get("evidence_mode") != mode:
+        return f"cache {cache_dir} is marked for evidence mode {saved.get('evidence_mode') if isinstance(saved, dict) else None!r}, not {mode!r}"
+    return None
+
+
+def _mark_cache_dir(cache_dir: Path, mode: str) -> None:
+    marker = Path(cache_dir) / CACHE_MARKER
+    if marker.exists():
+        return
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"evidence_mode": mode, "version": ACQUISITION_VERSION,
+                                  "created_at": _now().strftime("%Y-%m-%dT%H:%M:%SZ")}) + "\n", encoding="utf-8")
+
+
 def page_age_seconds(page: Any, now: datetime | None = None) -> float | None:
     """Seconds since the copy was read (its own ``fetched_at``); None when that is missing or unreadable."""
     raw = page.get("fetched_at") if isinstance(page, dict) else None
@@ -503,27 +625,59 @@ def _cached_page(
     cache_dir: Path,
 ) -> tuple[dict[str, Any], str]:
     path = _page_cache_path(cache_dir, url)
+    mode = evidence_mode()
+    if mode:
+        problem = cache_dir_problem(cache_dir, mode)
+        if problem:
+            raise RuntimeError(f"Evidence cache refused: {problem}")
     # Slice 13: claims fetched in parallel share the page cache. One lock per cache file makes a
     # second claim wait for the first read of the same URL and then use it ("hit"), instead of
     # fetching the page twice; the write is atomic so a reader never sees half a file.
     # Slice 15: with a TTL, a copy older than it is read again instead of reused. The old file stays
     # until a successful new read replaces it, so a site that is down does not erase what was saved.
+    import cancellation
+
+    token = cancellation.current()
     with _page_lock(path):
         replaced: str | None = None
+        forced = bool(token is not None and getattr(token, "force_fresh", False) and token.needs_fresh(url))
+        if forced:   # per-run force-fresh (the A1 recheck): the first read of this URL in this run is always a live fetch
+            refresh = True
+            try:
+                old = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+            except (OSError, ValueError):
+                old = None
+            if isinstance(old, dict) and isinstance(old.get("fetched_at"), str):
+                replaced = old["fetched_at"]
         if path.is_file() and not refresh:
             try:
                 page = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 page = None  # unreadable copy: read the page again
-            if isinstance(page, dict):
+            rejected = acquisition_problem(page, url, mode) if isinstance(page, dict) else None
+            if isinstance(page, dict) and rejected is None:
                 if not page_expired(page, page_ttl_seconds()):
                     return page, "hit"
                 replaced = page.get("fetched_at") if isinstance(page.get("fetched_at"), str) else None
+        else:
+            rejected = None
         page = fetch_page(url, getter=getter)
+        if forced:
+            token.mark_fresh(url)
         page["source_id"] = _source_id(page)
+        if mode:   # provenance is recorded with every copy written under an evidence mode
+            page["acquisition"] = _acquisition(page, url, getter)
+            if rejected:   # the saved copy did not satisfy this evidence mode: not used, and kept aside (never deleted)
+                page["acquisition"]["rejected_cached_copy"] = rejected
         if page.get("fetch_status") in {"ok", "truncated"}:
             if replaced:
                 page["replaced_fetched_at"] = replaced
+            if mode:
+                _mark_cache_dir(cache_dir, mode)
+                if rejected and path.is_file():
+                    aside = Path(cache_dir) / "rejected" / f"{path.stem}.{_now().strftime('%Y%m%dT%H%M%SZ')}.json"
+                    aside.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(path, aside)
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps(page, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -559,7 +713,7 @@ def check_urls(
     getter: Callable[[str], dict[str, Any]] | None = None,
     judge: str = "llm",
     model: str | None = None,
-    allow_openrouter_fallback: bool = True,
+    allow_openrouter_fallback: bool = False,   # explicit opt-in only (safety default, Private Alpha preflight)
     allow_paid: bool = False,
     refresh: bool = False,
     rejudge: bool = False,
@@ -1173,7 +1327,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--complete", action="store_true")
     parser.add_argument("--judge", choices=("none", "fixed_rules", "llm"), default="llm")
     parser.add_argument("--model", default=None)
-    parser.add_argument("--no-openrouter-fallback", action="store_true")
+    parser.add_argument("--no-openrouter-fallback", action="store_true", help="default; kept for old commands")
+    parser.add_argument("--openrouter-fallback", action="store_true", help="explicit opt-in to the OpenRouter fallback")
     parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--refresh", action="store_true", help="Refetch pages. Cached verdicts are kept.")
     parser.add_argument("--rejudge", action="store_true", help="Ignore cached verdicts. Cached pages are kept.")
@@ -1196,14 +1351,14 @@ def main(argv: list[str] | None = None) -> None:
             cases,
             judge=args.judge,
             model=args.model,
-            allow_openrouter_fallback=not args.no_openrouter_fallback,
+            allow_openrouter_fallback=args.openrouter_fallback and not args.no_openrouter_fallback,
             allow_paid=args.allow_paid,
             refresh=args.refresh,
             rejudge=args.rejudge,
         )
         acquired = checked["acquired"]
         judged = checked["verdicts"]
-        payload = {**checked, "human_labels": reviews, "input": {"judge": args.judge, "model": args.model, "allow_paid": args.allow_paid, "openrouter_fallback": not args.no_openrouter_fallback, "refresh": args.refresh, "rejudge": args.rejudge}}
+        payload = {**checked, "human_labels": reviews, "input": {"judge": args.judge, "model": args.model, "allow_paid": args.allow_paid, "openrouter_fallback": args.openrouter_fallback and not args.no_openrouter_fallback, "refresh": args.refresh, "rejudge": args.rejudge}}
     payload["evaluation"] = _print_acquired(acquired, judged, reviews)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

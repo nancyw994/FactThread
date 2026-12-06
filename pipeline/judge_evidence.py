@@ -214,6 +214,9 @@ def _request_rows(call: dict[str, Any]) -> list[dict[str, Any]]:
                 "cost_usd": cost if isinstance(cost, int | float) or cost == "unknown" else "unknown",
                 "ok": bool(attempt.get("ok", True)),
                 "rejected_reason": call.get("rejected_reason"),
+                **({"scheduler_request_id": attempt["scheduler"].get("request_id"),
+                    "scheduler_status": attempt["scheduler"].get("status")}
+                   if isinstance(attempt.get("scheduler"), dict) else {}),
             }
         )
     return rows
@@ -412,7 +415,10 @@ def _ask_judge(
         meter.purpose = purpose
     before = len(meter.calls) if meter is not None else 0
     started = time.perf_counter()
-    raw = complete(system, user)
+    import cancellation
+
+    with cancellation.labels(purpose=purpose):   # the scheduler ledger records what each request was for
+        raw = complete(system, user)
     elapsed = round(time.perf_counter() - started, 3)
     meta = meter.calls[-1] if meter is not None and len(meter.calls) > before else {}
     if meta.get("elapsed_s") is None:
@@ -446,7 +452,15 @@ def _judge_request(
         "elapsed_s": meta.get("elapsed_s"),
         "usage": meta.get("usage") or {},
         "cost_usd": cost if isinstance(cost, int | float) or cost == "unknown" else "unknown",
+        **_scheduler_ids(meta),
     }
+
+
+def _scheduler_ids(meta: dict[str, Any]) -> dict[str, Any]:
+    """The scheduler ledger request ids behind this judge call (only when the scheduler sent it)."""
+    ids = [str((a.get("scheduler") or {}).get("request_id")) for a in meta.get("attempts") or []
+           if isinstance(a, dict) and isinstance(a.get("scheduler"), dict) and (a.get("scheduler") or {}).get("request_id")]
+    return {"scheduler_request_ids": ids} if ids else {}
 
 
 def _llm_packet(
@@ -1522,7 +1536,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Judge ready local evidence. Does not search or score confidence.")
     parser.add_argument("--judge", choices=("fixed_rules", "llm"), default="fixed_rules")
     parser.add_argument("--model", default=None)
-    parser.add_argument("--no-openrouter-fallback", action="store_true")
+    parser.add_argument("--no-openrouter-fallback", action="store_true", help="default; kept for old commands")
+    parser.add_argument("--openrouter-fallback", action="store_true", help="explicit opt-in to the OpenRouter fallback")
     parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--evidence", type=Path, default=SAMPLE / "last_evidence.json")
     parser.add_argument("--fixtures", type=Path, default=FIXTURES)
@@ -1530,7 +1545,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.judge == "llm":
         _llm_client().configure_providers(
-            allow_openrouter_fallback=not args.no_openrouter_fallback,
+            allow_openrouter_fallback=args.openrouter_fallback and not args.no_openrouter_fallback,
             allow_paid=args.allow_paid,
         )
     if args.out is None:

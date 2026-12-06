@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import unittest
@@ -61,6 +62,36 @@ def _hits(query: str, limit: int) -> tuple[list[dict[str, str]], None]:
 
 
 class ArticleModeTests(unittest.TestCase):
+    def test_acceptance_disables_automatic_extraction_repair(self) -> None:
+        from unittest.mock import patch
+        calls = []
+        def extract(text, repair):
+            calls.append(repair)
+            return {"claims": [{"source_quote": "Tim Berners-Lee invented the World Wide Web in 1989 while working at CERN.", "normalized_claim": "Tim Berners-Lee invented the World Wide Web in 1989 while working at CERN.", "category": "checkable_fact", "missing_context": []}, {"source_quote": "a quote not present in the article", "normalized_claim": "invented", "category": "checkable_fact", "missing_context": []}]}
+        with patch.dict(os.environ, {"FACTTHREAD_ACCEPTANCE_FAIL_CLOSED": "1"}):
+            book = check_server.article_mode.ArticleBook(view=check_server.public_view, extract=extract)
+            snap = book.start_extract(ARTICLE)
+            snap = self._wait_snapshot(book, snap["id"])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(snap["status"], "extracted")
+        self.assertEqual(snap["extraction_status"], "incomplete")
+        self.assertEqual(len(snap["candidates"]), 1)
+        self.assertIn("Tim Berners-Lee", snap["candidates"][0]["source_quote"])
+
+    def test_acceptance_does_not_publish_unvalidated_extractions(self) -> None:
+        from unittest.mock import patch
+        calls = []
+        def extract(text, repair):
+            calls.append(repair)
+            return {"claims": [{"source_quote": "not in this article", "normalized_claim": "invented",
+                                "category": "checkable_fact", "missing_context": []}]}
+        with patch.dict(os.environ, {"FACTTHREAD_ACCEPTANCE_FAIL_CLOSED": "1"}):
+            book = check_server.article_mode.ArticleBook(view=check_server.public_view, extract=extract)
+            snap = self._wait_snapshot(book, book.start_extract(ARTICLE)["id"])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(snap["status"], "error")
+        self.assertFalse(snap["candidates"])
+
     def test_incomplete_provider_reply_is_exposed_as_partial_extraction(self) -> None:
         quote = "Tim Berners-Lee invented the World Wide Web in 1989 while working at CERN."
         def extract(text: str, repair: list[str] | None) -> dict:
@@ -119,7 +150,10 @@ class ArticleModeTests(unittest.TestCase):
         fake_client = SimpleNamespace(configure_providers=configure_providers, ask_llm_usage=ask_llm_usage)
         with patch.dict(sys.modules, {"llm_client": fake_client}):
             result = check_server.article_mode.groq_extract(ARTICLE, None)
-        self.assertEqual(result, {"claims": [], "finish_reason": "stop"})
+        self.assertEqual(result["claims"], [])
+        self.assertEqual(result["finish_reason"], "stop")
+        self.assertEqual(result["provider_call"]["purpose"], "extraction")
+        self.assertEqual(result["provider_call"]["raw_output"], '{"claims": []}')
         self.assertEqual(observed["provider_options"], {"allow_openrouter_fallback": False, "allow_paid": False})
         self.assertEqual(observed["response_format"], {"type": "json_object"})
         self.assertEqual(observed["max_completion_tokens"], 4096)
@@ -128,7 +162,10 @@ class ArticleModeTests(unittest.TestCase):
         with patch.dict(sys.modules, {"llm_client": fake_client}):
             partial = check_server.article_mode.groq_extract(ARTICLE, None)
         self.assertEqual(partial["finish_reason"], "length")
-        self.assertEqual(partial["claims"][0]["source_quote"], "partial")
+        self.assertEqual(partial["status"], "output_truncated")
+        self.assertEqual(partial["claims"], [])
+        self.assertIn("finish_reason=length", partial["error"])
+        self.assertEqual(partial["provider_call"]["raw_output"], '{"claims": [{"source_quote": "partial"}]}')
 
     def test_unparseable_model_text_is_a_failed_extraction(self) -> None:
         with self.assertRaises(check_server.article_mode.extract_claims.ExtractionParseError):

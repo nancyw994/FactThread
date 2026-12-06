@@ -89,6 +89,7 @@
       <p id="scope" class="meta"></p>
       <h2 id="limits-title">Limitations</h2>
       <ul id="limits" class="meta"></ul>
+      <div id="understanding" hidden></div>
       <p id="wait" class="meta" hidden></p>
       <div class="row">
         <button id="resume" class="secondary" type="button" hidden>Continue</button>
@@ -115,6 +116,7 @@
     const resume = document.querySelector("#resume");
     const errorBox = document.querySelector("#error");
     const billing = document.querySelector("#billing");
+    const understanding = document.querySelector("#understanding");
     let jobId = "";
     let timer = 0;
     let clock = 0;
@@ -258,12 +260,54 @@
         line.textContent = item;
         limits.append(line);
       }
+      const overall = payload.claim_understanding || null;
+      const structure = structurePanel(overall && (overall.claims || [])[0], overall);
+      understanding.replaceChildren(...(structure ? [structure] : []));
+      understanding.hidden = !structure;
       limitsTitle.hidden = !payload.limitations.length;
       limits.hidden = !payload.limitations.length;
       resume.hidden = !pending;
       resume.disabled = payload.status === "running" || !payload.can_continue;
       showWait(payload);
       if (payload.status === "error") fail(payload.error || "The check did not finish.");
+    }
+
+    // Experimental Structured Claim Understanding (shown only when the server sends claim_understanding,
+    // i.e. FACTTHREAD_CLAIM_UNDERSTANDING is on). Describes how the claim is built from its source; not a verdict.
+    function structurePanel(record, overall) {
+      if (!overall) return null;
+      const box = document.createElement("details");
+      box.className = "structure";
+      const head = document.createElement("summary");
+      box.append(head);
+      const line = (text) => { const p = document.createElement("p"); p.className = "meta"; p.textContent = text; box.append(p); };
+      if (overall.status === "failed" || !record) {
+        head.textContent = "Claim structure (experimental): not available";
+        line(overall.status === "failed"
+          ? "Structure analysis failed. The claim and its check are not affected."
+          : "No structure was produced for this claim.");
+        return box;
+      }
+      head.textContent = `Claim structure (experimental, not a verdict): ${record.grounding_status} · ${record.decomposition_status}`;
+      const semantic = overall.semantic_response || {};
+      line(`Semantic block: ${semantic.status || "absent"}. Statuses and warnings are computed by code; subclaims, when present, are model-generated and only checked against the source text.`);
+      const subs = record.atomic_subclaims || [];
+      if (subs.length) {
+        const list = document.createElement("ul");
+        for (const sub of subs) {
+          const li = document.createElement("li");
+          li.textContent = `${sub.role}${sub.asserted ? "" : " (not asserted on its own)"}: ${sub.normalized_claim} [${sub.grounding_status}]`;
+          list.append(li);
+        }
+        box.append(list);
+      }
+      for (const dep of record.context_dependencies || []) {
+        const res = dep.resolution || {};
+        line(`Reference "${dep.text}": ${res.status}${res.resolved_to && res.status === "resolved" ? ` → ${res.resolved_to}` : ""}${(res.candidates || []).length > 1 ? ` (candidates: ${res.candidates.join(", ")})` : ""}`);
+      }
+      const warnings = (record.fidelity_warnings || []).filter((w) => w.severity !== "review");
+      if (warnings.length) line(`Warnings: ${warnings.map((w) => `${w.code} (${w.severity})`).join("; ")}`);
+      return box;
     }
 
     function showWait(payload) {

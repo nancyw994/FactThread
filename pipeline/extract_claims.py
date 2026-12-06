@@ -157,6 +157,7 @@ _RELATIVE_NUMBER = re.compile(
 )
 _BASELINE_MARKER = re.compile(r"\b(?:than|compared (?:with|to)|relative to|versus|vs\.?|over the|from the)\b", re.IGNORECASE)
 _QUOTE_TYPOGRAPHY_NOTE = "引文与原文仅大小写/标点不同，已替换为原文精确片段"
+_QUOTE_WHITESPACE_NOTE = "引文与原文仅空白（换行/空格/制表符）不同，已替换为原文精确片段"
 _QUOTE_EQUIVALENTS = {
     '"': '[\"“”]', "“": '[\"“”]', "”": '[\"“”]',
     "'": "['‘’]", "‘": "['‘’]", "’": "['‘’]",
@@ -189,7 +190,57 @@ def find_quote_ranges(text: str, quote: str) -> list[list[int]]:
     if not isinstance(quote, str) or not quote:
         return []
     ranges = _exact_quote_ranges(text, quote)
-    return ranges if ranges else _typographic_quote_ranges(text, quote)
+    return ranges if ranges else _fallback_quote_ranges(text, quote)[0]
+
+
+def _fallback_quote_ranges(text: str, quote: str) -> tuple[list[list[int]], str | None]:
+    """After an exact miss: typographic positions, else whitespace-only positions (never both combined)."""
+    ranges = _typographic_quote_ranges(text, quote)
+    if ranges:
+        return ranges, "typography"
+    ranges = _whitespace_quote_ranges(text, quote)
+    return ranges, ("whitespace" if ranges else None)
+
+
+def _whitespace_quote_ranges(text: str, quote: str) -> list[list[int]]:
+    """Positions where the quote differs from the text only in whitespace runs.
+
+    Line breaks, repeated spaces and tabs (common in PDF text layers) collapse to one space on both
+    sides; every hit maps back to original offsets, so text[start:end] is the real passage. No word,
+    punctuation or order change is tolerated, and a hit must sit on word boundaries.
+    """
+    if not isinstance(quote, str):
+        return []
+    words = quote.split()
+    if not words:
+        return []
+    needle = " ".join(words)
+    squashed: list[str] = []
+    index: list[int] = []   # squashed position -> original offset
+    in_space = False
+    for offset, char in enumerate(text):
+        if char.isspace():
+            if not in_space:
+                squashed.append(" ")
+                index.append(offset)
+            in_space = True
+        else:
+            squashed.append(char)
+            index.append(offset)
+            in_space = False
+    haystack = "".join(squashed)
+    ranges: list[list[int]] = []
+    at = haystack.find(needle)
+    while at >= 0:
+        start, end = index[at], index[at + len(needle) - 1] + 1
+        before = text[start - 1] if start > 0 else ""
+        after = text[end] if end < len(text) else ""
+        on_boundary = not (needle[0].isalnum() and (before.isalnum() or before == "_")) and \
+            not (needle[-1].isalnum() and (after.isalnum() or after == "_"))
+        if on_boundary and text[start:end].split() == words:
+            ranges.append([start, end])
+        at = haystack.find(needle, at + 1)
+    return ranges
 
 
 def _exact_quote_ranges(text: str, quote: str) -> list[list[int]]:
@@ -248,7 +299,7 @@ def check_claim(text: str, claim: Any) -> list[str]:
     errors: list[str] = []
     quote = claim.get("source_quote") or ""
     if not _exact_quote_ranges(text, quote):
-        fallback_ranges = _typographic_quote_ranges(text, quote)
+        fallback_ranges, _ = _fallback_quote_ranges(text, quote)
         if not fallback_ranges:
             errors.append("source_quote is not in the article")
         elif len(fallback_ranges) > 1:
@@ -264,72 +315,151 @@ def check_claim(text: str, claim: Any) -> list[str]:
     return errors
 
 
+# Terminal provider outcomes reported by the product extraction call (web/articles.provider_extract). They are
+# failures: no claims are exposed and no repair request is started.
+TERMINAL_OUTPUT_STATUSES = frozenset({"output_truncated", "empty_content"})
+
+
 def extract_claims(text: str, complete: Complete) -> dict[str, Any]:
-    """Return claims plus explicit extraction status and per-attempt filter counts."""
+    """Return claims plus explicit extraction status and per-attempt filter counts.
+
+    A ``provider_call`` dict in a complete() result (raw output, usage, finish_reason, ledger request id) is moved into
+    the returned ``calls`` list, which callers keep private; it never enters ``attempts``."""
+    calls: list[dict[str, Any]] = []
+
+    def tracked(article: str, repair_errors: list[str] | None) -> Any:
+        output = complete(article, repair_errors)
+        if isinstance(output, dict) and isinstance(output.get("provider_call"), dict):
+            output = dict(output)
+            calls.append(output.pop("provider_call"))
+        return output
+
+    result = _extract_claims(text, tracked)
+    if calls:
+        result["calls"] = calls
+    return result
+
+
+def _extract_claims(text: str, complete: Complete) -> dict[str, Any]:
+    """At most one repair request. Claims accepted by any attempt are kept (monotonic accumulation): a repair is
+    validated on its own and merged; a failed, truncated or shorter repair never removes an earlier valid claim."""
     if not isinstance(text, str) or not text.strip():
         return {"claims": [], "rejected": [{"claim": None, "errors": ["article is empty"]}], "status": "invalid_input", "attempts": []}
 
     rejected: list[dict[str, Any]] = []
-    accepted: list[dict[str, Any]] = []
+    merged: list[dict[str, Any]] = []
     errors: list[str] = []
     attempts: list[dict[str, Any]] = []
+
+    def keep_earlier(row: dict[str, Any], failure: str) -> dict[str, Any]:
+        # the repair failed: earlier valid claims stay published, the failure is recorded, nothing is retried
+        return {"claims": _number(merged), "rejected": rejected, "status": "completed_with_rejections",
+                "repair_failure": failure, "attempts": attempts + [row]}
+
     for attempt_number in range(1, 3):
+        stage = "initial" if attempt_number == 1 else "repair"
         try:
             output = complete(text, errors or None)
         except ExtractionParseError as exc:
-            attempts.append({"attempt": attempt_number, "stage": "parse", "error": str(exc)})
+            row = {"attempt": attempt_number, "stage": "parse", "error": str(exc)}
+            if merged:
+                return keep_earlier(row, "parse_failed")
+            attempts.append(row)
             return {"claims": [], "rejected": rejected, "status": "parse_failed", "error": str(exc), "attempts": attempts}
         except Exception as exc:
+            row = {"attempt": attempt_number, "stage": "request", "error": type(exc).__name__}
+            if merged:
+                return keep_earlier(row, "request_failed")
             return {
                 "claims": [],
                 "rejected": [{"claim": None, "errors": [f"model_error:{type(exc).__name__}"]}],
                 "status": "request_failed",
                 "error": f"{type(exc).__name__}: {exc}",
-                "attempts": attempts + [{"attempt": attempt_number, "stage": "request", "error": type(exc).__name__}],
+                "attempts": attempts + [row],
             }
         if isinstance(output, list):
             output = {"claims": output}
         finish_reason = output.get("finish_reason") if isinstance(output, dict) else None
         if isinstance(output, dict) and output.get("provider_parse_error"):
             message = str(output.get("error") or "model response contains no complete JSON object with a claims list")
-            return {"claims": [], "rejected": [], "status": "parse_failed", "error": message,
-                    "attempts": attempts + [{"attempt": attempt_number, "stage": "parse", "error": message,
-                                             "finish_reason": finish_reason}]}
+            row = {"attempt": attempt_number, "stage": "parse", "error": message, "finish_reason": finish_reason}
+            if merged:
+                return keep_earlier(row, "parse_failed")
+            return {"claims": [], "rejected": [], "status": "parse_failed", "error": message, "attempts": attempts + [row]}
         if isinstance(output, dict) and output.get("status") in {"request_failed", "parse_failed"}:
             status = output["status"]
             message = str(output.get("error") or status)
+            row = {"attempt": attempt_number, "stage": status.removesuffix("_failed"), "error": message}
+            if merged:
+                return keep_earlier(row, status)
             return {"claims": [], "rejected": output.get("rejected") or [], "status": status, "error": message,
-                    "attempts": attempts + [{"attempt": attempt_number, "stage": status.removesuffix("_failed"), "error": message}]}
+                    "attempts": attempts + [row]}
+        if isinstance(output, dict) and output.get("status") in TERMINAL_OUTPUT_STATUSES:
+            status = output["status"]
+            message = str(output.get("error") or status)
+            row = {"attempt": attempt_number, "stage": status, "error": message,
+                   **({"finish_reason": finish_reason} if finish_reason is not None else {})}
+            if merged:
+                return keep_earlier(row, status)
+            return {"claims": [], "rejected": [], "status": status, "error": message, "attempts": attempts + [row]}
         raw_claims = output.get("claims") if isinstance(output, dict) else None
         parsed_count = len(raw_claims) if isinstance(raw_claims, list) else 0
-        accepted, rejected = _split(text, output)
+        accepted, attempt_rejected = _split(text, output)
+        added, duplicates = _merge_claims(merged, accepted, stage)
+        rejected = attempt_rejected
         attempts.append({
             "attempt": attempt_number,
             "stage": "filter",
             "parsed_count": parsed_count,
             "accepted_count": len(accepted),
-            "rejected_count": len(rejected),
-            "rejection_reasons": [error for item in rejected for error in item["errors"]],
+            "rejected_count": len(attempt_rejected),
+            "merged_new_count": added,
+            "duplicate_count": duplicates,
+            "rejection_reasons": [error for item in attempt_rejected for error in item["errors"]],
             **({"finish_reason": finish_reason} if finish_reason is not None else {}),
         })
-        if accepted and not rejected:
+        if accepted and not attempt_rejected:
             break
-        if parsed_count == 0 and not rejected:
+        if parsed_count == 0 and not attempt_rejected:
+            if merged:
+                break
             return {"claims": [], "rejected": [],
                     "status": "incomplete" if finish_reason not in (None, "stop") else "empty",
                     "attempts": attempts}
-        errors = [error for item in rejected for error in item["errors"]]
+        errors = [error for item in attempt_rejected for error in item["errors"]]
         if not errors:
             errors = ["no claims were returned"]
-    numbered = _number(accepted)
-    # The exposed claims are from the last filter attempt. Earlier truncated
-    # replies are useful diagnostics, but must not make a successful repair
-    # look partial.
+    numbered = _number(merged)
+    # The exposed claims are every claim accepted by any attempt. A truncated last reply still marks the result as
+    # partial (incomplete); earlier truncated replies do not make a successful repair look partial.
     final_finish_reason = attempts[-1].get("finish_reason") if attempts else None
     status = "incomplete" if final_finish_reason not in (None, "stop") else (
         "filtered_empty" if not numbered and rejected else "completed_with_rejections" if rejected else "completed"
     )
     return {"claims": numbered, "rejected": rejected, "status": status, "attempts": attempts}
+
+
+def _span_key(claim: dict[str, Any]) -> tuple:
+    return tuple(tuple(span) for span in claim.get("source_ranges") or [])
+
+
+def _merge_claims(merged: list[dict[str, Any]], accepted: list[dict[str, Any]], stage: str) -> tuple[int, int]:
+    """Append ``accepted`` (one attempt's validated claims) to ``merged`` in their order, marking provenance.
+
+    A repair claim on exactly the same source span(s) as a claim an earlier attempt already accepted is a restatement
+    of that claim: the earlier claim and wording are kept and the repair copy is counted as a duplicate. Claims of one
+    attempt are never merged with each other (unchanged behaviour: e.g. a split compound or a context-bound variant of
+    one quote), and claims on different spans are never merged."""
+    earlier_spans = {_span_key(claim) for claim in merged}
+    added = duplicates = 0
+    for claim in accepted:
+        span = _span_key(claim)
+        if stage != "initial" and span and span in earlier_spans:
+            duplicates += 1
+            continue
+        merged.append({**claim, "extraction_attempt": stage})
+        added += 1
+    return added, duplicates
 
 
 def align_to_gold(gold: list[dict[str, Any]], predicted: list[dict[str, Any]]) -> dict[str, Any]:
@@ -530,11 +660,13 @@ def expand_compound(claim: dict[str, Any]) -> list[dict[str, Any]]:
 def _finalize(article: str, claim: dict[str, Any]) -> dict[str, Any]:
     quote = claim["source_quote"]
     source_ranges = _exact_quote_ranges(article, quote)
+    fallback_kind = None
     if not source_ranges:
-        source_ranges = _typographic_quote_ranges(article, quote)
+        source_ranges, fallback_kind = _fallback_quote_ranges(article, quote)
         if len(source_ranges) > 1:
             raise ValueError("source_quote is ambiguous in the article")
     quote_was_adjusted = bool(source_ranges) and article[slice(*source_ranges[0])] != quote
+    adjust_note = _QUOTE_WHITESPACE_NOTE if fallback_kind == "whitespace" else _QUOTE_TYPOGRAPHY_NOTE
     if quote_was_adjusted:
         quote = article[slice(*source_ranges[0])]
     normalized = correct_attribution(quote, str(claim.get("normalized_claim") or quote).strip())
@@ -607,7 +739,7 @@ def _finalize(article: str, claim: dict[str, Any]) -> dict[str, Any]:
         "document_ref": document_ref,
         "missing_context": missing,
         "normalization_notes": normalization_notes,
-        "extraction_notes": ([_QUOTE_TYPOGRAPHY_NOTE] if quote_was_adjusted else []) + _quote_position_notes(article, source_ranges),
+        "extraction_notes": ([adjust_note] if quote_was_adjusted else []) + _quote_position_notes(article, source_ranges),
     }
 
 

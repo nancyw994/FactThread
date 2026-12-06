@@ -26,6 +26,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+
+import private_artifacts  # noqa: E402  (pipeline/ is on sys.path for every caller)
 DECISIVE = {"supported", "refuted", "disputed", "misleading", "partially_supported", "outdated", "not_verifiable"}
 LEGACY = {"contradicted": "refuted", "unverifiable": "insufficient_evidence", "opinion": "not_verifiable"}
 
@@ -41,7 +43,8 @@ def sha256_file(path: Path) -> str:
 
 
 def artifact(root: Path, rel: str) -> dict[str, str]:
-    return {"path": rel, "sha256": sha256_file(root / rel)}
+    # A private frozen artifact keeps its original path; the hash is checked against the frozen registry on load.
+    return {"path": rel, "sha256": sha256_file(private_artifacts.resolve(root, rel))}
 
 
 def era_of(served_models: list[str] | None, *, fallback: str = "unknown") -> str:
@@ -374,7 +377,7 @@ def load_extraction(root: Path = ROOT) -> list[dict[str, Any]]:
          "Same saved model outputs re-scored after deterministic rules written after reading their failures. "
          "NOT a new model result and not out-of-sample."),
     ]:
-        manifest = read_json(root / base / "manifest.json")
+        manifest = read_json(private_artifacts.resolve(root, base + "/manifest.json"))
         files = [base + "/" + scores_name, base + "/manifest.json"]
         if replay:
             files.append(base + "/checkpoint_scores.json")
@@ -390,7 +393,7 @@ def load_extraction(root: Path = ROOT) -> list[dict[str, Any]]:
                         "era": era_of([f"{(manifest.get('provider') or {}).get('provider', '')}/{manifest.get('model', '')}"]),
                         "replay": replay,
                         "records": _checkpoints(root / base / scores_name),
-                        "quote_counts": _manifest_quote_counts(root / base / "manifest.json"),
+                        "quote_counts": _manifest_quote_counts(private_artifacts.resolve(root, base + "/manifest.json")),
                         "usage": {"served_models": [f"{(manifest.get('provider') or {}).get('provider')}/{manifest.get('model')}"]},
                     }
                 },

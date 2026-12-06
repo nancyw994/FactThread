@@ -16,6 +16,8 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 
 import eval_hard  # noqa: E402
 import fresh_set  # noqa: E402
+__import__("sys").path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))  # tests/ helpers
+import private_data  # noqa: E402  (tests/: private-only data rule)
 
 REAL = ROOT / "data/dev/eval/fresh_set_v1"
 OPTS = {"seed": 1, "n_boot": 50}
@@ -849,7 +851,7 @@ class FreshSetV5DraftTests(unittest.TestCase):
         self.assertTrue(fresh_set.is_draft(name))
         self.assertIn("fresh_set_v5", eval_hard.fresh_set.SET_NAMES)
 
-    @unittest.skipUnless((ROOT / "data/dev/eval/fresh_set_v5/candidates.json").exists(), "v5 candidates not on this machine")
+    @private_data.skip_unless_data((ROOT / "data/dev/eval/fresh_set_v5/candidates.json").exists(), "v5 candidates not on this machine")
     def test_v5_candidates_are_blind_and_exposed_without_labels(self) -> None:
         doc = fresh_set.read_candidates(self.V5 / "candidates.json")
         self.assertEqual(len(doc["cases"]), 40)

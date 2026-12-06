@@ -4,6 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 import failure_modes as fm  # noqa: E402
+__import__("sys").path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))  # tests/ helpers
+import private_data  # noqa: E402  (tests/: private-only data rule)
 
 CLAIM = "Acme Corp reported revenue of 4200 million in 2025, up 17 percent, and named Jane Doe chief executive."
 PAGE = "Acme Corp reported revenue of 4,200 million in 2025. Revenue rose 17 percent. Jane Doe is chief executive."
@@ -95,7 +97,7 @@ class SavedRunsTests(unittest.TestCase):
     def test_both_runs_account_for_every_failure(self):
         for rel, _ in fm.RUNS.values():
             if not (fm.ROOT / rel).exists():
-                self.skipTest("local run directories are not part of the repository")
+                private_data.missing(self, "local run directories are not part of the repository")
         result = fm.analyse()
         self.assertEqual(result["counts"]["combined"]["total"], sum(t["failed"] for t in result["totals"].values()))
         self.assertTrue(all(r["bucket"] in fm.BUCKETS for r in result["rows"]))

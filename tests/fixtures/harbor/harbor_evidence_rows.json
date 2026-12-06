@@ -1,0 +1,290 @@
+{
+  "claims": [
+    {
+      "claim_id": "c1",
+      "normalized_claim": "Harbor Lab posted its Harbor-Math report on March 4, 2024.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "external_fact",
+      "document_ref": null,
+      "status": "ready",
+      "source": {
+        "source_id": "src_harbor_announcement",
+        "title": "Fictional Harbor Lab publication notice",
+        "document_type": "announcement",
+        "document_ref": null,
+        "is_complete": true,
+        "fictional": true
+      },
+      "passages": [
+        {
+          "source_id": "src_harbor_announcement",
+          "quote": "Harbor Lab posted its Harbor-Math report on March 4, 2024.",
+          "start": 65,
+          "end": 123
+        }
+      ],
+      "document": null
+    },
+    {
+      "claim_id": "c2",
+      "normalized_claim": "The report says Model X scored 62% on Harbor-Math.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "document_content",
+      "document_ref": "Harbor-Math report",
+      "status": "ready",
+      "source": {
+        "source_id": "src_harbor_report",
+        "title": "Fictional Harbor-Math report",
+        "document_type": "report",
+        "document_ref": "Harbor-Math report",
+        "is_complete": true,
+        "fictional": true
+      },
+      "passages": [
+        {
+          "source_id": "src_harbor_report",
+          "quote": "Model X scored 62% on Harbor-Math.",
+          "start": 78,
+          "end": 112
+        }
+      ],
+      "document": null
+    },
+    {
+      "claim_id": "c3",
+      "normalized_claim": "the March 2024 standard tier costs $5 per million tokens.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "external_fact",
+      "document_ref": null,
+      "status": "needs_context",
+      "source": null,
+      "passages": [],
+      "document": null,
+      "reason": "Missing context: which product or service the price applies to"
+    },
+    {
+      "claim_id": "c4",
+      "normalized_claim": "The same report lists the human baseline for Harbor-Math at 55%.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "document_content",
+      "document_ref": "Harbor-Math report",
+      "status": "ready",
+      "source": {
+        "source_id": "src_harbor_report",
+        "title": "Fictional Harbor-Math report",
+        "document_type": "report",
+        "document_ref": "Harbor-Math report",
+        "is_complete": true,
+        "fictional": true
+      },
+      "passages": [
+        {
+          "source_id": "src_harbor_report",
+          "quote": "The human baseline for Harbor-Math is 55%.",
+          "start": 113,
+          "end": 155
+        }
+      ],
+      "document": null
+    },
+    {
+      "claim_id": "c5",
+      "normalized_claim": "The authors add that the paper does not report results on other reasoning tasks.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "document_content",
+      "document_ref": "Harbor-Math report",
+      "status": "ready",
+      "source": {
+        "source_id": "src_harbor_report",
+        "title": "Fictional Harbor-Math report",
+        "document_type": "report",
+        "document_ref": "Harbor-Math report",
+        "is_complete": true,
+        "fictional": true
+      },
+      "passages": [],
+      "document": {
+        "source_id": "src_harbor_report",
+        "quote": "FICTIONAL FIXTURE. This is not a real Harbor Lab report, paper, or lab note.\n\nModel X scored 62% on Harbor-Math. The human baseline for Harbor-Math is 55%. The March 2024 standard tier is shown at $5 per million tokens, with no product or service named beside that rate.\n\nThe tables stop at Harbor-Math.",
+        "start": 0,
+        "end": 303,
+        "is_complete": true
+      },
+      "proves_absence": false,
+      "reason": "The complete document is attached for a later check. An empty passage list does not establish that the document omits this point."
+    },
+    {
+      "claim_id": "c6",
+      "normalized_claim": "I think Harbor-Math is the only benchmark that matters this year.",
+      "fact_type": "opinion",
+      "verification_scope": "external_fact",
+      "document_ref": null,
+      "status": "skipped",
+      "source": null,
+      "passages": [],
+      "document": null,
+      "reason": "opinion is not given a factual check"
+    },
+    {
+      "claim_id": "c7",
+      "normalized_claim": "By 2027, Model X will outperform every graduate program on campus.",
+      "fact_type": "prediction",
+      "verification_scope": "external_fact",
+      "document_ref": null,
+      "status": "skipped",
+      "source": null,
+      "passages": [],
+      "document": null,
+      "reason": "prediction is not given a factual check"
+    },
+    {
+      "claim_id": "c8",
+      "normalized_claim": "A few headlines called the gain \"twice as good.\"",
+      "fact_type": "checkable_fact",
+      "verification_scope": "external_fact",
+      "document_ref": null,
+      "status": "ready",
+      "source": {
+        "source_id": "src_harbor_headlines",
+        "title": "Fictional Harbor-Math headlines",
+        "document_type": "headline",
+        "document_ref": null,
+        "is_complete": true,
+        "fictional": true
+      },
+      "passages": [
+        {
+          "source_id": "src_harbor_headlines",
+          "quote": "A few headlines called the gain \"twice as good,\" after the score was posted.",
+          "start": 50,
+          "end": 126
+        }
+      ],
+      "document": null
+    },
+    {
+      "claim_id": "c9",
+      "normalized_claim": "the report never names the system that phrase is comparing against.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "document_content",
+      "document_ref": "Harbor-Math report",
+      "status": "ready",
+      "source": {
+        "source_id": "src_harbor_report",
+        "title": "Fictional Harbor-Math report",
+        "document_type": "report",
+        "document_ref": "Harbor-Math report",
+        "is_complete": true,
+        "fictional": true
+      },
+      "passages": [],
+      "document": {
+        "source_id": "src_harbor_report",
+        "quote": "FICTIONAL FIXTURE. This is not a real Harbor Lab report, paper, or lab note.\n\nModel X scored 62% on Harbor-Math. The human baseline for Harbor-Math is 55%. The March 2024 standard tier is shown at $5 per million tokens, with no product or service named beside that rate.\n\nThe tables stop at Harbor-Math.",
+        "start": 0,
+        "end": 303,
+        "is_complete": true
+      },
+      "proves_absence": false,
+      "reason": "The complete document is attached for a later check. An empty passage list does not establish that the document omits this point."
+    },
+    {
+      "claim_id": "c10",
+      "normalized_claim": "The lab's note is short on purpose.",
+      "fact_type": "intention",
+      "verification_scope": "external_fact",
+      "document_ref": "the lab's note",
+      "status": "source_not_found",
+      "source": null,
+      "passages": [],
+      "document": null,
+      "reason": "No fixture source matched this claim for the lab's note. The claim is left undecided."
+    },
+    {
+      "claim_id": "c11",
+      "normalized_claim": "It does not say Model X leads every reasoning test.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "document_content",
+      "document_ref": "the lab's note",
+      "status": "source_not_found",
+      "source": null,
+      "passages": [],
+      "document": null,
+      "reason": "No fixture source matched this claim for the lab's note. The claim is left undecided."
+    },
+    {
+      "claim_id": "c12",
+      "normalized_claim": "it does not say the $5 rate applies to the batch tier.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "document_content",
+      "document_ref": "the lab's note",
+      "status": "source_not_found",
+      "source": null,
+      "passages": [],
+      "document": null,
+      "reason": "No fixture source matched this claim for the lab's note. The claim is left undecided."
+    },
+    {
+      "claim_id": "c13",
+      "normalized_claim": "The prediction about graduate programs is the writer's forecast.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "text_analysis",
+      "document_ref": null,
+      "status": "skipped",
+      "source": null,
+      "passages": [],
+      "document": null,
+      "reason": "text_analysis is not sent to external retrieval in this version"
+    },
+    {
+      "claim_id": "c14",
+      "normalized_claim": "The prediction about graduate programs is not a result in the report.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "document_content",
+      "document_ref": "Harbor-Math report",
+      "status": "ready",
+      "source": {
+        "source_id": "src_harbor_report",
+        "title": "Fictional Harbor-Math report",
+        "document_type": "report",
+        "document_ref": "Harbor-Math report",
+        "is_complete": true,
+        "fictional": true
+      },
+      "passages": [],
+      "document": {
+        "source_id": "src_harbor_report",
+        "quote": "FICTIONAL FIXTURE. This is not a real Harbor Lab report, paper, or lab note.\n\nModel X scored 62% on Harbor-Math. The human baseline for Harbor-Math is 55%. The March 2024 standard tier is shown at $5 per million tokens, with no product or service named beside that rate.\n\nThe tables stop at Harbor-Math.",
+        "start": 0,
+        "end": 303,
+        "is_complete": true
+      },
+      "proves_absence": false,
+      "reason": "The complete document is attached for a later check. An empty passage list does not establish that the document omits this point."
+    },
+    {
+      "claim_id": "c15",
+      "normalized_claim": "The line about the only benchmark that matters is a preference.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "text_analysis",
+      "document_ref": null,
+      "status": "skipped",
+      "source": null,
+      "passages": [],
+      "document": null,
+      "reason": "text_analysis is not sent to external retrieval in this version"
+    },
+    {
+      "claim_id": "c16",
+      "normalized_claim": "\"Twice as good\" is a comparison with no named baseline in the document.",
+      "fact_type": "checkable_fact",
+      "verification_scope": "document_content",
+      "document_ref": null,
+      "status": "needs_context",
+      "source": null,
+      "passages": [],
+      "document": null,
+      "reason": "Missing context: which document is referred to"
+    }
+  ]
+}

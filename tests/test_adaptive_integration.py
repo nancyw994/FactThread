@@ -53,16 +53,63 @@ def _run(value: str | None) -> dict:
         return json.loads(json.dumps(sc.run_all(), ensure_ascii=False, sort_keys=True))
 
 
+# Phase 1 remediation (Nancy 2026-12-02, P1 final assessment / request accounting): the iterative record now carries
+# the ADOPTED round's limitations, keeps round 1's limitations/attribution/content/document scope in its history, and
+# accounts the round-2 judge request. These are the only intentional differences from the HEAD golden (which is kept
+# unchanged); public views, claim cards and every prompt the model saw must still match it exactly.
+ITERATIVE_SCENARIOS = ("iterative_round2_supported", "iterative_round2_refuted")
+ROUND1_HISTORY_KEYS = ("attribution_check", "content_check", "document_scope", "limitations")
+
+
+def _without_remediation_deltas(doc: dict) -> dict:
+    doc = json.loads(json.dumps(doc, ensure_ascii=False))
+    for name in ITERATIVE_SCENARIOS:
+        record = doc[name]["record"]
+        record["judge_requests"] = record["judge_requests"][:1]
+        for key in ("request_attempts", "successful_calls"):
+            record["call_usage"].pop(key, None)
+        record.pop("limitations", None)
+        for key in ROUND1_HISTORY_KEYS:
+            record["retrieval_rounds"]["round1"].pop(key, None)
+    return doc
+
+
 class FlagOffIsByteIdentical(unittest.TestCase):
     def test_flag_unset_matches_head_golden_including_prompts(self) -> None:
         golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
-        self.assertEqual(_run(None), golden)
+        self.assertEqual(_without_remediation_deltas(_run(None)), _without_remediation_deltas(golden))
 
     def test_explicit_off_values_match_the_golden_too(self) -> None:
         golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
         for value in ("off", "0", ""):
             with self.subTest(value=value):
-                self.assertEqual(_run(value), golden)
+                self.assertEqual(_without_remediation_deltas(_run(value)), _without_remediation_deltas(golden))
+
+    def test_the_only_differences_are_the_intentional_remediation_ones(self) -> None:
+        golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+        now = _run(None)
+        for name in set(golden) - set(ITERATIVE_SCENARIOS):
+            self.assertEqual(now[name], golden[name], name)
+        for name in ITERATIVE_SCENARIOS:
+            with self.subTest(scenario=name):
+                old, new = golden[name]["record"], now[name]["record"]
+                for key in set(old) | set(new):
+                    if key not in {"judge_requests", "call_usage", "limitations", "retrieval_rounds"}:
+                        self.assertEqual(new.get(key), old.get(key), key)
+                self.assertEqual({k: v for k, v in now[name].items() if k != "record"},
+                                 {k: v for k, v in golden[name].items() if k != "record"})
+                # round 1 request unchanged; round 2 request appended and labelled
+                self.assertEqual(new["judge_requests"][0], old["judge_requests"][0])
+                self.assertEqual(len(new["judge_requests"]), 2)
+                self.assertEqual(new["judge_requests"][1].get("round"), 2)
+                self.assertEqual(new["call_usage"]["request_attempts"], old["call_usage"]["request_attempts"] + 1)
+                # limitations describe the adopted (round 2) evidence; round 1's are kept in history
+                round1 = new["retrieval_rounds"]["round1"]
+                self.assertEqual(round1["limitations"], old["limitations"])
+                self.assertNotEqual(new["limitations"], old["limitations"])
+                old_rounds = old["retrieval_rounds"]
+                stripped = {**new["retrieval_rounds"], "round1": {k: v for k, v in round1.items() if k not in ROUND1_HISTORY_KEYS}}
+                self.assertEqual(stripped, old_rounds)
 
     def test_golden_covers_every_entry_point_and_never_saw_evidence_ids(self) -> None:
         golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
@@ -154,7 +201,8 @@ class NoArmBConfiguration(unittest.TestCase):
     def test_judge_with_ids_has_exactly_one_production_call_site(self) -> None:
         hits = []
         for path in sorted((ROOT / "pipeline").glob("*.py")) + sorted((ROOT / "web").glob("*.py")):
-            if path.name.startswith("eval_") or path.name == "evidence_ids.py":
+            if path.name.startswith("eval_") or path.name in ("evidence_ids.py", "evidence_reasoning.py", "integrated_verification.py", "integrated_verification_candidate.py"):  # evidence_reasoning: experimental, flag off, imported by no shipped module (tests/test_evidence_reasoning.py)
+                # integrated_verification: experimental (FACTTHREAD_INTEGRATED_VERIFICATION, default off), imported by no shipped module (tests/test_integrated_verification.py)
                 continue
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if "evidence_ids.judge_with_ids(" in line:

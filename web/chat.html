@@ -3,7 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FactThread · Conversational fact-check</title>
+  <title>FactThread</title>
+  <!-- brand:begin head -->
+  <link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">
+  <link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
+  <meta name="theme-color" content="#24554D">
+  <!-- brand:end head -->
   <style>
     :root {
       --bg: #f8f6f1; --panel: #ffffff; --ink: #101828; --muted: #667085; --line: #eaecf0;
@@ -59,6 +64,8 @@
     .pill.disputed, .pill.misleading, .pill.partially_supported, .pill.outdated { background: #b54708; }
     .pill.insufficient_evidence, .pill.not_verifiable { background: #667085; }
     .pill.workflow { background: transparent; color: var(--muted); border: 1px dashed var(--muted); }
+    .clarify { border: 1px solid var(--muted); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.5rem 0; }
+    .clarify .answer { flex: 1; min-width: 12rem; padding: 0.35rem 0.5rem; }
     .card { border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 0.9rem; margin-top: 0.7rem; background: var(--panel); }
     .card > header { display: flex; gap: 0.6rem; align-items: flex-start; justify-content: space-between; }
     .card h3 { margin: 0; font-size: 1rem; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
@@ -66,6 +73,13 @@
     .card summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; }
     .card summary .q { color: var(--muted); font-weight: 500; margin-right: 0.35rem; }
     .card .body { margin: 0.5rem 0 0.2rem; font-size: 0.92rem; line-height: 1.55; }
+    .card .result-explanation { margin: 0.8rem 0 0.3rem; line-height: 1.6; }
+    .card .important-limitations { margin: 0.8rem 0; padding: 0.65rem 0.8rem; border-left: 3px solid var(--warn); background: var(--soft); font-size: 0.9rem; }
+    .card .reliability-summary { margin: 0.6rem 0; color: var(--muted); }
+    .card .source-item { padding: 0.65rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+    .card .source-item:last-child { border-bottom: 0; }
+    .card .source-item cite { font-style: normal; font-weight: 600; }
+    .card .source-item blockquote { font-size: 0.9rem; }
     .card blockquote { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border-left: 4px solid var(--accent); background: var(--soft); border-radius: 0 8px 8px 0; overflow-wrap: anywhere; }
     .card blockquote cite { display: block; font-style: normal; font-size: 0.8rem; color: var(--muted); margin-top: 0.3rem; }
     .card ul { margin: 0.3rem 0; padding-left: 1.2rem; }
@@ -73,8 +87,21 @@
     .dims { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.4rem; margin-top: 0.4rem; }
     .dim { background: var(--soft); border-radius: 8px; padding: 0.35rem 0.5rem; font-size: 0.82rem; }
     .dim b { display: block; }
+    .state { border-radius: 10px; padding: 0.55rem 0.75rem; margin: 0.4rem 0 0.2rem; border: 1px solid var(--line); background: var(--soft); font-size: 0.9rem; line-height: 1.5; }
+    .state b { display: block; margin-bottom: 0.15rem; }
+    .state.verdict { border-color: var(--ok); }
+    .state.uncertain { border-color: var(--muted); border-style: solid; }
+    .state.no_evidence_acquired, .state.search_unavailable, .state.execution_failure, .state.budget_exhausted, .state.stopped, .state.rate_limited { border-color: var(--warn); border-style: dashed; }
+    .state.clarification_required { border-color: var(--accent); border-style: dashed; }
+    .state ul { margin: 0.25rem 0 0; padding-left: 1.1rem; color: var(--muted); overflow-wrap: anywhere; }
+    .parts { width: 100%; border-collapse: collapse; margin: 0.35rem 0; font-size: 0.86rem; }
+    .parts td, .parts th { border-top: 1px solid var(--line); padding: 0.25rem 0.35rem; text-align: left; vertical-align: top; }
+    .rel-supported { color: var(--ok); font-weight: 600; } .rel-contradicted { color: var(--bad); font-weight: 600; } .rel-unverified { color: var(--muted); font-weight: 600; }
+    .evid { font-family: ui-monospace, Menlo, monospace; font-size: 0.75rem; color: var(--muted); }
     .lvl-high { color: var(--ok); } .lvl-low { color: var(--bad); } .lvl-medium { color: var(--warn); } .lvl-unknown { color: var(--muted); }
     .actions { display: flex; gap: 0.5rem; margin-top: 0.7rem; flex-wrap: wrap; }
+    .more-actions { margin-top: 0.7rem; }
+    .more-actions > summary { cursor: pointer; color: var(--muted); font-weight: 600; }
     .actions button, button.btn { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.75rem; cursor: pointer; }
     button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -89,21 +116,32 @@
     #composer .row { display: flex; gap: 0.5rem; align-items: center; }
     #composer .row .hint { flex: 1; color: var(--muted); font-size: 0.78rem; }
     #composer select { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.5rem; }
+    #composer .depth-info { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 8px; min-width: 36px; min-height: 36px; border-radius: 8px; }
+    #composer .depth-info:hover { background: var(--soft); color: var(--ink); }
     @media (max-width: 760px) {
       #side { position: fixed; z-index: 10; inset: 0 auto 0 0; transform: translateX(-100%); transition: transform 0.15s; }
       body.open #side { transform: none; }
       #menu { display: inline-block; }
+      .hint { display: none; }
     }
   </style>
+  <!-- brand:begin css -->
+  <link rel="stylesheet" href="/static/brand/brand.css">
+  <!-- brand:end css -->
+  <link rel="stylesheet" href="/static/brand/redesign.css">
 </head>
 <body>
   <nav id="side" aria-label="History">
-    <h1>FactThread</h1>
-    <div class="tag">Question anything. Verify everything.</div>
-    <button class="new" id="new" type="button">+ New check</button>
-    <input type="search" id="find" placeholder="Search history" aria-label="Search history">
+    <!-- brand:begin sidebar-header -->
+    <div class="ft-brand"><span class="ft-mark" aria-hidden="true"></span><h1>FactThread</h1><button id="ft-collapse" type="button" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">&laquo;</button></div>
+    <div class="tag">Follow the evidence.</div>
+    <!-- brand:end sidebar-header -->
+    <button class="new" id="new" type="button"><span aria-hidden="true">＋</span> New check</button>
+    <div class="history-search"><span aria-hidden="true">⌕</span><input type="search" id="find" placeholder="Search history" aria-label="Search history"></div>
     <ul id="history"></ul>
-    <div class="foot">History is stored on the FactThread server running on this machine (data/web/) and in this browser, and you can delete it. Claims and page excerpts are sent to the search and model services.<br>Other pages: <a href="/check">Single-claim check</a> · <a href="/article">Article check</a></div>
+    <button class="info-button" id="login-open" type="button" hidden>Sign in</button>
+    <button class="info-button" id="info" type="button" aria-haspopup="dialog">ⓘ <span>About &amp; privacy</span></button>
+    <dialog id="info-dialog"><h2>About FactThread</h2><p>History is stored on this server and in your browser. You can delete conversations. Claims and page excerpts are sent to search and model services.</p><p><a href="/check">Single-claim check</a> · <a href="/article">Article check</a></p><button id="close-info" type="button">Close</button></dialog>
   </nav>
   <div id="app">
     <header id="bar">
@@ -114,29 +152,63 @@
     <main id="thread" aria-live="polite" aria-label="Conversation"><div class="col" id="col"></div></main>
     <section id="composer" aria-label="Enter something to check">
       <form id="form">
-        <textarea id="input" rows="2" maxlength="12000" placeholder="Enter a claim, paste an article, or paste a URL" aria-label="Content to check" required></textarea>
+        <textarea id="input" rows="1" maxlength="12000" placeholder="What would you like to verify?" aria-label="Content to check" required></textarea>
+        <div id="attachment-preview" class="attachment-preview" hidden aria-live="polite"></div>
         <div class="row">
-          <label for="mode" class="hint" style="flex:none">Type</label>
+          <input id="attachment-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" hidden>
+          <button id="attach" class="attach-button" type="button" aria-label="Attach PDF or image" title="Attach PDF or image">＋</button>
+          <label for="mode" class="sr-only">Type</label>
           <select id="mode" aria-label="Input type">
             <option value="auto">Auto-detect</option>
             <option value="claim">Single claim</option>
             <option value="article">Article</option>
           </select>
-          <label for="depth" class="hint" style="flex:none">Depth</label>
+          <label for="depth" class="sr-only">Depth</label>
           <select id="depth" aria-label="Check depth">
             <option value="quick">Quick</option>
             <option value="deep" selected>Deep (default)</option>
             <option value="research">Research</option>
           </select>
-          <span class="hint">Enter to send · Shift+Enter for a new line.</span>
-          <button class="primary btn" id="send" type="submit">Check</button>
+          <button id="depth-info" class="depth-info" type="button" aria-label="About verification depths" aria-haspopup="dialog" title="About verification depths">ⓘ</button>
+          <span class="composer-spacer"></span>
+          <button class="primary btn" id="send" type="submit" aria-label="Submit check" title="Submit check" disabled>↑</button>
         </div>
       </form>
+      <div id="suggestions" aria-label="Suggested actions"><button type="button" data-suggest="claim">✎ &nbsp; Check a claim</button><button type="button" data-suggest="article">☷ &nbsp; Verify an article</button><button type="button" data-suggest="source">↗ &nbsp; Analyze a source</button></div>
+      <div class="composer-note">FactThread can make mistakes. Check important sources.</div>
     </section>
   </div>
+  <dialog id="depth-info-dialog" aria-labelledby="depth-info-title">
+    <h2 id="depth-info-title">Verification depth</h2>
+    <p><strong>Quick</strong> is intended for a shorter check with one retrieval round.</p>
+    <p><strong>Deep</strong> is intended to allow a broader check with up to two retrieval rounds.</p>
+    <p><strong>Research</strong> is intended to add a counter-evidence search to a deeper check.</p>
+    <p><strong>Current limitation:</strong> The integrated verifier currently uses the same verification pipeline for all three settings. Selecting a depth does not guarantee extra searches or different results.</p>
+    <button id="close-depth-info" type="button">Close</button>
+  </dialog>
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <h2 id="login-title">Sign in to FactThread</h2>
+    <p>Enter your local access token. This token is different from your model and search API keys.</p>
+    <form id="login-form"><label for="login-token">Local access token</label><input id="login-token" type="password" autocomplete="off" required><p id="login-error" role="alert"></p><button type="submit">Sign in</button> <button id="login-close" type="button">Close</button></form>
+  </dialog>
 <script>
 (() => {
   "use strict";
+  document.getElementById("depth-info").addEventListener("click", () => document.getElementById("depth-info-dialog").showModal());
+  document.getElementById("close-depth-info").addEventListener("click", () => document.getElementById("depth-info-dialog").close());
+  const loginDialog = document.getElementById("login-dialog");
+  document.getElementById("login-open").addEventListener("click", () => loginDialog.showModal());
+  document.getElementById("login-close").addEventListener("click", () => loginDialog.close());
+  document.getElementById("login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const input = document.getElementById("login-token"), error = document.getElementById("login-error");
+    try {
+      const response = await fetch("/api/session", {method: "POST", headers: {Authorization: "Bearer " + input.value, "X-FactThread-Lang": "en"}});
+      input.value = "";
+      if (!response.ok) throw new Error(response.status === 429 ? "Too many attempts. Try again later." : "Sign-in failed. Check the local access token.");
+      loginDialog.close(); location.reload();
+    } catch (e) { input.value = ""; error.textContent = e.message; }
+  });
   const KEY = "factthread.chat.v1";
   const $ = (id) => document.getElementById(id);
   const VERDICT_ZH = { supported: "Supported", partially_supported: "Partly supported", refuted: "Refuted", misleading: "Misleading", disputed: "Disputed", insufficient_evidence: "Insufficient evidence", outdated: "Outdated", not_verifiable: "Not verifiable" };
@@ -147,6 +219,19 @@
   const STAGE_ZH = { search: "Search", fetch: "Read sources", judge: "Judge" };
   const TYPE_ZH = { checkable_fact: "Checkable fact", opinion: "Opinion", prediction: "Prediction", intention: "Intention" };
   const NOT_CHECKED = new Set(["opinion", "prediction", "intention"]);
+  /* One display state per finished run (server: view.state.kind). Each failure kind has its own wording; none is a verdict. */
+  const STATE_EN = {
+    verdict: ["Checked", "A conclusion was published from the cited evidence below."],
+    uncertain: ["Insufficient evidence (a finished conclusion)", "The check completed: the evidence that was read neither supports nor refutes the claim. This is a real result, not an error, and it does not mean the claim is false or true."],
+    no_evidence_acquired: ["No evidence acquired (not a conclusion)", "No readable evidence was obtained, so nothing was sent to the model and no conclusion was reached. This is not \u201cinsufficient evidence\u201d and does not mean the claim is false."],
+    search_unavailable: ["Search unavailable (not a conclusion)", "The search service did not answer (rate limit, quota or call cap reached, invalid key, or the network is down), so no evidence was obtained and no conclusion was reached. You can check again later."],
+    execution_failure: ["Not finished (execution failure)", "Verification could not be completed, so no conclusion was published. This is not an insufficient-evidence verdict and does not mean the claim is false."],
+    clarification_required: ["Clarification needed", "The meaning of this claim needs your clarification first (for example: whether a quote is verbatim, who said it, or whether what it says is true). No conclusion was published."],
+    budget_exhausted: ["Budget used up (no request sent)", "The local request or token budget is used up. No model request was sent and no conclusion was reached."],
+    stopped: ["Stopped (no request sent)", "The model service returned 429, 5xx or a timeout earlier, so the alpha stopped sending model requests. No conclusion was reached; the evidence is saved."],
+    rate_limited: ["Waiting to retry (model rate limit)", "The model service is rate limiting; the evidence is saved."],
+  };
+  const REL_EN = { supported: "Supported", contradicted: "Contradicted", unverified: "Not verified" };
   const DEFAULT_TITLE = "New check";
   /* Conversations saved by the earlier Chinese UI carry its default title; treat it as the default too. */
   const LEGACY_DEFAULT_TITLE = "\u65b0\u7684\u6838\u67e5";
@@ -155,13 +240,19 @@
   let state = load();
   for (const c of state.conversations) if (c && c.title === LEGACY_DEFAULT_TITLE) c.title = DEFAULT_TITLE;
   let current = null;
+  let submitting = false;
+  let attachment = null;
+  let attachmentBusy = false;
+  let attachmentVersion = 0;
+  // Original file bytes stay in this browser session only, never in saved history.
+  const localOriginals = new Map();
   const pollers = new Map();
 
   function load() {
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.conversations)) return s; } catch (e) { /* fall through */ }
     return { conversations: [], theme: null };
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage full or blocked */ } }
+  function save() { try { state.activeId = current ? current.id : null; localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage full or blocked */ } }
   const uid = () => Math.random().toString(16).slice(2, 10) + Date.now().toString(16);
 
   function el(tag, props, ...kids) {
@@ -179,11 +270,14 @@
   const link = (u, text) => safeUrl(u) ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: text || u }) : el("span", { text: text || u || "" });
 
   async function api(path, body, method) {
-    const opts = body === undefined && !method ? undefined : { method: method || "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) };
+    /* the server answers in English for this page (X-FactThread-Lang); user and source text is never translated */
+    const headers = { "X-FactThread-Lang": "en" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const opts = { method: body === undefined && !method ? "GET" : (method || "POST"), headers, body: body === undefined ? undefined : JSON.stringify(body) };
     const res = await fetch(path, opts);
     let data = {};
     try { data = await res.json(); } catch (e) { /* non-JSON error body */ }
-    if (!res.ok) { const err = new Error(data.error || data.message || ("HTTP " + res.status)); err.status = res.status; err.data = data; throw err; }
+    if (!res.ok) { if (res.status === 401) { document.getElementById("login-open").hidden = false; if (!loginDialog.open) loginDialog.showModal(); } const err = new Error(res.status === 401 ? "Sign in with your local access token, then submit again." : data.error || data.message || ("HTTP " + res.status)); err.status = res.status; err.data = data; throw err; }
     return data;
   }
 
@@ -192,6 +286,7 @@
     current = { id: uid(), title: "New check", created: new Date().toISOString(), messages: [] };
     state.conversations.unshift(current);
     renderAll();
+    save();
     $("input").focus();
   }
   function open(id) {
@@ -200,42 +295,67 @@
     current = c;
     document.body.classList.remove("open");
     renderAll();
+    save();
     resumeIfNeeded();
   }
-  function remove(id) {
+  async function remove(id) {
     const gone = state.conversations.find((x) => x.id === id);
-    if (gone && gone.server_id) api("/api/conversations/" + gone.server_id, undefined, "DELETE").catch(() => {});  // server history + run artifacts
-    for (const m of (gone ? gone.messages : [])) stop(m);
+    if (gone && gone.server_id) {
+      try { const result = await api("/api/conversations/" + gone.server_id, undefined, "DELETE"); if (result.originals_failed) alert("Conversation deleted, but an original file could not be deleted. Contact the local operator."); }
+      catch (e) { alert("Could not delete conversation: " + e.message); return; }
+    }
+    for (const m of (gone ? gone.messages : [])) { stop(m); const original = localOriginals.get(m.id); if (original) { URL.revokeObjectURL(original.url); localOriginals.delete(m.id); } }
     state.conversations = state.conversations.filter((x) => x.id !== id);
-    save();
     if (current && current.id === id) current = state.conversations[0] || null;
     if (!current) return newConversation();
     renderAll();
+    save();
+  }
+  async function rename(c) {
+    const name = prompt("Rename conversation", c.title);
+    if (!name || !name.trim()) return;
+    const title = name.trim().slice(0, 200);
+    try { if (c.server_id) await api("/api/conversations/" + c.server_id + "/rename", { title }); }
+    catch (e) { alert("Could not rename conversation: " + e.message); return; }
+    c.title = title; save(); renderAll();
   }
   function renderHistory() {
     const q = $("find").value.trim().toLowerCase();
     const list = $("history");
     list.replaceChildren();
+    const groups = new Map();
+    const today = new Date(); today.setHours(0, 0, 0, 0);
     for (const c of state.conversations) {
       const hay = (c.title + " " + c.messages.map((m) => m.text || "").join(" ")).toLowerCase();
       if (q && !hay.includes(q)) continue;
-      list.append(el("li", { class: current && c.id === current.id ? "active" : "" },
-        el("button", { class: "open", type: "button", title: c.title, text: c.title, onclick: () => open(c.id) }),
-        el("button", { class: "del", type: "button", "aria-label": "Delete conversation: " + c.title, text: "✕", onclick: () => remove(c.id) })));
+      const date = new Date(c.created); date.setHours(0, 0, 0, 0);
+      const age = Math.round((today - date) / 86400000);
+      const group = age === 0 ? "Today" : age === 1 ? "Yesterday" : age >= 2 && age < 7 ? "Previous 7 Days" : "Older";
+      if (!groups.has(group)) groups.set(group, []); groups.get(group).push(c);
+    }
+    for (const group of ["Today", "Yesterday", "Previous 7 Days", "Older"]) {
+      if (!groups.has(group)) continue;
+      list.append(el("li", { class: "history-heading", text: group }));
+      for (const c of groups.get(group)) {
+        const menu = el("details", { class: "history-menu" }, el("summary", { "aria-label": "Conversation options for " + c.title, text: "⋯" }),
+          el("div", { class: "history-options" },
+            el("button", { type: "button", text: "Rename", onclick: () => rename(c) }),
+            el("button", { class: "del", type: "button", "aria-label": "Delete conversation: " + c.title, text: "Delete", onclick: () => remove(c.id) })));
+        list.append(el("li", { class: "history-item " + (current && c.id === current.id ? "active" : "") },
+          el("button", { class: "open", type: "button", title: c.title, text: c.title, onclick: () => open(c.id) }), menu));
+      }
     }
   }
 
   /* ---------- rendering ---------- */
   function renderAll() {
     renderHistory();
+    $("app").classList.toggle("is-empty", !current || !current.messages.length);
     $("title").textContent = current ? current.title : "New check";
     const col = $("col");
     col.replaceChildren();
     if (!current || !current.messages.length) {
-      col.append(el("div", { class: "empty" },
-        el("h2", { text: "Give me something to check" }),
-        el("div", { text: "A claim, an article, or an article URL. Every claim gets six answers: what it says, what the evidence is, how reliable the evidence is, whether there is contrary evidence, what is still uncertain, and why the conclusion can be trusted." }),
-        el("div", { text: "Only pages and quotes that were actually retrieved are shown. If retrieval fails, you will be told so; citations are never made up." })));
+      col.append(el("div", { class: "empty" }, el("span", { class: "ft-mark welcome-mark", "aria-label": "FactThread" }), el("h2", { text: "Follow the evidence." }), el("div", { text: "Verify claims, investigate sources, and understand the evidence behind information." })));
     }
     for (const m of (current ? current.messages : [])) col.append(renderMessage(m));
     $("thread").scrollTop = $("thread").scrollHeight;
@@ -260,9 +380,10 @@
 
   function stagesRow(stages) {
     const row = el("div", { class: "stages" });
+    const labels = { search: "Searching for evidence", fetch: "Reading sources", judge: "Evaluating evidence" };
     for (const k of ["search", "fetch", "judge"]) {
       const s = (stages || {})[k] || { status: "not_run", label: "Not started" };
-      row.append(el("span", { class: "chip " + s.status, text: STAGE_ZH[k] + ": " + s.label }));
+      if (s.status !== "not_run") row.append(el("span", { class: "chip " + s.status, text: labels[k] + " · " + s.label }));
     }
     return row;
   }
@@ -270,13 +391,19 @@
   function renderCard(view) {
     const card = view.card;
     if (!card) return el("div", { class: "note", text: "This record has no six-question card." });
+    const pageRows = ((card.q2_evidence || {}).pages_read || []);
+    const failedPages = pageRows.filter((p) => p.status && p.status !== "ok");
+    const failedURLs = new Set(failedPages.map((p) => p.url).filter(Boolean));
+    const failedHosts = failedPages.map((p) => { try { return new URL(p.url).hostname; } catch (_) { return ""; } }).filter(Boolean);
     const a = card.assessment || {};
     const head = el("header", {},
-      el("h3", { text: (card.q1_claimed && card.q1_claimed.normalized) || view.claim || "" }),
+      el("h3", { text: view.claim || (card.q1_claimed && card.q1_claimed.normalized) || "" }),
       a.label ? el("span", { class: "pill " + a.label, text: VERDICT_ZH[a.label] || a.label })
               : el("span", { class: "pill workflow", text: a.workflow_zh || "Not finished" }));
     const out = el("div", { class: "card" }, head);
-    const sec = (n, title, ...body) => out.append(el("details", n <= 2 || n === 6 ? { open: true } : {}, el("summary", {}, el("span", { class: "q", text: n + "." }), title), el("div", { class: "body" }, ...body)));
+    const section = (title, open, ...body) => el("details", open ? { open: true } : {}, el("summary", { text: title }), el("div", { class: "body" }, ...body));
+    const q6 = card.q6_rationale || {};
+    if (q6.text) out.append(el("div", { class: "result-explanation", text: q6.text }));
 
     const q1 = card.q1_claimed || {};
     const q1b = [el("div", { text: "Normalized claim: " + (q1.normalized || view.claim || "") })];
@@ -284,16 +411,59 @@
     if (q1.fact_type) q1b.push(el("div", { text: "Type: " + (TYPE_ZH[q1.fact_type] || q1.fact_type) }));
     for (const g of q1.context_gaps || []) q1b.push(el("div", { class: "note", text: "⚠ Missing context: " + g }));
     if ((q1.not_extracted || []).length) q1b.push(el("div", { class: "note", text: q1.note || "" }));
-    sec(1, "What does this claim say?", ...q1b);
+    if ((q1.components || []).length) {
+      const rows = q1.components.map((c) => el("tr", {}, el("td", { text: c.id }), el("td", { text: c.text + (c.material === false ? " (not material)" : "") }),
+        el("td", { text: c.kind || "" }), el("td", {}, el("span", { class: "rel-" + (c.relation || "unverified"), text: REL_EN[c.relation] || c.relation || "" }), c.consistency ? " · " + c.consistency : ""),
+        el("td", { class: "evid" }, (c.evidence_ids || []).length ? c.evidence_ids.map((id) => {
+          const index = ((card.q2_evidence || {}).items || []).findIndex((item) => item.evidence_id === id);
+          return index < 0 ? el("span", { text: id }) : el("a", { href: "#evidence-" + id, text: "[" + (index + 1) + "]", title: "Inspect cited evidence", onclick: (event) => {
+            event.preventDefault();
+            const target = [...out.querySelectorAll("[data-evidence-id]")].find((node) => node.dataset.evidenceId === id);
+            if (!target) return;
+            for (let parent = target.parentElement; parent && parent !== out; parent = parent.parentElement) if (parent.tagName === "DETAILS") parent.open = true;
+            const passage = target.querySelector("details"); if (passage) passage.open = true;
+            target.scrollIntoView({ block: "center", behavior: "smooth" }); target.focus();
+          } });
+        }) : "-")));
+      q1b.push(el("div", { class: "note", text: "How the claim was split for checking (each part is checked against quoted evidence):" }),
+        el("table", { class: "parts" }, el("tr", {}, ...["Part", "Text", "Kind", "Result", "Evidence"].map((h) => el("th", { text: h }))), ...rows));
+      const val = q1.components_validation || {};
+      if (val.status && val.status !== "ok" && val.status !== "valid") {
+        const why = (val.errors || []).length ? val.errors.join("; ") : (val.reason || val.status);
+        q1b.push(el("div", { class: "note err", text: "The part list failed validation (" + why + "); it is shown for inspection, and no label was published from it." }));
+      }
+    }
+    if ((q1.key_terms || []).length) q1b.push(el("details", {}, el("summary", { text: "Key terms extracted by code (" + q1.key_terms.length + ", diagnostic only)" }),
+      el("ul", {}, q1.key_terms.map((k) => el("li", { text: k.kind + ": " + k.text + (k.covered === true ? " · covered" : k.covered === false ? " · not covered by a decisive part" : "") })))));
+    const breakdown = section("Claim breakdown", (q1.components || []).length > 1, ...q1b);
+    if ((q1.components || []).length > 1) out.append(breakdown);
 
     const q2 = card.q2_evidence || { items: [], pages_read: [] };
     const q2b = [];
     if (q2.status === "retrieved_not_cited") q2b.push(el("div", { class: "note", text: "These are the passages that were read; no cited conclusion has been reached yet." }));
-    for (const it of q2.items || []) q2b.push(el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · Cited" : "")));
+    const sourceGroups = new Map();
+    for (const [index, it] of (q2.items || []).entries()) {
+      let key = "missing:" + index;
+      try { const url = new URL(it.url); url.hash = ""; key = url.href; } catch (_) { /* never combine unknown locations */ }
+      if (!sourceGroups.has(key)) sourceGroups.set(key, []);
+      sourceGroups.get(key).push({ index, it });
+    }
+    for (const entries of sourceGroups.values()) {
+      const first = entries[0].it;
+      const numbers = entries.map(({index}) => "[" + (index + 1) + "]").join(" ");
+      const source = el("div", { class: "source-item" }, el("cite", {}, numbers + " ", link(first.url, first.title || first.url)));
+      if (first.role_label) source.append(el("div", { class: "note", text: first.role_label }));
+      for (const {index, it} of entries) {
+        const quote = String(it.quote || "");
+        const passage = el("div", { "data-evidence-id": it.evidence_id || null, tabindex: "-1" });
+        if (quote) passage.append(el("details", {}, el("summary", { text: entries.length > 1 ? "Read quoted passage [" + (index + 1) + "]" : "Read quoted passage" }), el("blockquote", { text: quote })));
+        source.append(passage);
+      }
+      q2b.push(source);
+    }
     if (!(q2.items || []).length) q2b.push(el("div", { class: "note", text: "No evidence passages to show." }));
-    const reads = (q2.pages_read || []).map((p) => el("li", {}, link(p.url), ": " + (p.detail || p.status)));
-    if (reads.length) q2b.push(el("details", {}, el("summary", { text: "Pages read (" + reads.length + ")" }), el("ul", {}, reads)));
-    sec(2, "What is the evidence?", ...q2b);
+    const reads = pageRows.filter((p) => p.status === "ok").map((p) => el("li", {}, link(p.url)));
+    out.append(section("Evidence (" + sourceGroups.size + " source" + (sourceGroups.size === 1 ? "" : "s") + ")", true, ...q2b));
 
     const q3 = card.q3_reliability || {};
     const dims = el("div", { class: "dims" });
@@ -301,34 +471,49 @@
     const ORIGIN_ZH = { associated_press: "Associated Press (AP)", reuters: "Reuters", afp: "Agence France-Presse (AFP)", press_association: "PA Media (Press Association)", pr_newswire: "Press release (PR Newswire)", business_wire: "Press release (Business Wire)" };
     const prov = card.provenance || {};
     const pblocks = (prov.clusters || []).map((c) => {
+      const visibleUrls = (c.urls || []).filter((url) => !failedURLs.has(url));
+      if ((c.urls || []).length && !visibleUrls.length) return null;
       const origin = c.origin ? (ORIGIN_ZH[c.origin] || c.origin) : "Unknown upstream origin (not guessed)";
-      const who = (c.urls || []).join(", ") || "";
+      const who = visibleUrls.join(", ") || "";
       return el("li", { text: "Source group " + (c.id || "") + " · " + origin + (c.members > 1 ? " · " + c.members + " URLs merged" : "") + (who ? " — " + who : "") });
-    });
-    const pnote = (prov.clusters || []).length ? el("details", {}, el("summary", { text: "Source grouping (" + (prov.independent_origins != null ? (prov.independent_origins + " independent origin" + (prov.independent_origins === 1 ? "" : "s")) : "independence not fully determined") + ")" }), el("ul", {}, pblocks)) : el("div");
-    sec(3, "How reliable is the evidence?", el("div", {}, "Overall: ", el("b", { class: "lvl-" + q3.level, text: LEVEL_ZH[q3.level] || "Unknown" }), el("span", { class: "note", text: " (a qualitative rating, not a probability of truth)" })), el("ul", {}, (q3.reasons || []).map((r) => el("li", { text: r }))), dims, pnote);
+    }).filter(Boolean);
+    const pnote = pblocks.length ? el("details", {}, el("summary", { text: "Source groups" }), el("p", { class: "note", text: "Groups are based on available provenance information; different groups do not by themselves prove independent reporting." }), el("ul", {}, pblocks)) : el("div");
+    const reliability = section("Source reliability", false, el("div", { class: "reliability-summary" }, "Overall rating: ", el("b", { class: "lvl-" + q3.level, text: LEVEL_ZH[q3.level] || "Unknown" }), el("span", { text: ". This rates the available source information, not the truth of the claim." })), el("ul", {}, (q3.reasons || []).map((r) => el("li", { text: r }))), dims, pnote);
 
     const q4 = card.q4_contradiction || {};
-    sec(4, "Is there contrary evidence?", el("div", {}, el("b", { text: CONTRA_ZH[q4.status] || q4.status })), el("div", { class: "note", text: q4.note || "" }),
+    const contrary = section("Contrary evidence", (q4.items || []).length > 0, el("div", {}, el("b", { text: CONTRA_ZH[q4.status] || q4.status })), el("div", { class: "note", text: q4.note || "" }),
       ...(q4.items || []).map((it) => el("blockquote", {}, it.quote, el("cite", {}, link(it.url, it.title || it.url)))));
 
     const inj = card.injection || {};
-    if (inj.status === "flagged") {
-      const kinds = (inj.kinds || []).join(", ");
-      sec(5, "What is still uncertain?",
-        el("div", { class: "note", text: "Prompt injection attempt detected" + (kinds ? " (" + kinds + ")" : "") + ". It was treated as untrusted data. The conclusion is not changed because of it alone, and no new fetches are made based on page text." }),
-        el("ul", {}, (card.q5_uncertain || []).map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
-    } else {
-      sec(5, "What is still uncertain?", el("ul", {}, (card.q5_uncertain || []).map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
-    }
+    const uncertainties = (card.q5_uncertain || []).map((u) => {
+      const text = String(u.text || "");
+      if (failedHosts.some((host) => text.includes(host))) return { ...u, text: "A source could not be read; its contents were not assessed." };
+      if (/sources merged by republication and common upstream, counted as \d+ independent sources/i.test(text)) return { ...u, text: "Known shared sources were grouped together. Different source groups do not by themselves establish independent reporting." };
+      return u;
+    });
+    const important = uncertainties.filter((u) => /insufficient|unverified|uncertain|conflict|contradic|independen|incomplete|missing|scope|not established|not verified|无法|不足|未核实|未证实|独立|冲突/i.test(u.text || ""));
+    const highlights = [];
+    if (q3.level === "unknown" && (q2.items || []).length) highlights.push("Source reliability has not been determined; this is separate from the claim verdict.");
+    if (q3.level === "low") highlights.push("The cited evidence has a low source reliability rating.");
+    for (const u of important) if (!highlights.includes(u.text)) highlights.push(u.text);
+    if (inj.status === "flagged") highlights.push("A possible prompt injection was detected in retrieved content and treated as untrusted data.");
+    if (highlights.length) out.append(el("div", { class: "important-limitations" }, el("b", { text: "Important limitations" }), el("ul", {}, highlights.map((text) => el("li", { text })) )));
+    const uncertainty = section("Uncertainty and limitations", false, el("ul", {}, uncertainties.map((u) => el("li", {}, el("span", { class: "kind", text: KIND_ZH[u.kind] || u.kind }), u.text))));
+    if ((q4.items || []).length) out.append(contrary);
+    out.append(section("Evidence analysis", false, reliability, ...((q4.items || []).length ? [] : [contrary]), ...((uncertainties.length || inj.status === "flagged") ? [uncertainty] : [])));
 
-    const q6 = card.q6_rationale || {};
-    sec(6, "Why can this conclusion be trusted?", el("div", { text: q6.text || "(No publishable rationale)" }), el("div", { class: "note", text: q6.note || "" }));
+    const tr = view.judgment_trace;
+    const trace = tr && tr.withheld ? el("div", { class: "note", text: "Model's preliminary judgment: " + (VERDICT_ZH[tr.raw_model_verdict] || tr.raw_model_verdict || "none") + " · published: " + (VERDICT_ZH[tr.published_label] || tr.published_label || "nothing") + ". Checks withheld the preliminary label: " + (tr.gate_reasons || []).join("; ") }) : null;
 
     const meta = el("div", { class: "note", text: "Rule " + (a.rule || "-") + " · Citation check " + ({ passed: "passed", failed: "failed", not_run: "not run" }[a.audit_status] || a.audit_status) + (a.audit_l2 && a.audit_l2.status !== "not_run" ? " · Wording check " + ({ passed: "passed", flagged: "flagged", not_applicable: "not applicable" }[a.audit_l2.status] || a.audit_l2.status) : "") + (a.as_of ? " · Evidence read on " + a.as_of : "") });
-    const actions = el("div", { class: "actions" },
-      el("button", { type: "button", text: "Export JSON", onclick: () => download(card, "claim-card-" + (card.claim_id || "x") + ".json") }));
-    out.append(meta, actions);
+    const actions = el("div", { class: "actions" });
+    const copy = el("button", { type: "button", text: "Copy", onclick: async () => {
+      try { await navigator.clipboard.writeText(out.innerText); copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1800); }
+      catch (e) { copy.textContent = "Copy unavailable"; }
+    } });
+    actions.append(copy);
+    const readDetails = reads.length ? section("Pages read (" + reads.length + ")", false, el("ul", {}, reads)) : el("div");
+    out.append(section("Technical details", false, ...((q1.components || []).length > 1 ? [] : [breakdown]), ...(trace ? [trace] : []), el("div", { class: "note", text: q6.note || "" }), meta, readDetails, failedPages.length ? el("div", { class: "note", text: failedPages.length + " page(s) could not be read during this check." }) : el("div"), el("button", { type: "button", text: "Export claim JSON", onclick: () => download(card, "claim-card-" + (card.claim_id || "x") + ".json") })), actions);
     return out;
   }
   function download(obj, name) {
@@ -337,20 +522,56 @@
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function renderState(st) {
+    const [title, fallbackNote] = STATE_EN[st.kind] || [st.title_zh || st.kind, st.note_zh || ""];
+    const note = st.note_en || fallbackNote;
+    const out = el("div", { class: "state " + st.kind, "data-state": st.kind }, el("b", { text: title }), el("div", { text: note }));
+    const causes = [...(st.causes || []), ...Object.entries(st.search_benched || {}).map(([k, v]) => "search " + k + ": " + v)];
+    if (causes.length) out.append(el("ul", {}, causes.map((c) => el("li", { text: c }))));
+    return out;
+  }
+  /* clarification_required: pick a reading or answer in your own words; the explicit claim is checked as a new run */
+  function renderClarify(m, c) {
+    const out = el("div", { class: "clarify", "data-clarify": m.ref || "" }, el("b", { text: "Your answer is needed" }), el("div", { text: c.question || "" }));
+    const row = el("div", { class: "actions" });
+    for (const o of c.options || []) row.append(el("button", { type: "button", class: "btn", "data-choice": o.id, title: o.claim, text: o.label, onclick: () => clarify(m, o.id, "", o.claim) }));
+    const input = el("input", { type: "text", class: "answer", maxlength: "4000", placeholder: c.answer_hint || "Your answer", "aria-label": "Your answer" });
+    const send = el("button", { type: "button", class: "btn", "data-choice": "answer", text: "Send answer", onclick: () => { const t = input.value.trim(); if (t) clarify(m, "answer", t, t); } });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); send.click(); } });
+    out.append(row, el("div", { class: "actions" }, input, send));
+    return out;
+  }
+  async function clarify(parent, choice, answer, shown) {
+    addMessage({ role: "user", kind: "text", text: "Clarification: " + shown });
+    const m = addMessage({ role: "assistant", kind: "job", ref: null, claim: shown });
+    try { const view = await api("/api/jobs/" + parent.ref + "/clarify", { choice, answer }); m.ref = view.id; m.claim = view.claim || shown; m.view = view; refresh(m); watchJob(m); }
+    catch (e) { m.error = e.message; refresh(m); }
+  }
   function renderJob(box, m) {
     const v = m.view;
-    if (!v) { box.append(el("div", { class: "note", text: "Submitting check…" })); return; }
     if (m.error) { box.append(el("div", { class: "note err", text: m.error })); return; }
+    if (!v) { box.append(el("div", { class: "note", text: "Submitting check…" })); return; }
     const running = v.status === "running" || v.status === "cancelling";
     if (v.followup_label) box.append(el("div", { class: "summary", text: "Follow-up: " + v.followup_label }));
     for (const n of (v.notices || [])) box.append(el("div", { class: "note", text: n }));
     if (v.status === "cancelled" || v.status === "interrupted") { box.append(el("div", { class: "note err", text: v.status_note || "Stopped. No conclusion was published." })); renderReuse(box, v); return; }
+    if (v.status === "error") {
+      box.append(el("div", { class: "state execution_failure", role: "alert" },
+        el("b", { text: "Verification could not be completed" }),
+        el("div", { text: "No factual conclusion was published. You can start another check when ready." }),
+        ...(v.error ? [el("details", {}, el("summary", { text: "Failure details" }), el("div", { class: "note", text: v.error }))] : [])));
+      return;
+    }
     if (v.answer) { renderAnswer(box, v.answer); renderReuse(box, v); renderRunActions(box, m); return; }
     if (running || (v.assessment && v.assessment.workflow_state !== "completed")) box.append(stagesRow(v.stages));
-    if (running) box.append(el("div", { class: "note", text: v.status === "cancelling" ? "Cancelling: no new search, read, or model requests will be sent." : "In progress — the progress below is the server's live status." }));
+    if (running) box.append(el("div", { class: "note", text: v.status === "cancelling" ? "Cancelling this check…" : "Checking the evidence…" }));
     if (v.can_cancel) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Cancel this check", onclick: () => cancelJob(m) })));
     if (v.error) box.append(el("div", { class: "note err", text: v.error }));
     if (v.evidence_scope === "user_upload") box.append(el("div", { class: "note", text: "Evidence scope: only your uploaded file" + (v.upload && v.upload.filename ? " \u201c" + v.upload.filename + "\u201d" : "") + " was used." }));
+    if (!running && v.state) box.append(renderState(v.state));
+    if (!running && v.clarification) box.append(renderClarify(m, v.clarification));
+    const sp = v.search_provider;
+    if (!running && sp && sp.used && sp.used !== "injected") box.append(el("div", { class: "note", text: "Search: " + (sp.used === "default" ? "default search" : sp.used) + (sp.fallback ? " (fallback: " + sp.fallback.replace("_", " ") + ")" : "") }));
     if (!running || (v.card && v.card.q2_evidence && v.card.q2_evidence.items.length)) box.append(renderCard(v));
     if (v.can_continue && !running) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "Continue (from where the rate limit stopped it)", onclick: () => continueJob(m) })));
     else if (v.retry_at && !running) box.append(el("div", { class: "note", text: "Model rate limit cooling down. You can continue after about " + v.retry_at + "." }));
@@ -369,9 +590,12 @@
   }
   function renderReuse(box, v) {
     if (!(v.reuse || []).length) return;
+    const failed = new Set((((v.card || {}).q2_evidence || {}).pages_read || []).filter((p) => p.status && p.status !== "ok").map((p) => p.url));
+    const rows = v.reuse.filter((r) => !failed.has(r.url) && (!r.fetch_status || r.fetch_status === "ok"));
+    if (!rows.some((r) => r.status === "reused")) return;
     const ul = el("ul", { class: "cands" });
-    for (const r of v.reuse) ul.append(el("li", {}, r.url ? link(r.url) : el("span", { text: "Uploaded file" }), el("span", { class: "why", text: " · " + r.label + (r.fetched_at ? " (read on " + r.fetched_at + ")" : "") })));
-    box.append(el("details", {}, el("summary", { text: "Reused evidence (" + v.reuse.filter((r) => r.status === "reused").length + " page(s) from previously saved copies)" }), ul));
+    for (const r of rows) ul.append(el("li", {}, r.url ? link(r.url) : el("span", { text: "Uploaded file" }), el("span", { class: "why", text: " · " + r.label + (r.fetched_at ? " (read on " + r.fetched_at + ")" : "") })));
+    box.append(el("details", {}, el("summary", { text: "Reused evidence (" + rows.filter((r) => r.status === "reused").length + " page(s) from previously saved copies)" }), ul));
   }
   function renderUploadLocators(box, v) {
     for (const c of (v.citations || [])) if (c.source_locator) box.append(el("div", { class: "note", text: "Quote location: " + (c.source_locator.located ? c.source_locator.label : (c.source_locator.reason || "could not be located")) }));
@@ -380,24 +604,25 @@
     const v = m.view;
     if (!v || v.status !== "done" || !m.ref) return;
     const row = el("div", { class: "actions" });
+    const more = el("div", { class: "actions" });
     const ask = (type, extra) => followup(m, type, extra);
     if (!v.answer) {
-      row.append(el("button", { type: "button", class: "btn", text: "Compare evidence", onclick: () => ask("compare_evidence") }));
-      row.append(el("button", { type: "button", class: "btn", text: "Find original source", onclick: () => ask("find_primary_source") }));
-      row.append(el("button", { type: "button", class: "btn", text: "Challenge conclusion", onclick: () => { const why = prompt("Why do you think the conclusion is wrong? (Only recorded in the conversation; not sent to the model)") || ""; ask("challenge", { text: why }); } }));
-      row.append(el("button", { type: "button", class: "btn", text: "Recheck", onclick: () => { const d = prompt("Check as of which date? Leave blank for today (YYYY-MM-DD)") || ""; ask("recheck", { as_of: d.trim() || undefined }); } }));
+      more.append(el("button", { type: "button", class: "btn", text: "Compare evidence", onclick: () => ask("compare_evidence") }));
+      more.append(el("button", { type: "button", class: "btn", text: "Find original source", onclick: () => ask("find_primary_source") }));
+      more.append(el("button", { type: "button", class: "btn", text: "Challenge conclusion", onclick: () => { const why = prompt("Why do you think the conclusion is wrong? (Only recorded in the conversation; not sent to the model)") || ""; ask("challenge", { text: why }); } }));
+      row.append(el("button", { type: "button", class: "btn", text: "Recheck", title: "Search and verify again; this uses provider requests", onclick: () => { const d = prompt("Rechecking searches and verifies again and uses provider requests. Check as of which date? Leave blank for today (YYYY-MM-DD); Cancel to stop."); if (d === null) return; ask("recheck", { as_of: d.trim() || undefined }); } }));
       const file = el("input", { type: "file", accept: "application/pdf,image/png,image/jpeg,image/webp", style: "display:none" });
       file.addEventListener("change", () => file.files[0] && uploadEvidence(m, file.files[0]));
-      row.append(file, el("button", { type: "button", class: "btn", text: "Upload a file as evidence", onclick: () => file.click() }));
+      more.append(file, el("button", { type: "button", class: "btn", text: "Upload a file as evidence", onclick: () => file.click() }));
     }
-    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=md", download: "factthread-" + m.ref + ".md", text: "Export Markdown" }));
-    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=json", download: "factthread-" + m.ref + ".json", text: "Export JSON" }));
-    box.append(row);
+    row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=md&lang=en", download: "factthread-" + m.ref + ".md", text: "Export Markdown" }));
+    more.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=json&lang=en", download: "factthread-" + m.ref + ".json", text: "Export JSON" }));
+    box.append(row, el("details", { class: "more-actions" }, el("summary", { text: "More actions" }), more));
   }
-  async function ensureServerConversation() {
-    if (current.server_id) return current.server_id;
-    const conv = await api("/api/conversations", { title: isDefaultTitle(current.title) ? "" : current.title });
-    current.server_id = conv.id; save();
+  async function ensureServerConversation(conversation = current) {
+    if (conversation.server_id) return conversation.server_id;
+    const conv = await api("/api/conversations", { title: isDefaultTitle(conversation.title) ? "" : conversation.title });
+    conversation.server_id = conv.id; save();
     return conv.id;
   }
   async function followup(parent, type, extra) {
@@ -414,7 +639,7 @@
   async function uploadEvidence(parent, file) {
     let res, data = {};
     try {
-      res = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
+      res = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name), "X-FactThread-Lang": "en" }, body: file });
       data = await res.json();
     } catch (e) { addMessage({ role: "assistant", kind: "note", text: "Upload failed: " + e.message, error: true }); return; }
     if (!res.ok || !data.upload_id) { addMessage({ role: "assistant", kind: "note", text: "Could not read the file: " + (data.reason || data.error || res.status), error: true }); return; }
@@ -430,7 +655,7 @@
     let done = false;
     const pull = async () => { try { m.view = await api("/api/jobs/" + m.ref); refresh(m); } catch (e) { /* next event retries */ } };
     src.addEventListener("stage", pull);
-    src.addEventListener("result", (e) => { try { m.view = JSON.parse(e.data).view; refresh(m); } catch (err) { pull(); } });
+    src.addEventListener("result", pull);   // the English view comes from the API, not the event body
     src.addEventListener("status", (e) => {
       let st = ""; try { st = JSON.parse(e.data).status; } catch (err) { /* ignore */ }
       if (["done", "error", "cancelled", "interrupted"].includes(st)) { done = true; src.close(); pull(); } else pull();
@@ -444,19 +669,34 @@
     if (m.error) { box.append(el("div", { class: "note err", text: m.error })); return; }
     if (!v) { box.append(el("div", { class: "note", text: "Submitting article…" })); return; }
     if (m.source) box.append(el("div", { class: "note" }, "Source: ", link(m.source)));
+    if (v.source_document) {
+      const d = v.source_document;
+      box.append(el("div", { class: "note", text: "Document: " + (d.filename || "Uploaded file") + (d.page_count ? " · " + d.page_count + " page(s)" : "") + (d.review_required ? " · Extracted text requires review." : "") }));
+      if (d.authenticity_notice) box.append(el("div", { class: "note", text: d.authenticity_notice }));
+    }
     if (v.status === "running" && v.phase === "extract") { box.append(el("div", { class: "note", text: "Extracting checkable claims…" })); return; }
     if (v.status === "error") { box.append(el("div", { class: "note err", text: v.error || "Extraction failed." })); return; }
+    if (typeof v.source_text === "string") {
+      box.append(el("button", { type: "button", class: "btn", text: m.xrayOpen ? "Close reading view" : "Open reading view", onclick: () => { m.xrayOpen = !m.xrayOpen; save(); refresh(m); } }));
+      if (m.xrayOpen) box.append(renderXray(m, v));
+    }
     const cands = v.candidates || [];
     const checked = new Map((v.claims || []).map((c) => [c.candidate_id, c]));
     const counts = {};
     for (const c of checked.values()) { const a = c.assessment || {}; const k = a.label ? (VERDICT_ZH[a.label] || a.label) : "(" + (a.workflow_zh || "Not finished") + ")"; counts[k] = (counts[k] || 0) + 1; }
     const countText = Object.entries(counts).map(([k, n]) => k + " " + n).join(", ");
-    box.append(el("div", { class: "summary", text: "Found " + cands.length + " claim(s); " + checked.size + " selected for checking; " + (cands.length - checked.size) + " not checked (unchecked claims are not judged true or false)" + (countText ? ". Results: " + countText : "") + "." }));
+    box.append(el("div", { class: "summary", text: "Found " + cands.length + " claim(s); " + checked.size + " submitted for checking; " + (cands.length - checked.size) + " not yet checked (unchecked claims are not judged true or false)" + (countText ? ". Results: " + countText : "") + "." }));
     if (v.extraction_status && v.extraction_status !== "completed") box.append(el("div", { class: "note err", text: "Extraction status: " + v.extraction_status + " (results may be incomplete)" }));
     const max = v.max_select || 5;
     const busy = v.status === "running";
     const sel = m.selected || (m.selected = cands.filter((c) => c.default_selected).slice(0, max).map((c) => c.id));
     const list = el("ul", { class: "cands" });
+    const scope = el("select", { "aria-label": "Verification scope", disabled: checked.size > 0 || busy },
+      el("option", { value: "general", text: "General verification" }),
+      el("option", { value: "source_confirmation", text: "Confirm what the source says" }),
+      el("option", { value: "independent", text: "Independent verification" }));
+    scope.value = m.verification_scope || v.verification_scope || "general";
+    scope.addEventListener("change", () => { m.verification_scope = scope.value; save(); });
     const button = el("button", { type: "button", class: "primary btn", text: "Check selected", onclick: () => checkSelected(m) });
     const updateButton = () => { button.disabled = busy || !m.selected.length; button.textContent = "Check selected (" + m.selected.length + "/" + max + ")"; };
     for (const c of cands) {
@@ -469,9 +709,15 @@
       });
       const got = checked.get(c.id);
       const state = got ? (got.assessment && got.assessment.label ? " · Checked" : " · Selected, " + ((got.assessment && got.assessment.workflow_zh) || "not finished")) : skip ? " · Not fact-checked (" + (c.fact_type_label || c.fact_type) + ")" : " · Not checked";
-      list.append(el("li", { class: skip ? "skip" : "" }, box2, el("label", { for: m.id + "-" + c.id }, c.normalized_claim || c.source_quote, el("span", { class: "why", text: (c.fact_type_label || c.fact_type) + state + ((c.missing_context || []).length ? " · ⚠ " + c.missing_context.join("; ") : "") }))));
+      const loc = c.source_locator || {};
+      const pages = (loc.pages || []).map((p) => p.page).filter((p) => p != null);
+      const claimLabel = el("label", { for: m.id + "-" + c.id }, c.normalized_claim || c.source_quote, el("span", { class: "why", text: (c.fact_type_label || c.fact_type) + state + (pages.length ? " · Page " + pages.join(", ") : "") + ((c.missing_context || []).length ? " · ⚠ " + c.missing_context.join("; ") : "") }));
+      const passageLabel = loc.located === false ? "Reviewed text (not located in source)" : loc.ocr ? "Extracted OCR passage" : "Source passage";
+      const passage = c.source_quote ? el("details", {}, el("summary", { text: passageLabel }), el("blockquote", { text: c.source_quote })) : null;
+      const goToPage = pages.length && v.source_text_matches_document ? el("button", { type: "button", class: "btn", text: "Go to page " + pages[0], onclick: () => { m.xrayOpen = true; m.xrayPage = pages[0]; save(); refresh(m); } }) : null;
+      list.append(el("li", { class: skip ? "skip" : "" }, box2, el("div", {}, claimLabel, passage, goToPage)));
     }
-    box.append(list);
+    box.append(list, el("label", {}, "Verification scope: ", scope));
     updateButton();
     box.append(el("div", { class: "actions" }, button));
     if (busy) box.append(el("div", { class: "note", text: "Checking…" }));
@@ -479,8 +725,194 @@
     if (v.can_continue && !busy) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "primary btn", text: "Continue unfinished checks", onclick: () => continueArticle(m) })));
   }
 
+  // Use exact, validated code-point offsets from the saved document. No fuzzy relocation.
+  function renderXray(m, view) {
+    const codepoints = Array.from(view.source_text || "");
+    const candidates = view.candidates || [];
+    const results = new Map((view.claims || []).map((c) => [c.candidate_id, c]));
+    const resultOf = (id) => {
+      const result = results.get(id), a = result && result.assessment;
+      if (!result) return "not_checked";
+      if (a && a.workflow_state === "completed" && ["supported", "refuted", "insufficient_evidence"].includes(a.label)) return a.label;
+      return view.status === "running" ? "in_progress" : "not_completed";
+    };
+    const statusLabel = { supported: "Supported", refuted: "Refuted", insufficient_evidence: "Insufficient evidence", not_checked: "Not checked", in_progress: "In progress", not_completed: "Not completed" };
+    const ranges = [];
+    for (const c of candidates) {
+      if (c.source_locator && c.source_locator.located === false) continue;
+      for (const pair of c.source_ranges || []) {
+        if (!Array.isArray(pair) || pair.length !== 2) continue;
+        const [start, end] = pair;
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > codepoints.length) continue;
+        if (codepoints.slice(start, end).join("") !== c.source_quote) continue;
+        ranges.push({ start, end, claim: c });
+      }
+    }
+    const panel = el("section", { class: "xray", "aria-label": "Information X-Ray reading view" });
+    const original = localOriginals.get(m.id);
+    panel.append(el("h3", { text: "Information X-Ray" }), el("p", { class: "note", text: view.source_document ? (original ? "Original file is available in this browser; extracted text may contain OCR errors." : view.original_available ? "The original file is stored locally and can be restored; extracted text may contain OCR errors." : "Extracted text only. The original file is unavailable; OCR may contain errors.") : view.article_source_url ? "Extracted source text, not the original live page." : "Text as submitted for analysis." }));
+    if (view.source_document && view.original_available && !original) panel.append(el("button", { type: "button", class: "btn", text: "Restore original file", onclick: async () => {
+      try {
+        const response = await fetch("/api/articles/" + m.ref + "/original", { headers: { "X-FactThread-Lang": "en" } });
+        if (!response.ok) throw new Error("Original file unavailable (HTTP " + response.status + ")");
+        const blob = await response.blob();
+        const valid = view.source_document.kind === "pdf" ? blob.type === "application/pdf" : ["image/png", "image/jpeg", "image/webp"].includes(blob.type);
+        if (!valid) throw new Error("Unexpected original file type.");
+        localOriginals.set(m.id, { url: URL.createObjectURL(blob), kind: view.source_document.kind }); refresh(m);
+      } catch (e) { alert("Could not restore original file: " + e.message); }
+    } }));
+    if (view.source_document && view.original_available) panel.append(el("button", { type: "button", class: "btn", text: "Delete stored original", onclick: async () => {
+      if (!confirm("Delete the stored original for all investigations using this upload? Extracted text and other copies remain.")) return;
+      try {
+        await api("/api/articles/" + m.ref + "/original", undefined, "DELETE");
+        const cached = localOriginals.get(m.id); if (cached) URL.revokeObjectURL(cached.url);
+        localOriginals.delete(m.id); m.view.original_available = false; refresh(m);
+      } catch (e) { alert("Could not delete original file: " + e.message); }
+    } }));
+    if (original && original.kind === "image") {
+      const img = el("img", { class: "xray-original-image", src: original.url, alt: "Original uploaded image" });
+      const stage = el("div", { class: "xray-image-stage", style: "width:" + (m.xrayZoom || 100) + "%" }, img);
+      let boxes = 0;
+      if (view.source_text_matches_document) for (const c of candidates) {
+        const loc = c.source_locator || {};
+        if (!loc.located || !loc.ocr || !ranges.some((r) => r.claim.id === c.id)) continue;
+        for (const page of loc.pages || []) for (const rect of page.boxes || []) {
+          if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) continue;
+          const [x, y, w, h] = rect;
+          if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1.001 || y + h > 1.001) continue;
+          boxes++;
+          stage.append(el("button", { type: "button", class: "xray-ocr-box" + (m.xraySelected === c.id ? " selected" : ""), style: `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`, "aria-label": "Inspect OCR claim: " + c.source_quote, title: "Inspect OCR claim", onclick: () => { m.xraySelected = c.id; m.xrayLayout = "split"; m.xrayInspectorHidden = false; m.xrayImageOpen = true; save(); refresh(m); } }));
+        }
+      }
+      const zoom = el("input", { type: "range", min: "50", max: "200", step: "10", value: String(m.xrayZoom || 100), "aria-label": "Image zoom" });
+      zoom.addEventListener("input", () => { m.xrayZoom = Number(zoom.value); stage.style.width = m.xrayZoom + "%"; });
+      zoom.addEventListener("change", save);
+      const originalView = el("details", m.xrayImageOpen ? { open: true } : {}, el("summary", { text: "View original image (this session)" }), el("p", { class: "note", text: "OCR does not establish image authenticity. " + (boxes ? "Highlighted regions come from OCR and may be inaccurate." : "No reliable OCR region is available for these claims.") }), el("label", {}, "Zoom ", zoom), el("div", { class: "xray-image-scroll" }, stage));
+      originalView.addEventListener("toggle", () => { m.xrayImageOpen = originalView.open; save(); });
+      panel.append(originalView);
+    }
+    if (original && original.kind === "pdf") {
+      const page = el("input", { type: "number", min: "1", max: String((view.source_document || {}).page_count || 1), value: "1", "aria-label": "PDF page" });
+      panel.append(el("div", { class: "actions" }, page, el("button", { type: "button", text: "Open original PDF (this session)", onclick: () => {
+        const n = Math.max(1, Math.min(Number(page.max) || 1, Math.trunc(Number(page.value) || 1)));
+        window.open(original.url + "#page=" + n, "_blank", "noopener,noreferrer");
+      } })));
+    }
+    const filter = el("select", { "aria-label": "Filter claim highlights" }, ...[["all", "All claims"], ["not_checked", "Not checked"], ["in_progress", "In progress"], ["not_completed", "Not completed"], ["supported", "Supported"], ["refuted", "Refuted"], ["insufficient_evidence", "Insufficient evidence"], ["original", "Original text"]].map(([value, text]) => el("option", { value, text })));
+    filter.value = m.xrayFilter || "all";
+    filter.addEventListener("change", () => { m.xrayFilter = filter.value; save(); refresh(m); });
+    panel.append(filter);
+    const controls = el("div", { class: "xray-controls" });
+    const setLayout = (layout) => { m.xrayLayout = layout; m.xrayScroll = reader.scrollTop; save(); refresh(m); };
+    controls.append(el("button", { type: "button", text: "Chat", onclick: () => { m.xrayOpen = false; save(); refresh(m); } }),
+      el("button", { type: "button", text: "Reading", "aria-pressed": m.xrayLayout === "reading", onclick: () => setLayout("reading") }),
+      el("button", { type: "button", text: "Split", "aria-pressed": m.xrayLayout !== "reading", onclick: () => setLayout("split") }));
+    panel.append(controls);
+    const workspace = el("div", { class: "xray-workspace" + (m.xrayLayout === "reading" ? " reading" : "") });
+    const reader = el("div", { class: "xray-reader", tabindex: "0", "aria-label": "Source text" });
+    const shown = m.xrayFilter === "original" ? [] : ranges.filter((r) => !m.xrayFilter || m.xrayFilter === "all" || resultOf(r.claim.id) === m.xrayFilter);
+    const pageStarts = view.source_text_matches_document ? ((view.source_document || {}).pages || []).filter((p) => Number.isInteger(p.char_start) && p.char_start >= 0 && p.char_start < codepoints.length) : [];
+    const breaks = [...new Set([0, codepoints.length, ...shown.flatMap((r) => [r.start, r.end]), ...pageStarts.map((p) => p.char_start)])].sort((a, b) => a - b);
+    for (let i = 0; i < breaks.length - 1; i++) {
+      const start = breaks[i], end = breaks[i + 1], text = codepoints.slice(start, end).join("");
+      for (const page of pageStarts.filter((p) => p.char_start === start)) reader.append(el("span", { "data-page": String(page.page), "data-label": "Page " + page.page, class: "xray-page-marker", "aria-label": "Page " + page.page }));
+      const active = shown.filter((r) => r.start <= start && r.end >= end);
+      if (!active.length) { reader.append(document.createTextNode(text)); continue; }
+      const claim = active[0].claim, state = resultOf(claim.id);
+      reader.append(el("button", { type: "button", class: "xray-highlight " + state + (m.xraySelected === claim.id ? " selected" : ""), "data-claim": claim.id, "aria-label": statusLabel[state] + ": " + claim.source_quote, title: statusLabel[state] + (active.length > 1 ? " · overlapping claims; use claim list to select" : ""), text, onclick: () => { m.xraySelected = claim.id; m.xrayLayout = "split"; m.xrayInspectorHidden = false; m.xrayScroll = reader.scrollTop; save(); refresh(m); } }));
+    }
+    reader.addEventListener("scroll", () => { m.xrayScroll = reader.scrollTop; });
+    const inspector = el("aside", { class: "xray-inspector" + (m.xrayInspectorHidden ? " closed" : "") + (m.xraySelected ? " has-selection" : ""), "aria-label": "Claim inspector" });
+    const selector = el("select", { "aria-label": "Select claim" }, el("option", { value: "", text: "Select a claim" }), ...candidates.map((c) => el("option", { value: c.id, text: c.normalized_claim || c.source_quote })));
+    selector.value = m.xraySelected || "";
+    selector.addEventListener("change", () => { m.xraySelected = selector.value; m.xrayScroll = reader.scrollTop; m.xrayFilter = "all"; m.xrayNavigate = true; save(); refresh(m); });
+    inspector.append(el("div", { class: "xray-inspector-heading" }, el("h4", { text: "Claim inspector" }), el("button", { type: "button", text: "Close", onclick: () => { m.xrayInspectorHidden = true; save(); refresh(m); } })), selector);
+    const selected = candidates.find((c) => c.id === m.xraySelected);
+    if (selected) {
+      const state = resultOf(selected.id), result = results.get(selected.id), loc = selected.source_locator || {};
+      inspector.append(el("p", { text: selected.source_quote }), el("p", { class: "note", text: "Status: " + statusLabel[state] + (loc.label ? " · " + loc.label : "") }));
+      if (!ranges.some((r) => r.claim.id === selected.id)) inspector.append(el("p", { class: "note", text: "Location unavailable in the original source." }));
+      if (selected.normalized_claim && selected.normalized_claim !== selected.source_quote) inspector.append(el("p", { class: "note", text: "Claim: " + selected.normalized_claim }));
+      if (ranges.some((r) => r.claim.id === selected.id)) inspector.append(el("button", { type: "button", class: "btn", text: "Go to source", onclick: () => { m.xrayFilter = "all"; m.xrayNavigate = true; m.xrayInspectorHidden = true; save(); refresh(m); } }));
+      const copy = async (value, button) => { try { await navigator.clipboard.writeText(value); button.textContent = "Copied"; } catch (_) { button.textContent = "Copy unavailable"; } };
+      const copyClaim = el("button", { type: "button", class: "btn", text: "Copy claim", onclick: () => copy(selected.source_quote, copyClaim) });
+      inspector.append(copyClaim);
+      if (result && ["supported", "refuted", "insufficient_evidence"].includes(state)) {
+        const evidence = (((result.card || {}).q2_evidence || {}).items || []);
+        if (evidence.length) {
+          const section = el("section", { class: "xray-evidence", "aria-label": "Evidence" }, el("h4", { text: "Evidence" }), el("p", { class: "note", text: "The relationship of each passage is not separately validated." }));
+          for (const item of evidence) {
+            let domain = ""; try { domain = new URL(item.url).hostname; } catch (_) { /* no valid source URL */ }
+            const metadata = [item.role_label, item.evidence_id, item.author, item.published_at].filter(Boolean).join(" · ");
+            const quote = String(item.quote || "");
+            const itemCopy = el("button", { type: "button", class: "btn", text: "Copy evidence", onclick: () => copy(quote, itemCopy) });
+            section.append(el("article", { class: "xray-evidence-item" }, link(item.url, item.title || domain || "Source unavailable"), el("div", { class: "note", text: [domain, metadata].filter(Boolean).join(" · ") }), el("details", {}, el("summary", { text: "Show quotation" }), el("blockquote", { text: quote })), itemCopy));
+          }
+          inspector.append(section);
+        } else inspector.append(el("p", { class: "note", text: "No evidence passages are available for this claim." }));
+        inspector.append(renderCard(result));
+      }
+      else {
+        inspector.append(el("p", { class: "note", text: state === "in_progress" ? "Verification is in progress." : state === "not_completed" ? "Verification did not complete; no verdict was published." : "No completed verification is available." }));
+        if (result && result.state) inspector.append(renderState(result.state));
+        if (state === "not_checked" && !NOT_CHECKED.has(selected.fact_type) && view.status !== "running") inspector.append(el("button", { type: "button", class: "btn", text: "Verify claim", onclick: () => { m.selected = [selected.id]; save(); checkSelected(m); } }));
+      }
+      const index = candidates.findIndex((c) => c.id === selected.id);
+      const move = (step) => { const next = candidates[index + step]; if (!next) return; m.xraySelected = next.id; m.xrayFilter = "all"; m.xrayNavigate = true; save(); refresh(m); };
+      inspector.append(el("div", { class: "actions" }, el("button", { type: "button", text: "Previous claim", disabled: index === 0, onclick: () => move(-1) }), el("button", { type: "button", text: "Next claim", disabled: index === candidates.length - 1, onclick: () => move(1) })));
+    }
+    const resize = el("input", { type: "range", min: "220", max: "520", step: "10", value: String(m.xrayWidth || 300), "aria-label": "Inspector width" });
+    resize.addEventListener("input", () => { m.xrayWidth = Number(resize.value); workspace.style.setProperty("--inspector-width", m.xrayWidth + "px"); });
+    resize.addEventListener("change", save);
+    workspace.style.setProperty("--inspector-width", (m.xrayWidth || 300) + "px");
+    controls.append(el("label", { class: "xray-resize" }, "Inspector width ", resize));
+    if (view.source_document && view.source_document.kind === "pdf") {
+      if (pageStarts.length) {
+        const pages = el("select", { "aria-label": "Go to document page" }, el("option", { value: "", text: "Go to page" }), ...pageStarts.map((p) => el("option", { value: String(p.page), text: "Page " + p.page })));
+        pages.addEventListener("change", () => { const marker = [...reader.querySelectorAll("[data-page]")].find((n) => n.dataset.page === pages.value); if (marker) { reader.scrollTop += marker.getBoundingClientRect().top - reader.getBoundingClientRect().top; m.xrayScroll = reader.scrollTop; save(); } });
+        controls.append(pages);
+      } else controls.append(el("span", { class: "note", text: "Page navigation unavailable for edited or unlocated text." }));
+    }
+    if (m.xrayInspectorHidden) controls.append(el("button", { type: "button", text: "Open inspector", onclick: () => { m.xrayInspectorHidden = false; m.xrayLayout = "split"; save(); refresh(m); } }));
+    const selectionButton = el("button", { type: "button", class: "btn", text: "Verify selection", title: "Starts a separate claim check; this document is not automatically used as evidence.", disabled: true });
+    let selectionText = "";
+    const updateSelection = () => {
+      const selection = window.getSelection(); selectionText = "";
+      if (selection && selection.rangeCount && !selection.isCollapsed) {
+        const range = selection.getRangeAt(0);
+        if (reader.contains(range.startContainer) && reader.contains(range.endContainer)) {
+          const before = range.cloneRange(); before.selectNodeContents(reader); before.setEnd(range.startContainer, range.startOffset);
+          const start = Array.from(before.toString()).length, text = range.toString();
+          if (text.trim() && codepoints.slice(start, start + Array.from(text).length).join("") === text) selectionText = text;
+        }
+      }
+      selectionButton.disabled = !selectionText || submitting;
+    };
+    reader.addEventListener("mouseup", updateSelection); reader.addEventListener("keyup", updateSelection);
+    selectionButton.addEventListener("click", () => { if (!selectionText || submitting) return; const text = selectionText; selectionText = ""; submitting = true; submit(text, "claim"); });
+    controls.append(selectionButton);
+    workspace.append(reader, inspector); panel.append(workspace);
+    queueMicrotask(() => {
+      reader.scrollTop = m.xrayScroll || 0;
+      if (m.xrayNavigate) {
+        const target = [...reader.querySelectorAll("[data-claim]")].find((node) => node.dataset.claim === m.xraySelected);
+        if (target) reader.scrollTop += target.getBoundingClientRect().top - reader.getBoundingClientRect().top - 20;
+        reader.scrollIntoView({ block: "nearest" });
+        m.xrayNavigate = false;
+      }
+      if (m.xrayPage != null) {
+        const marker = [...reader.querySelectorAll("[data-page]")].find((node) => node.dataset.page === String(m.xrayPage));
+        if (marker) reader.scrollTop += marker.getBoundingClientRect().top - reader.getBoundingClientRect().top;
+        reader.scrollIntoView({ block: "nearest" });
+        m.xrayPage = null;
+      }
+    });
+    if (view.article_source_url) panel.append(link(view.article_source_url, "Open original source"));
+    return panel;
+  }
+
   /* ---------- actions ---------- */
-  function addMessage(msg) { msg.id = uid(); current.messages.push(msg); save(); $("col").querySelector(".empty")?.remove(); $("col").append(renderMessage(msg)); $("thread").scrollTop = $("thread").scrollHeight; return msg; }
+  function addMessage(msg) { $("app").classList.remove("is-empty"); msg.id = uid(); current.messages.push(msg); save(); $("col").querySelector(".empty")?.remove(); $("col").append(renderMessage(msg)); $("thread").scrollTop = $("thread").scrollHeight; return msg; }
   function setTitle(text) {
     if (isDefaultTitle(current.title)) { current.title = text.replace(/\s+/g, " ").slice(0, 40); $("title").textContent = current.title; renderHistory(); save(); }
   }
@@ -492,41 +924,51 @@
     return text.length > 400 || /\n\s*\n/.test(text) ? "article" : "claim";
   }
 
-  async function submit(text, mode) {
+  async function submit(text, mode, documentAttachment = null) {
     if (!current) newConversation();
-    const kind = decide(text, mode);
-    setTitle(text);
-    addMessage({ role: "user", kind: "text", text });
+    const conversation = current;
+    const kind = documentAttachment ? "article" : decide(text, mode);
+    setTitle(documentAttachment ? documentAttachment.name : text);
+    addMessage({ role: "user", kind: "text", text: documentAttachment ? "Document: " + documentAttachment.name : text });
     $("send").disabled = true;
     try {
       if (kind === "claim") {
         const m = addMessage({ role: "assistant", kind: "job", ref: null, claim: text });
         try {
           let view;
-          try { const sid = await ensureServerConversation(); view = (await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "msg-" + m.id, mode: $("depth").value })).run; }
+          try { const sid = await ensureServerConversation(conversation); view = (await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "msg-" + m.id, mode: $("depth").value })).run; }
           catch (e) { if (e.status && e.status !== 404) throw e; view = await api("/api/jobs", { claim: text, mode: $("depth").value }); }
           m.ref = view.id; m.view = view; refresh(m); watchJob(m);
         }
         catch (e) { m.error = e.message; refresh(m); }
       } else {
-        const m = addMessage({ role: "assistant", kind: "article", ref: null, source: null });
+        const m = addMessage({ role: "assistant", kind: "article", ref: null, source: null, mode: $("depth").value });
+        if (documentAttachment && documentAttachment.previewUrl) localOriginals.set(m.id, { url: documentAttachment.previewUrl, kind: documentAttachment.kind });
         let body = text, source = null;
         if (kind === "url") {
           m.pending = "fetch"; refresh(m);
           let fetched;
           try { fetched = await api("/api/fetch-article", { url: text }); }
-          catch (e) { m.error = "Could not fetch the article text: " + ((e.data && e.data.error) || e.message); refresh(m); return; }
+          catch (e) {
+            m.error = "Could not fetch the article text: " + ((e.data && e.data.error) || e.message); refresh(m);
+            try { const sid = await ensureServerConversation(conversation); await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "article-error-" + m.id, article_error: m.error }); }
+            catch (_) { m.error += " This failure could not be saved to conversation history."; refresh(m); }
+            return;
+          }
           body = fetched.text; source = fetched.final_url || text;
           m.source = source;
-          const note = addMessage({ role: "assistant", kind: "note", text: "Fetched \u201c" + (fetched.title || "Untitled") + "\u201d, " + fetched.paragraph_count + " paragraph(s)" + (fetched.truncated ? " (too long; truncated at a paragraph boundary)" : "") + ". The text was extracted as-is, not rewritten." });
-          current.messages.splice(current.messages.indexOf(note), 1); current.messages.splice(current.messages.indexOf(m), 0, note);
+          const note = { id: uid(), role: "assistant", kind: "note", text: "Fetched \u201c" + (fetched.title || "Untitled") + "\u201d, " + fetched.paragraph_count + " paragraph(s)" + (fetched.truncated ? " (too long; truncated at a paragraph boundary)" : "") + ". The text was extracted as-is, not rewritten." };
+          conversation.messages.splice(conversation.messages.indexOf(m), 0, note); save();
         }
         try {
-          const view = await api("/api/articles", source ? { text: body, article_source_url: source } : { text: body });
-          m.ref = view.id; m.view = view; renderAll(); pollArticle(m);
+          const sid = await ensureServerConversation(conversation);
+          const result = await api("/api/conversations/" + sid + "/messages", { text: documentAttachment ? "Document: " + documentAttachment.name : text, idempotency_key: "article-" + m.id,
+            article: documentAttachment ? { text: body, upload_id: documentAttachment.id } : source ? { text: body, article_source_url: source } : { text: body } });
+          const view = result.article;
+          m.ref = view.id; m.view = view; m.xrayOpen = true; if (current === conversation) renderAll(); else save(); pollArticle(m);
         } catch (e) { m.error = e.message; refresh(m); }
       }
-    } finally { $("send").disabled = false; }
+    } finally { submitting = false; $("send").disabled = !$("input").value.trim(); $("send").classList.remove("busy"); }
   }
 
   function pollJob(m) {
@@ -553,7 +995,7 @@
     tick();
   }
   async function checkSelected(m) {
-    try { m.view = await api("/api/articles/" + m.ref + "/check", { ids: m.selected }); refresh(m); pollArticle(m); }
+    try { m.view = await api("/api/articles/" + m.ref + "/check", { ids: m.selected, mode: m.mode || (m.view && m.view.mode) || "quick", verification_scope: m.verification_scope || "general" }); refresh(m); pollArticle(m); }
     catch (e) { m.error = e.message; refresh(m); }
   }
   async function continueArticle(m) { try { m.view = await api("/api/articles/" + m.ref + "/continue", {}); refresh(m); pollArticle(m); } catch (e) { m.error = e.message; refresh(m); } }
@@ -568,17 +1010,74 @@
   /* ---------- wiring ---------- */
   $("form").addEventListener("submit", (e) => {
     e.preventDefault();
+    if (submitting || attachmentBusy) return;
     const text = $("input").value.trim();
     if (!text) return;
-    $("input").value = "";
-    submit(text, $("mode").value);
+    submitting = true;
+    const documentAttachment = attachment;
+    attachment = null; $("attachment-file").value = ""; $("attachment-preview").hidden = true; $("attachment-preview").replaceChildren();
+    $("input").value = ""; $("input").placeholder = "What would you like to verify?"; $("input").style.height = "auto"; $("send").classList.add("busy");
+    submit(text, $("mode").value, documentAttachment);
   });
   $("input").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !submitting) { e.preventDefault(); $("form").requestSubmit(); }
   });
+  for (const id of ["mode", "depth"]) {
+    const select = $(id); select.classList.add("sr-only");
+    const menu = el("details", { class: "picker" });
+    const summary = el("summary", { "aria-label": select.getAttribute("aria-label") });
+    const options = el("div", { class: "picker-options" });
+    function update() { summary.textContent = select.selectedOptions[0].textContent + " ▾"; for (const b of options.querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.value === select.value)); }
+    for (const option of select.options) { const b=el("button", { type: "button", role: "menuitemradio", "data-value": option.value, text: option.textContent, onclick: () => { select.value=option.value; select.dispatchEvent(new Event("change")); menu.open=false; summary.focus(); } }); options.append(b); }
+    options.setAttribute("role", "menu"); menu.append(summary, options); select.after(menu); select.addEventListener("change", update); update();
+    document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.open=false; });
+    menu.addEventListener("keydown", (e) => { if(e.key === "Escape") { menu.open=false; summary.focus(); } });
+  }
+  $("input").addEventListener("input", () => { const input = $("input"); input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 220) + "px"; $("send").disabled = submitting || !input.value.trim(); });
+  function clearAttachment() {
+    attachmentVersion++; if (attachment && attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl); attachment = null; attachmentBusy = false;
+    $("attachment-file").value = ""; $("attachment-preview").replaceChildren(); $("attachment-preview").hidden = true;
+    $("input").readOnly = false; $("input").value = ""; $("input").placeholder = "What would you like to verify?"; $("input").dispatchEvent(new Event("input"));
+  }
+  async function attachFile(file) {
+    if (!file || attachmentBusy || submitting) return;
+    if (attachment || $("input").value.trim()) { alert("Please send or clear the current text or attachment first. Instructions alongside files are not supported yet."); return; }
+    if (file.size > 10 * 1024 * 1024) { alert("The file is larger than 10 MiB."); return; }
+    const version = ++attachmentVersion; attachmentBusy = true; $("send").disabled = true; $("input").readOnly = true;
+    const preview = $("attachment-preview"); preview.hidden = false;
+    preview.replaceChildren(el("span", { text: "Reading " + file.name + "…" }), el("button", { type: "button", text: "Remove", onclick: clearAttachment }));
+    try {
+      const response = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name), "X-FactThread-Lang": "en" }, body: file });
+      const data = await response.json();
+      if (version !== attachmentVersion) return;
+      if (!response.ok || !data.upload_id || !data.text) throw new Error(data.reason || data.error || "No readable text was extracted.");
+      if (data.text.length > Number($("input").maxLength)) throw new Error("The extracted text exceeds the 12,000-character limit.");
+      const canPreview = data.kind === "pdf" || (data.kind === "image" && /^image\/(png|jpeg|webp)$/.test(file.type));
+      const previewBlob = data.kind === "pdf" ? new Blob([file], { type: "application/pdf" }) : file;
+      attachment = { id: data.upload_id, name: file.name, kind: data.kind, previewUrl: canPreview ? URL.createObjectURL(previewBlob) : null };
+      $("input").value = data.text; $("input").placeholder = "Review the extracted text before checking";
+      const detail = data.review_required ? " OCR text may be inaccurate; review it before checking." : " Review the extracted text before checking.";
+      const imageNote = /^image\//.test(file.type) ? " Extracted text does not establish image authenticity." : "";
+      const retention = data.original_retained ? " Original and extracted text are stored locally; removing this preview does not delete them." : " Extracted text is stored locally; the original could not be retained.";
+      preview.replaceChildren(...(attachment.previewUrl && data.kind === "image" ? [el("img", { src: attachment.previewUrl, alt: "Selected image preview", class: "attachment-thumbnail" })] : []), el("span", { text: file.name + (data.page_count ? " · " + data.page_count + " page(s)." : ".") + detail + imageNote + " Editing may remove page locations." + retention }), el("button", { type: "button", text: "Remove", onclick: clearAttachment }));
+    } catch (e) {
+      if (version === attachmentVersion) preview.replaceChildren(el("span", { class: "err", text: "Could not read file: " + e.message }), el("button", { type: "button", text: "Dismiss", onclick: clearAttachment }));
+    } finally {
+      if (version === attachmentVersion) { attachmentBusy = false; $("input").readOnly = false; $("input").dispatchEvent(new Event("input")); }
+    }
+  }
+  $("attach").addEventListener("click", () => $("attachment-file").click());
+  $("attachment-file").addEventListener("change", (e) => attachFile(e.target.files[0]));
+  $("composer").addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
+  $("composer").addEventListener("drop", (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); if (e.dataTransfer.files.length !== 1) { alert("Attach one file at a time."); return; } attachFile(e.dataTransfer.files[0]); });
+  $("input").addEventListener("paste", (e) => { const files = Array.from(e.clipboardData.files || []); if (!files.length) return; e.preventDefault(); if (files.length !== 1) { alert("Attach one file at a time."); return; } attachFile(files[0]); });
+  document.querySelectorAll("[data-suggest]").forEach(b => b.addEventListener("click", () => { const kind=b.dataset.suggest; $("mode").value = kind === "claim" ? "claim" : "article"; $("mode").dispatchEvent(new Event("change")); $("input").placeholder = kind === "source" ? "Paste a source URL to check…" : kind === "article" ? "Paste an article or share a link…" : "Enter a claim to check…"; $("input").focus(); }));
+  $("info").addEventListener("click", () => $("info-dialog").showModal());
+  $("close-info").addEventListener("click", () => $("info-dialog").close());
   $("new").addEventListener("click", () => { document.body.classList.remove("open"); newConversation(); });
   $("find").addEventListener("input", renderHistory);
   $("menu").addEventListener("click", () => document.body.classList.toggle("open"));
+  $("ft-collapse").addEventListener("click", (e) => { if (window.matchMedia("(max-width: 760px)").matches) { e.stopImmediatePropagation(); document.body.classList.remove("open"); $("menu").focus(); } });
   $("theme").addEventListener("click", () => {
     const dark = document.documentElement.dataset.theme !== "dark";
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -601,6 +1100,12 @@
         for (const msg of full.messages || []) {
           if (msg.role === "user") c.messages.push({ id: uid(), role: "user", kind: "text", text: msg.text });
           else if (msg.run_id) c.messages.push({ id: uid(), role: "assistant", kind: "job", ref: msg.run_id, view: (full.runs || {})[msg.run_id] || null });
+          else if (msg.kind === "article" && msg.meta && msg.meta.article_id) {
+            const article = (full.articles || {})[msg.meta.article_id] || null;
+            c.messages.push({ id: uid(), role: "assistant", kind: "article", ref: msg.meta.article_id,
+              source: article && article.article_source_url, view: article });
+          }
+          else if (msg.role === "assistant" && msg.kind === "note") c.messages.push({ id: uid(), role: "assistant", kind: "note", text: msg.text, error: true });
         }
         state.conversations.unshift(c); added = true;
       }
@@ -608,10 +1113,13 @@
     } catch (e) { /* server history unavailable: keep the local cache */ }
   }
 
-  current = state.conversations[0] || null;
+  current = state.conversations.find((c) => c.id === state.activeId) || state.conversations[0] || null;
   if (!current) newConversation(); else { renderAll(); resumeIfNeeded(); }
   importServerHistory();
 })();
 </script>
+<!-- brand:begin js -->
+<script src="/static/brand/brand.js"></script>
+<!-- brand:end js -->
 </body>
 </html>

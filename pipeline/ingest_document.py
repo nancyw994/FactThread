@@ -523,23 +523,28 @@ def locate(document: dict[str, Any] | None, article_text: str, ranges: list[Any]
     doc_text = str(document.get("text") or "")
     squashed, index = _squash(doc_text)
     hits: list[dict[str, Any]] = []
+    unavailable = {"located": False, "reason": "原文被修改过，无法定位到文件中的页码。", "ocr": False, "pages": []}
     for pair in ranges or []:
         try:
             a, b = int(pair[0]), int(pair[1])
         except (TypeError, ValueError, IndexError):
-            continue
+            return unavailable
+        if a < 0 or b <= a or b > len(article_text):
+            return unavailable
         quote = article_text[a:b]
         if article_text == doc_text:
             start, end = a, b
         else:
             needle, _ = _squash(quote.strip())
             at = squashed.find(needle) if needle else -1
-            if at < 0:
-                continue
+            # An edited document can contain the same passage more than once.
+            # Never guess which occurrence the user intended.
+            if at < 0 or squashed.find(needle, at + 1) >= 0:
+                return unavailable
             start, end = index[at], index[min(at + len(needle) - 1, len(index) - 1)] + 1
         hits.append({"start": start, "end": end})
     if not hits:
-        return {"located": False, "reason": "原文被修改过，无法定位到文件中的页码。", "ocr": False, "pages": []}
+        return unavailable
     pages: dict[int, dict[str, Any]] = {}
     for hit in hits:
         for page in document["pages"]:

@@ -16,6 +16,8 @@ import eval_hard  # noqa: E402
 import injection  # noqa: E402
 import eval_metrics as m  # noqa: E402
 import eval_run  # noqa: E402
+__import__("sys").path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))  # tests/ helpers
+import private_data  # noqa: E402  (tests/: private-only data rule)
 
 OPTS = {"seed": 5, "n_boot": 200}
 
@@ -69,7 +71,7 @@ class HardSetFileTests(unittest.TestCase):
     def test_snapshot_quotes_still_match_when_snapshots_exist(self) -> None:
         snap = ROOT / "data/dev/eval/hard_set_sources"
         if not snap.exists():
-            self.skipTest("local page snapshots are not present (third-party text is not vendored)")
+            private_data.missing(self, "local page snapshots are not present (third-party text is not vendored)")
         import hashlib
         import re
 

@@ -19,6 +19,8 @@ import acquire_url  # noqa: E402
 import eval_loaders as loaders  # noqa: E402
 import eval_run  # noqa: E402
 import passages  # noqa: E402
+__import__("sys").path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))  # tests/ helpers
+import private_data  # noqa: E402  (tests/: private-only data rule)
 
 NAV = ("Skip to content Watch Live Home News Sport Business Technology Health Culture Arts Travel Earth Audio Video Live "
        "Documentaries Site search Weather Newsletters")
@@ -199,7 +201,7 @@ class PassageHarnessTests(unittest.TestCase):
             for g in case["gold"]:
                 self.assertEqual(g["end"] - g["start"], len(g["quote"]))
 
-    @unittest.skipUnless(loaders.load_passage_gold(ROOT), "local page cache (data/dev/url/cache/pages) not present")
+    @private_data.skip_unless_data(bool(loaders.load_passage_gold(ROOT)), "local page cache (data/dev/url/cache/pages) not present")
     def test_the_frozen_fixture_scores_against_the_cached_pages(self) -> None:
         dataset = loaders.load_passage_gold(ROOT)
         scored = eval_run.score_passages(dataset, {"seed": 1, "n_boot": 30})

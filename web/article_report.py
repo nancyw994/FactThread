@@ -37,6 +37,7 @@ def build(view: dict[str, Any]) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     counts = {"checked": 0, "pending": 0, "failed": 0, "skipped": 0}
     verdicts: dict[str, int] = {}
+    budget_exhausted = 0
     skipped_reasons: dict[str, int] = {}
     for candidate in candidates:
         claim = by_candidate.get(candidate.get("id"))
@@ -53,10 +54,13 @@ def build(view: dict[str, Any]) -> dict[str, Any]:
             skipped_reasons[reason] = skipped_reasons.get(reason, 0) + 1
         elif state == "failed":
             reason = ((claim or {}).get("assessment") or {}).get("reason_code") or "retrieval_failed"
+        elif state == "pending" and (claim or {}).get("budget_exhausted"):
+            reason = "budget_exhausted"
+            budget_exhausted += 1
         rows.append({
             "candidate_id": candidate.get("id"),
             "state": state,
-            "state_label": STATE_ZH[state],
+            "state_label": "预算已用尽" if reason == "budget_exhausted" else STATE_ZH[state],
             "reason": reason,
             "fact_type": candidate.get("fact_type"),
             "fact_type_label": candidate.get("fact_type_label"),
@@ -87,6 +91,8 @@ def build(view: dict[str, Any]) -> dict[str, Any]:
         "cancelled": bool(view.get("cancelled")),
         "overall_score": None,  # deliberate: no single number for a whole article
     }
+    if budget_exhausted:
+        header["budget_exhausted"] = budget_exhausted
     return {
         "report_version": REPORT_VERSION,
         "article_id": view.get("id"),
@@ -109,8 +115,10 @@ def caveats(view: dict[str, Any], header: dict[str, Any], rows: list[dict[str, A
         out.append(f"{header['skipped']} 条候选论点没有被核查（观点、预测等不可核查类型，或你没有选择它们）；没有核查不代表它们是真的或假的。")
     if header["failed"]:
         out.append(f"{header['failed']} 条核查没有完成（检索或读取失败），这不是对论点的判断。")
-    if header["pending"]:
-        out.append(f"{header['pending']} 条核查还在进行或在等待模型限流结束，结果还不完整。")
+    if header.get("budget_exhausted"):
+        out.append(f"{header['budget_exhausted']} 条核查因本次 Alpha 的请求或令牌预算已用尽而没有完成：没有发出模型请求，也没有结论；这不是限流，也不是对论点的判断。")
+    if header["pending"] - header.get("budget_exhausted", 0):
+        out.append(f"{header['pending'] - header.get('budget_exhausted', 0)} 条核查还在进行或在等待模型限流结束，结果还不完整。")
     if header["cancelled"]:
         out.append("这次核查被取消过：已完成的条目保留结果，其余没有判断。")
     if view.get("extraction_status") == "incomplete":
@@ -138,7 +146,7 @@ def caveats(view: dict[str, Any], header: dict[str, Any], rows: list[dict[str, A
     return out
 
 
-def markdown(report: dict[str, Any]) -> str:
+def markdown(report: dict[str, Any], *, english: bool = False) -> str:
     head = report["header"]
     lines = ["# FactThread 文章核查报告", ""]
     if report.get("article_source_url"):
@@ -178,4 +186,18 @@ def markdown(report: dict[str, Any]) -> str:
             if fu.get("evidence_scope") == "user_upload":
                 lines.append("  - 只用了上传的文件，不是独立来源")
         lines.append("")
-    return "\n".join(lines).rstrip() + "\n"
+    text = "\n".join(lines).rstrip() + "\n"
+    if not english:
+        return text
+    import ui_text_en
+    def translate_line(line: str) -> str:
+        # Source text is data: never pass quotations or claim headings through the UI translator.
+        if line.startswith("### "):
+            return line
+        if line.startswith("- 原文引文："):
+            return "- Source quotation: " + line.removeprefix("- 原文引文：")
+        if line.startswith("- 引用 ") and "：“" in line:
+            where, quote = line.removeprefix("- 引用 ").split("：“", 1)
+            return f'- Citation {where}: “{quote}'
+        return ui_text_en.text(line) if line else line
+    return "\n".join(translate_line(line) for line in text.split("\n"))
