@@ -513,6 +513,15 @@ class IntegratedFetch:
             if not isinstance(text, str):
                 text = bytes(raw).decode("utf-8", errors="replace") if raw else ""
             page = acquire_url.fetch_page(url, getter=lambda _u: {**resp, "raw": text})
+            # A saved live run received this exact access challenge with HTTP 200.
+            # A title match is deliberately narrow: ordinary articles may discuss
+            # CAPTCHA in their text and must not be discarded as challenge pages.
+            if (page.get("fetch_status") in ("ok", "truncated")
+                    and str(page.get("title") or "").strip().casefold() == "checking your browser - recaptcha"):
+                page = acquire_url._page(page["original_url"], page["final_url"], page["fetched_at"],
+                                         page["http_status"], "", page["truncated"], "unreadable_document",
+                                         "The page returned a browser verification challenge, not the document.",
+                                         title=page["title"])
             page["document_kind"] = "html"
             if page.get("fetch_status") in ("ok", "truncated"):
                 page["research_metadata"] = research_page_metadata(text)

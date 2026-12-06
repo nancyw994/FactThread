@@ -67,6 +67,21 @@ def run_c(claim, pages, complete, **kw):
 
 
 class CandidateIdentityTests(NoNetworkTestCase):
+    def test_http_200_browser_challenge_is_not_read_as_evidence(self):
+        def fetch_html(title, body):
+            html = f"<html><head><title>{title}</title></head><body><p>{body}</p></body></html>"
+            return C.IntegratedFetch(lambda u: {"http_status": 200, "final_url": u, "raw": html,
+                                                  "raw_bytes": html.encode(), "content_type": "text/html",
+                                                  "error": None, "truncated": False})("https://example.org/paper")
+        challenge = fetch_html("Checking your browser - reCAPTCHA", "Please complete the browser verification challenge.")
+        self.assertEqual(challenge["fetch_status"], "unreadable_document")
+        self.assertEqual(challenge["body"], "")
+        self.assertIn("verification challenge", challenge["error"])
+        self.assertEqual(C.read("A scientific claim", [challenge], {}, {})["spans"], [])
+        article = fetch_html("A study of browser verification", "This research article discusses reCAPTCHA reliability.")
+        self.assertEqual(article["fetch_status"], "ok")
+        self.assertIn("reCAPTCHA reliability", article["body"])
+
     def test_frozen_reference_is_untouched_and_the_prompt_is_identical(self):
         self.assertEqual(frozen.VERSION, "integrated-verification-1.1")
         self.assertEqual(C.VERSION, "integrated-verification-1.1.1-candidate")
