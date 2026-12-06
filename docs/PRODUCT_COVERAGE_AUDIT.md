@@ -34,3 +34,7 @@ For integrated records, unverified free-form model limitations are omitted from 
 ## Offline UI work in progress
 
 The redesign has been copied from the preserved separate worktree, with the requested warm palette. History rename now persists through an ownership-checked endpoint, deletion errors remain visible, and the composer guards against duplicate submission and IME composition. Browser smoke used synthetic providers only. More input workflows, accessibility, article persistence, image/PDF integration and semantic quality remain unverified.
+
+## Offline document integration
+
+The chat composer now supports one PDF or PNG/JPEG/WebP attachment via picker, drag-and-drop or clipboard file paste. Existing local parsing extracts editable text before claim selection. It exposes available page locators and stored source passages; OCR and image authenticity caveats are explicit. The synthetic browser workflow covered PDF and PNG upload, selection, mock verification and history reload; this is not live accuracy evidence. The composer limits extracted text to 12,000 characters and does not yet combine a file with separate instructions. Removing the preview does not delete previously extracted server-side text. Per the existing policy, OCR requires an available OS-supported engine and the parser sandbox.

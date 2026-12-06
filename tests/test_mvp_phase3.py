@@ -80,6 +80,8 @@ class EnglishUiTests(NoNetworkTestCase):
         self.assertEqual(t("blocked: 主机名无法解析。"), "blocked: The host name could not be resolved.")
         self.assertEqual(t("支持；反驳"), "Supported; Refuted")
         self.assertEqual(t("plain English stays"), "plain English stays")
+        self.assertEqual(t("OCR 和可见文字检查只能读出图中的字，不能证明图片是否真实或是否被篡改。"),
+                         "OCR and visible-text checks only read the words in an image; they cannot show whether the image is genuine or altered.")
 
     def test_content_is_never_translated(self):
         payload = {"claim": "支持", "quote": "证据不足", "title": "反驳", "explanation": "需要澄清",

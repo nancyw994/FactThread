@@ -105,6 +105,33 @@ class UploadFlowTests(unittest.TestCase):
         opened = by_quote["The Harbor Lights Festival opened in 1998."]
         self.assertEqual([p["page"] for p in opened["source_locator"]["pages"]], [1])
 
+    def test_uploaded_document_is_linked_to_conversation_and_retains_locations(self):
+        status, up = self.upload((FIX / "text_two_pages.pdf").read_bytes(), "festival.pdf")
+        self.assertEqual(status, 200)
+        status, conversation = self.post("/api/conversations", {"title": "Document check"})
+        self.assertEqual(status, 201)
+        path = "/api/conversations/" + conversation["id"] + "/messages"
+        payload = {"text": "Document: festival.pdf", "idempotency_key": "document-1",
+                   "article": {"text": up["text"], "upload_id": up["upload_id"]}}
+        status, result = self.post(path, payload)
+        self.assertEqual(status, 202)
+        article_id = result["article"]["id"]
+        snap = self.wait(article_id)
+        self.assertEqual(snap["source_document"]["filename"], "festival.pdf")
+        self.assertTrue(any(c.get("source_locator", {}).get("pages") for c in snap["candidates"]))
+        with urllib.request.urlopen(self.base + "/api/conversations/" + conversation["id"]) as response:
+            history = json.load(response)
+        self.assertEqual(history["messages"][-1]["meta"]["article_id"], article_id)
+        self.assertEqual(history["articles"][article_id]["source_document"]["filename"], "festival.pdf")
+        status, duplicate = self.post(path, payload)
+        self.assertEqual(status, 202)
+        self.assertTrue(duplicate["idempotent_replay"])
+        again = check_server.App(extract=extract, jobs_dir=Path(self.tmp.name) / "jobs", cache_dir=Path(self.tmp.name) / "pages")
+        restored = again.conversation(conversation["id"])
+        self.assertEqual(restored["articles"][article_id]["source_document"]["filename"], "festival.pdf")
+        self.assertTrue(any(c.get("source_locator", {}).get("pages") for c in restored["articles"][article_id]["candidates"]))
+        again.store.close()
+
     def test_scan_flows_with_ocr_marked_locator(self):
         status, up = self.upload((FIX / "scan_one_page.pdf").read_bytes(), "scan.pdf")
         self.assertEqual(status, 200)

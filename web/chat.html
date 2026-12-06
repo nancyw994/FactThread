@@ -141,7 +141,10 @@
     <section id="composer" aria-label="Enter something to check">
       <form id="form">
         <textarea id="input" rows="1" maxlength="12000" placeholder="What would you like to verify?" aria-label="Content to check" required></textarea>
+        <div id="attachment-preview" class="attachment-preview" hidden aria-live="polite"></div>
         <div class="row">
+          <input id="attachment-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" hidden>
+          <button id="attach" class="attach-button" type="button" aria-label="Attach PDF or image" title="Attach PDF or image">＋</button>
           <label for="mode" class="sr-only">Type</label>
           <select id="mode" aria-label="Input type">
             <option value="auto">Auto-detect</option>
@@ -197,6 +200,9 @@
   for (const c of state.conversations) if (c && c.title === LEGACY_DEFAULT_TITLE) c.title = DEFAULT_TITLE;
   let current = null;
   let submitting = false;
+  let attachment = null;
+  let attachmentBusy = false;
+  let attachmentVersion = 0;
   const pollers = new Map();
 
   function load() {
@@ -573,6 +579,11 @@
     if (m.error) { box.append(el("div", { class: "note err", text: m.error })); return; }
     if (!v) { box.append(el("div", { class: "note", text: "Submitting article…" })); return; }
     if (m.source) box.append(el("div", { class: "note" }, "Source: ", link(m.source)));
+    if (v.source_document) {
+      const d = v.source_document;
+      box.append(el("div", { class: "note", text: "Document: " + (d.filename || "Uploaded file") + (d.page_count ? " · " + d.page_count + " page(s)" : "") + (d.review_required ? " · Extracted text requires review." : "") }));
+      if (d.authenticity_notice) box.append(el("div", { class: "note", text: d.authenticity_notice }));
+    }
     if (v.status === "running" && v.phase === "extract") { box.append(el("div", { class: "note", text: "Extracting checkable claims…" })); return; }
     if (v.status === "error") { box.append(el("div", { class: "note err", text: v.error || "Extraction failed." })); return; }
     const cands = v.candidates || [];
@@ -604,7 +615,12 @@
       });
       const got = checked.get(c.id);
       const state = got ? (got.assessment && got.assessment.label ? " · Checked" : " · Selected, " + ((got.assessment && got.assessment.workflow_zh) || "not finished")) : skip ? " · Not fact-checked (" + (c.fact_type_label || c.fact_type) + ")" : " · Not checked";
-      list.append(el("li", { class: skip ? "skip" : "" }, box2, el("label", { for: m.id + "-" + c.id }, c.normalized_claim || c.source_quote, el("span", { class: "why", text: (c.fact_type_label || c.fact_type) + state + ((c.missing_context || []).length ? " · ⚠ " + c.missing_context.join("; ") : "") }))));
+      const loc = c.source_locator || {};
+      const pages = (loc.pages || []).map((p) => p.page).filter((p) => p != null);
+      const claimLabel = el("label", { for: m.id + "-" + c.id }, c.normalized_claim || c.source_quote, el("span", { class: "why", text: (c.fact_type_label || c.fact_type) + state + (pages.length ? " · Page " + pages.join(", ") : "") + ((c.missing_context || []).length ? " · ⚠ " + c.missing_context.join("; ") : "") }));
+      const passageLabel = loc.located === false ? "Reviewed text (not located in source)" : loc.ocr ? "Extracted OCR passage" : "Source passage";
+      const passage = c.source_quote ? el("details", {}, el("summary", { text: passageLabel }), el("blockquote", { text: c.source_quote })) : null;
+      list.append(el("li", { class: skip ? "skip" : "" }, box2, el("div", {}, claimLabel, passage)));
     }
     box.append(list, el("label", {}, "Verification scope: ", scope));
     updateButton();
@@ -627,12 +643,12 @@
     return text.length > 400 || /\n\s*\n/.test(text) ? "article" : "claim";
   }
 
-  async function submit(text, mode) {
+  async function submit(text, mode, documentAttachment = null) {
     if (!current) newConversation();
     const conversation = current;
-    const kind = decide(text, mode);
-    setTitle(text);
-    addMessage({ role: "user", kind: "text", text });
+    const kind = documentAttachment ? "article" : decide(text, mode);
+    setTitle(documentAttachment ? documentAttachment.name : text);
+    addMessage({ role: "user", kind: "text", text: documentAttachment ? "Document: " + documentAttachment.name : text });
     $("send").disabled = true;
     try {
       if (kind === "claim") {
@@ -645,7 +661,7 @@
         }
         catch (e) { m.error = e.message; refresh(m); }
       } else {
-        const m = addMessage({ role: "assistant", kind: "article", ref: null, source: null });
+        const m = addMessage({ role: "assistant", kind: "article", ref: null, source: null, mode: $("depth").value });
         let body = text, source = null;
         if (kind === "url") {
           m.pending = "fetch"; refresh(m);
@@ -664,8 +680,8 @@
         }
         try {
           const sid = await ensureServerConversation(conversation);
-          const result = await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "article-" + m.id,
-            article: source ? { text: body, article_source_url: source } : { text: body } });
+          const result = await api("/api/conversations/" + sid + "/messages", { text: documentAttachment ? "Document: " + documentAttachment.name : text, idempotency_key: "article-" + m.id,
+            article: documentAttachment ? { text: body, upload_id: documentAttachment.id } : source ? { text: body, article_source_url: source } : { text: body } });
           const view = result.article;
           m.ref = view.id; m.view = view; if (current === conversation) renderAll(); else save(); pollArticle(m);
         } catch (e) { m.error = e.message; refresh(m); }
@@ -697,7 +713,7 @@
     tick();
   }
   async function checkSelected(m) {
-    try { m.view = await api("/api/articles/" + m.ref + "/check", { ids: m.selected, verification_scope: m.verification_scope || "general" }); refresh(m); pollArticle(m); }
+    try { m.view = await api("/api/articles/" + m.ref + "/check", { ids: m.selected, mode: m.mode || (m.view && m.view.mode) || "quick", verification_scope: m.verification_scope || "general" }); refresh(m); pollArticle(m); }
     catch (e) { m.error = e.message; refresh(m); }
   }
   async function continueArticle(m) { try { m.view = await api("/api/articles/" + m.ref + "/continue", {}); refresh(m); pollArticle(m); } catch (e) { m.error = e.message; refresh(m); } }
@@ -712,12 +728,15 @@
   /* ---------- wiring ---------- */
   $("form").addEventListener("submit", (e) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || attachmentBusy) return;
     const text = $("input").value.trim();
     if (!text) return;
     submitting = true;
-    $("input").value = ""; $("input").style.height = "auto"; $("send").classList.add("busy");
-    submit(text, $("mode").value);
+    const documentAttachment = attachment;
+    if (documentAttachment && documentAttachment.previewUrl) URL.revokeObjectURL(documentAttachment.previewUrl);
+    attachment = null; $("attachment-file").value = ""; $("attachment-preview").hidden = true; $("attachment-preview").replaceChildren();
+    $("input").value = ""; $("input").placeholder = "What would you like to verify?"; $("input").style.height = "auto"; $("send").classList.add("busy");
+    submit(text, $("mode").value, documentAttachment);
   });
   $("input").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !submitting) { e.preventDefault(); $("form").requestSubmit(); }
@@ -734,6 +753,40 @@
     menu.addEventListener("keydown", (e) => { if(e.key === "Escape") { menu.open=false; summary.focus(); } });
   }
   $("input").addEventListener("input", () => { const input = $("input"); input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 220) + "px"; $("send").disabled = submitting || !input.value.trim(); });
+  function clearAttachment() {
+    attachmentVersion++; if (attachment && attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl); attachment = null; attachmentBusy = false;
+    $("attachment-file").value = ""; $("attachment-preview").replaceChildren(); $("attachment-preview").hidden = true;
+    $("input").readOnly = false; $("input").value = ""; $("input").placeholder = "What would you like to verify?"; $("input").dispatchEvent(new Event("input"));
+  }
+  async function attachFile(file) {
+    if (!file || attachmentBusy || submitting) return;
+    if (attachment || $("input").value.trim()) { alert("Please send or clear the current text or attachment first. Instructions alongside files are not supported yet."); return; }
+    if (file.size > 10 * 1024 * 1024) { alert("The file is larger than 10 MiB."); return; }
+    const version = ++attachmentVersion; attachmentBusy = true; $("send").disabled = true; $("input").readOnly = true;
+    const preview = $("attachment-preview"); preview.hidden = false;
+    preview.replaceChildren(el("span", { text: "Reading " + file.name + "…" }), el("button", { type: "button", text: "Remove", onclick: clearAttachment }));
+    try {
+      const response = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name), "X-FactThread-Lang": "en" }, body: file });
+      const data = await response.json();
+      if (version !== attachmentVersion) return;
+      if (!response.ok || !data.upload_id || !data.text) throw new Error(data.reason || data.error || "No readable text was extracted.");
+      if (data.text.length > Number($("input").maxLength)) throw new Error("The extracted text exceeds the 12,000-character limit.");
+      attachment = { id: data.upload_id, name: file.name, previewUrl: /^image\//.test(file.type) ? URL.createObjectURL(file) : null };
+      $("input").value = data.text; $("input").placeholder = "Review the extracted text before checking";
+      const detail = data.review_required ? " OCR text may be inaccurate; review it before checking." : " Review the extracted text before checking.";
+      const imageNote = /^image\//.test(file.type) ? " Extracted text does not establish image authenticity." : "";
+      preview.replaceChildren(...(attachment.previewUrl ? [el("img", { src: attachment.previewUrl, alt: "Selected image preview", class: "attachment-thumbnail" })] : []), el("span", { text: file.name + (data.page_count ? " · " + data.page_count + " page(s)." : ".") + detail + imageNote + " Editing may remove page locations. Extracted text is stored locally; removing this preview does not delete it." }), el("button", { type: "button", text: "Remove", onclick: clearAttachment }));
+    } catch (e) {
+      if (version === attachmentVersion) preview.replaceChildren(el("span", { class: "err", text: "Could not read file: " + e.message }), el("button", { type: "button", text: "Dismiss", onclick: clearAttachment }));
+    } finally {
+      if (version === attachmentVersion) { attachmentBusy = false; $("input").readOnly = false; $("input").dispatchEvent(new Event("input")); }
+    }
+  }
+  $("attach").addEventListener("click", () => $("attachment-file").click());
+  $("attachment-file").addEventListener("change", (e) => attachFile(e.target.files[0]));
+  $("composer").addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
+  $("composer").addEventListener("drop", (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); if (e.dataTransfer.files.length !== 1) { alert("Attach one file at a time."); return; } attachFile(e.dataTransfer.files[0]); });
+  $("input").addEventListener("paste", (e) => { const files = Array.from(e.clipboardData.files || []); if (!files.length) return; e.preventDefault(); if (files.length !== 1) { alert("Attach one file at a time."); return; } attachFile(files[0]); });
   document.querySelectorAll("[data-suggest]").forEach(b => b.addEventListener("click", () => { const kind=b.dataset.suggest; $("mode").value = kind === "claim" ? "claim" : "article"; $("mode").dispatchEvent(new Event("change")); $("input").placeholder = kind === "source" ? "Paste a source URL to check…" : kind === "article" ? "Paste an article or share a link…" : "Enter a claim to check…"; $("input").focus(); }));
   $("info").addEventListener("click", () => $("info-dialog").showModal());
   $("close-info").addEventListener("click", () => $("info-dialog").close());
