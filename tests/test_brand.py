@@ -24,8 +24,8 @@ import test_check_server as base_tests  # noqa: E402
 
 BRAND = ROOT / "web" / "static" / "brand"
 NS = "{http://www.w3.org/2000/svg}"
-PATH_D = "M12 13 L32 32 L12 51 M32 32 L52 13 M32 32 L52 51"
-NODES = [("12", "13", "5"), ("12", "51", "5"), ("52", "13", "5"), ("52", "51", "5"), ("32", "32", "7")]
+PATH_D = "M9 45 C13 40 18 36 22 35 M35 35 C44 38 50 37 55 20"
+NODES = [("28", "34", "5.5"), ("9", "45", "6"), ("55", "20", "6")]
 
 
 def symbol(file: str) -> tuple[ET.Element, ET.Element, list[tuple[str, str, str]]]:
@@ -43,16 +43,17 @@ def png_size(file: str) -> tuple[int, int, int]:
 
 
 class AssetTests(unittest.TestCase):
-    def test_official_symbol_geometry_is_unchanged(self) -> None:
+    def test_requested_symbol_geometry_is_consistent(self) -> None:
         for file, colour in (("logo.svg", "#347C70"), ("logo-white.svg", "#FFFFFF"), ("logo-monochrome.svg", "#242B29")):
             root, path, nodes = symbol(file)
             self.assertEqual(root.get("viewBox"), "0 0 64 64", file)
             self.assertEqual(" ".join(path.get("d").split()), PATH_D, file)
-            self.assertEqual(path.get("stroke-width"), "4", file)
-            self.assertEqual(path.get("stroke-linecap"), "round", file)
-            self.assertEqual(path.get("stroke"), colour, file)
-            self.assertEqual(nodes, NODES, file)   # five nodes, centre one larger
-            self.assertEqual(next(g for g in root.iter(NS + "g")).get("fill"), colour, file)
+            stroke = next(g for g in root.iter(NS + "g") if g.get("stroke"))
+            self.assertEqual(stroke.get("stroke-width"), "3.5", file)
+            self.assertEqual(stroke.get("stroke-linecap"), "round", file)
+            self.assertEqual(stroke.get("stroke"), colour, file)
+            self.assertEqual(nodes, NODES, file)   # open middle ring and two end nodes
+            self.assertEqual(next(g for g in root.iter(NS + "g") if g.get("fill")).get("fill"), colour, file)
 
     def test_favicon_keeps_the_symbol_inside_a_cream_tile(self) -> None:
         root, path, nodes = symbol("favicon.svg")
@@ -72,6 +73,15 @@ class AssetTests(unittest.TestCase):
             self.assertEqual(png_size(f"logo-{size}.png"), (size, size, 6))
         width, height, _ = png_size("apple-touch-icon.png")
         self.assertEqual((width, height), (180, 180))
+
+    def test_supplied_logo_is_served_and_used_in_light_and_dark_themes(self) -> None:
+        asset = brand_assets.lookup("/static/brand/factthread-user-logo.png")
+        self.assertIsNotNone(asset)
+        self.assertEqual(asset[1], "image/png")
+        self.assertTrue(asset[0].startswith(b"\x89PNG\r\n\x1a\n"))
+        styles = (BRAND / "redesign.css").read_text(encoding="utf-8")
+        self.assertIn("factthread-user-logo.png", styles)
+        self.assertIn(':root[data-theme="dark"] .ft-mark', styles)
 
 
 class ServedTests(unittest.TestCase):

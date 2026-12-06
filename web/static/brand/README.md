@@ -1,6 +1,6 @@
 # FactThread brand assets
 
-`logo.svg` is the official symbol (source of truth, never edited by scripts). Everything else here is derived:
+`factthread-user-logo.png` is the supplied full logo artwork, used directly for the chat sidebar, welcome mark and assistant avatar. CSS crops the relevant area without modifying the supplied file and adapts its contrast for dark mode. `logo.svg` is a vector interpretation of its symbol for favicon and generated icon sizes (never edited by the build script). Derived files:
 run `.venv/bin/python scripts/build_brand_assets.py` to rebuild the colour variants, `favicon.svg`, the 128/256/512
 transparent PNGs and `apple-touch-icon.png` (headless Chrome renders the SVG; no network, no external assets).
 
