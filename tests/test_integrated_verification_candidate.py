@@ -350,6 +350,32 @@ class PropositionAndSufficiencyTests(NoNetworkTestCase):
         self.assertEqual(out["label"], "supported")
         self.assertEqual(out["verification"]["unit_sufficiency"]["U1"]["independent_group_count"], 0)
 
+    def test_paired_study_report_and_generalization_with_identical_evidence(self):
+        """Synthetic judge replies isolate the gate; they are not evidence of model accuracy."""
+        url = "https://example.org/paper"
+        body = "Research Article\n\nThe study reports that treatment reduced markers by 10% in mice."
+        cases = [
+            ("This study reports a 10% reduction in mice.", "supported", "supported", "exact", False, None),
+            ("This study reports a 20% reduction in mice.", "refuted", "contradicted", "discrepant", True, None),
+            ("The treatment reduced markers by 10% in humans.", "supported", "supported", "exact", False,
+             {"dimension": "subject", "relation": "different", "claim_quote": "humans", "evidence_quote": "mice"}),
+            ("The treatment reduces markers by 10% in all animals.", "supported", "supported", "exact", False,
+             {"dimension": "generalization", "relation": "unclear", "claim_quote": "all animals", "evidence_quote": "mice"}),
+        ]
+        for claim, raw, relation, consistency, difference, check in cases:
+            with self.subTest(claim=claim):
+                def reply(by_url):
+                    eid = by_url[url][0]
+                    extra = {"study_scope_checks": [{**check, "evidence_id": eid}]} if check else {}
+                    unit = T.unit("U1", claim, relation, [eid], kind="fact", consistency=consistency,
+                                  material_difference=difference, **extra)
+                    return T.reply(raw, [unit], [eid])
+                out, _, _ = run_c(claim, {url: ("Study", body)}, T.Scripted(reply), input_url=url, max_rounds=0)
+                expected = raw if check is None else "insufficient_evidence"
+                self.assertEqual(out["label"], expected, out["verification"]["adjudication"])
+                self.assertEqual(out["verification"]["adjudication"]["latest_judge_verdict"], raw)
+                self.assertEqual(out["verification"]["unit_sufficiency"]["U1"]["independent_group_count"], 0)
+
     def test_retracted_research_is_excluded_but_unknown_is_not_asserted_clear(self):
         self.assertEqual(C.research_document_hints({"body": "Research article. This article has been retracted."})["publication_status"], "retraction_notice_present")
         self.assertEqual(C.research_document_hints({"body": "Research article. We measured a result."})["publication_status"], "unknown")
