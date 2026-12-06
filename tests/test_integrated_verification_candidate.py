@@ -528,6 +528,39 @@ class PropositionAndSufficiencyTests(NoNetworkTestCase):
         self.assertEqual(out["excluded_unread_references"], ["e2"])
         self.assertFalse(C._unread_bibliography("The 2020 paper reports the observatory measured 12 units."))
 
+    def test_standalone_reference_title_is_excluded_without_discarding_results_prose(self):
+        reference = "Journal of Clinical Measurements 2021: Marker levels predict disease in adults [observational study with low certainty]"
+        result = "The 2021 observational study found that marker levels predicted disease in adults."
+        self.assertTrue(C._unread_bibliography(reference))
+        self.assertFalse(C._unread_bibliography(result))
+        self.assertFalse(C._unread_bibliography("Journal of Clinical Measurements 2021: We measured lower markers in adults [observational study]"))
+        spans = [{"evidence_id": "e1", "source_id": "s1", "quote": result},
+                 {"evidence_id": "e2", "source_id": "s1", "quote": reference}]
+        sem = {"cited_evidence_ids": ["e1", "e2"], "units": {"units": [
+            {"id": "U1", "relation": "supported", "evidence_ids": ["e1", "e2"]}]}}
+        filtered = C.exclude_unread_references(sem, spans)
+        self.assertEqual(filtered["cited_evidence_ids"], ["e1"])
+        self.assertEqual(filtered["units"]["units"][0]["relation"], "supported")
+
+    def test_source_gap_does_not_repin_current_source_or_reference_title(self):
+        claim = "Marker levels predict cardiovascular disease in adults."
+        state = C.VerificationState(claim, None)
+        state.ledger.units = {"U1": {"text": claim, "relation": "contradicted", "material": True}}
+        state.provenance = {"unit_sufficiency": {"U1": {"relevant": True, "sources": [{"class": "secondary"}],
+                                                        "direct_sources": ["current"]}}}
+        gaps = C.find_gaps(state, state.ledger, {"reasons": ["evidence_not_sufficient_for_contradiction:U1(one group)"],
+                                                "clarification_required": False}, {"spans": [1]}, None)
+        self.assertEqual(gaps[0]["exclude_sources"], ["current"])
+        prose = "A study reported that marker levels predict cardiovascular disease in adults."
+        ref = "Medical Research Journal 2021: Marker levels predict cardiovascular disease in adults [observational study]"
+        pages = [{"source_id": "current", "title": "Report", "body": prose, "fetch_status": "ok"},
+                 {"source_id": "other", "title": "Report", "body": ref, "fetch_status": "ok"}]
+        self.assertEqual(C.fetched_not_selected(gaps, {"passages": []}, pages), [])
+        pages[1]["body"] = prose
+        pins = C.fetched_not_selected(gaps, {"passages": []}, pages)
+        self.assertEqual([p["source_id"] for p in pins], ["other"])
+        self.assertEqual(pins[0]["quote"], prose)
+
     def test_unread_bibliography_alone_cannot_support_or_refute(self):
         span = {"evidence_id": "e1", "source_id": "s1", "quote": "Jones (2020). A study. doi 10.1234/example. Paper not opened."}
         sem = {"cited_evidence_ids": ["e1"], "units": {"units": [{"id": "U1", "relation": "contradicted", "evidence_ids": ["e1"]}]}}
@@ -688,6 +721,30 @@ class SourceSelectionTests(NoNetworkTestCase):
         self.assertEqual(out["accounting"]["followup_judge"], 1)
         self.assertEqual(pin_check.call_count, 2)  # existing pages, then newly fetched pages
         self.assertEqual(out["label"], "insufficient_evidence")
+
+    def test_insufficient_source_gap_reads_unused_search_result_before_reusing_same_source(self):
+        urls = [f"https://site{i}.example/report" for i in range(4)]
+        current = ("A monitoring report states that Quakeland has a magnitude 8 earthquake every 13 years. "
+                   "The catalog describes measurements from several stations.")
+        new = ("An independent monitoring group reports that Quakeland has a magnitude 8 earthquake every 13 years. "
+               "The group examined its own records.")
+        pages = {urls[0]: ("Report", current), urls[3]: ("New report", new)}
+        search = T.Search(hits_for=lambda q: [{"url": u, "title": "Report"} for u in urls])
+        def first(by_url):
+            eid = by_url[urls[0]][0]
+            return T.reply("refuted", [T.unit("U1", T.QCLAIM, "contradicted", [eid], kind="fact",
+                                               consistency="discrepant", material_difference=True)], [eid])
+        def second(by_url):
+            ids = [by_url[urls[0]][0], by_url[urls[3]][0]]
+            return T.reply("refuted", [T.unit("U1", T.QCLAIM, "contradicted", ids, kind="fact",
+                                               consistency="discrepant", material_difference=True)], ids)
+        out, searched, fetched = run_c(T.QCLAIM, pages, T.Scripted(first, second), search=search)
+        step = out["investigation"]["rounds"][0]
+        self.assertEqual(step["mode"], "remaining_initial_candidates")
+        self.assertEqual(step["new_urls"], [urls[3]])
+        self.assertIn(urls[3], fetched.urls)
+        self.assertEqual(len(searched.queries), C.MAX_ROUND1_QUERIES)
+        self.assertEqual(out["accounting"]["followup_judge"], 1)
 
     def cands(self):
         return [{"url": "https://www.youtube.com/watch?v=1", "title": "reservoir video", "snippet": "reservoir 12 billion litres"},

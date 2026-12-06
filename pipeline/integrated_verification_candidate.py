@@ -1141,7 +1141,15 @@ def _unread_bibliography(text: str) -> bool:
     """
     unread = re.search(r"\b(?:paper|study|article|document|report|source)\s+(?:was\s+|is\s+|has\s+)?not\s+(?:opened|read|accessed|reviewed|consulted)\b", text, re.I)
     reference = re.search(r"\b(?:doi|journal|volume|vol\.|pp\.|pages?|crossref)\b|\b(?:19|20)\d{2}\b", text, re.I)
-    return bool(unread and reference)
+    # A standalone reference entry is not the referenced study's results.
+    # Restrict this to a single journal/year/title line with an explicit
+    # bracketed study-type annotation, rather than guessing from years alone.
+    reference_entry = re.fullmatch(
+        r"[^\n.!?]{2,120}\b(?:19|20)\d{2}\s*:\s*[^\n.!?]{5,350}\s+\[[^\]\n]{0,100}"
+        r"\b(?:study|trial|review|evidence)\b[^\]\n]{0,100}\]\.?", text.strip(), re.I)
+    explicit_results = re.search(r"\b(?:we|researchers|investigators|authors|the study)\s+"
+                                 r"(?:found|observed|measured|reported|showed|demonstrated)\b", text, re.I)
+    return bool((unread and reference) or (reference_entry and not explicit_results))
 
 
 def exclude_unread_references(sem: dict[str, Any], spans: list[dict[str, Any]]) -> dict[str, Any]:
@@ -2032,9 +2040,11 @@ def find_gaps(state: VerificationState, ledger: EvidenceLedger, adj: Mapping[str
                 if not su.get("relevant", True):
                     gaps.append({"type": "scope_mismatch", "unit": uid, "text": u["text"], "seek": None})
                 elif any(x["class"] in ORIGINAL_CLASSES for x in su.get("sources") or []):
-                    gaps.append({"type": "independent_corroboration_needed", "unit": uid, "text": u["text"], "seek": None})
+                    gaps.append({"type": "independent_corroboration_needed", "unit": uid, "text": u["text"], "seek": None,
+                                 "exclude_sources": list(su.get("direct_sources") or [])})
                 else:
-                    gaps.append({"type": "original_source_needed", "unit": uid, "text": u["text"], "seek": who or publisher})
+                    gaps.append({"type": "original_source_needed", "unit": uid, "text": u["text"], "seek": who or publisher,
+                                 "exclude_sources": list(su.get("direct_sources") or [])})
     for uid, u in ledger.units.items():
         if u.get("material") and u["relation"] == "unverified":
             gaps.append({"type": "unverified_unit", "unit": uid, "text": u["text"], "seek": who or publisher})
@@ -2064,7 +2074,8 @@ def fetched_not_selected(gaps: list[dict[str, Any]], rd: Mapping[str, Any], corp
         for page in corpus:
             body = page.get("body") or ""
             title_words = _anchors(str(page.get("title") or ""))[1]
-            if (not body or page.get("fetch_status") in UNREADABLE or page.get("provenance") == "input_document"
+            if (page.get("source_id") in (g.get("exclude_sources") or []) or not body
+                    or page.get("fetch_status") in UNREADABLE or page.get("provenance") == "input_document"
                     or len(words & title_words) < 2):
                 continue
             for a, b, heading in acquire_url._paragraphs(body):
@@ -2087,10 +2098,10 @@ def fetched_not_selected(gaps: list[dict[str, Any]], rd: Mapping[str, Any], corp
                     best = (score, candidate)
         for page in corpus:
             body = page.get("body") or ""
-            if not body or page.get("fetch_status") in UNREADABLE:
+            if page.get("source_id") in (g.get("exclude_sources") or []) or not body or page.get("fetch_status") in UNREADABLE:
                 continue
             for a, b, text in acquire_url._paragraphs(body):
-                if covered(page["source_id"], a, b) or b - a > 1500:
+                if covered(page["source_id"], a, b) or b - a > 1500 or _unread_bibliography(text):
                     continue
                 pn, pw = _anchors(text)
                 hit_n, hit_w = len(nums & pn), len(words & pw)
