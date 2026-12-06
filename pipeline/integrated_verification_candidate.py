@@ -455,8 +455,9 @@ def research_page_metadata(raw: str) -> dict[str, Any]:
             fields = dict(attrs)
             key = str(fields.get("name") or fields.get("property") or "").strip().lower()
             value = str(fields.get("content") or "").strip().lower()
-            if key in {"citation_article_type", "dc.type", "dcterms.type", "citation_publication_status"} and value:
-                self.items.append((key, value[:120]))
+            if key in {"citation_article_type", "dc.type", "dcterms.type", "citation_publication_status", "citation_doi"} and value:
+                self.items.append((key, value if key == "citation_doi" and len(value) <= 256 else
+                                   "invalid" if key == "citation_doi" else value[:120]))
 
     parser = MetaParser()
     try:
@@ -470,8 +471,14 @@ def research_page_metadata(raw: str) -> dict[str, Any]:
                 "retraction": "retraction", "correction": "correction"}
     types = {type_map[v] for k, v in parser.items if k != "citation_publication_status" and v in type_map}
     statuses = {v for k, v in parser.items if k == "citation_publication_status" and v in {"retracted", "withdrawn", "expression of concern"}}
+    declared_dois = {re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", v) for k, v in parser.items if k == "citation_doi"}
+    valid_dois = {d for d in declared_dois if re.fullmatch(r"10\.\d{4,9}/[-._;()/:a-z0-9]+", d)}
+    doi_status = ("conflicting" if len(declared_dois) > 1 else
+                  "present" if len(valid_dois) == 1 else "invalid" if declared_dois else "unknown")
     return {"type": next(iter(types)) if len(types) == 1 else ("conflicting" if types else "unknown"),
             "status": next(iter(statuses)) if len(statuses) == 1 else ("conflicting" if statuses else "unknown"),
+            "doi": next(iter(valid_dois)) if doi_status == "present" else None,
+            "doi_status": doi_status,
             "basis": "publisher_html_metadata" if parser.items else "not_present"}
 
 
@@ -1406,6 +1413,11 @@ def _sentences(text: str) -> set[str]:
     return out
 
 
+def trial_identifiers(text: str) -> set[str]:
+    """Exact ClinicalTrials.gov identifiers in selected evidence; mention does not establish independence."""
+    return {m.upper() for m in re.findall(r"(?<![A-Za-z0-9])NCT[0-9]{8}(?![A-Za-z0-9])", text or "", re.I)}
+
+
 def scholarly_document_key(url: str | None) -> str | None:
     """Known repository/publisher document identifiers; identity is not independence or authority."""
     from urllib.parse import urlsplit
@@ -1473,10 +1485,24 @@ def classify_sources(rd: Mapping[str, Any], plan: Mapping[str, Any] | None, span
                      "official_hint": official, "authority_basis": s.get("authority_basis"),
                      "class": cls, "group": group, "is_input": bool(s.get("is_input")), "declared_source": meta["declared_source"],
                      "scholarly_document_key": scholarly_document_key(s.get("url")),
+                     "document_doi": (page.get("research_metadata") or {}).get("doi") if isinstance(page.get("research_metadata"), dict) else None,
+                     "evidence_trial_ids": sorted(trial_identifiers(text)),
                      "research_document_hints": research_document_hints(page),
                      "republication_of": meta["declared_source"] if cls == "republication" else None,
                      "republishes_original": cls == "republication" and bool(declared & (pub | spk | named)),
                      "names_speaker": names_speaker})
+    # Identical declared document identifiers and trial mentions are evidence of
+    # possible shared provenance, never proof that distinct IDs are independent.
+    for i, a in enumerate(rows):
+        for b in rows[i + 1:]:
+            same_doi = a.get("document_doi") and a["document_doi"] == b.get("document_doi")
+            shared_trials = set(a["evidence_trial_ids"]) & set(b["evidence_trial_ids"])
+            if a["group"] != b["group"] and (same_doi or shared_trials):
+                old, new = b["group"], a["group"]
+                for r in rows:
+                    if r["group"] == old:
+                        r["group"] = new
+                        r["shared_origin_indicator"] = "same_declared_doi" if same_doi else "shared_evidence_trial_id"
     # verbatim shared sentences (outside quotation marks) => one provenance group
     sents = {r["source_id"]: _sentences(span_texts.get(r["source_id"], "")) for r in rows}
     for i, a in enumerate(rows):

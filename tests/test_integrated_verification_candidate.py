@@ -350,6 +350,56 @@ class PropositionAndSufficiencyTests(NoNetworkTestCase):
         conflict = C.research_page_metadata('<meta name="dc.type" content="review article"><meta name="citation_article_type" content="research article">')
         self.assertEqual(conflict["type"], "conflicting")
 
+    def test_same_explicit_doi_and_cited_trial_id_cannot_count_twice(self):
+        claim = "The trial reported a decrease."
+        sources = [("s1", "https://example-one.org/paper"), ("s2", "https://example-two.org/paper")]
+        def classified(raw1, raw2, excerpts):
+            rd = {"sources": [C._source_row({"source_id": sid, "url": url, "provenance": "round1"}, P) for sid, url in sources],
+                  "pages": {"s1": {"research_metadata": C.research_page_metadata(raw1)},
+                            "s2": {"research_metadata": C.research_page_metadata(raw2)}}}
+            return C.classify_sources(rd, None, excerpts, claim)
+        first = '<meta name="citation_doi" content="10.1234/Example.1">'
+        mirror = '<meta name="citation_doi" content="https://doi.org/10.1234/example.1">'
+        excerpts = {"s1": "The first report describes a decrease.", "s2": "The second reports a decrease."}
+        same_doi = classified(first, mirror, excerpts)
+        self.assertEqual(same_doi[0]["document_doi"], "10.1234/example.1")
+        result = C.sufficiency(same_doi, {"s1", "s2"}, proposition="fact")
+        self.assertEqual(result["independent_group_count"], 1)
+        self.assertFalse(result["sufficient"])
+        self.assertEqual(same_doi[1]["shared_origin_indicator"], "same_declared_doi")
+        trial_texts = {"s1": "Trial NCT12345678 reported a decrease.",
+                       "s2": "A decrease was reported for nct12345678."}
+        same_trial = classified("", "", trial_texts)
+        self.assertEqual(same_trial[1]["shared_origin_indicator"], "shared_evidence_trial_id")
+        self.assertFalse(C.sufficiency(same_trial, {"s1", "s2"}, proposition="fact")["sufficient"])
+        distinct = classified(first, '<meta name="citation_doi" content="10.1234/other">', excerpts)
+        self.assertNotEqual(distinct[0]["group"], distinct[1]["group"])  # identity alone is not evidence of independence
+        bad = C.research_page_metadata(first + '<meta name="citation_doi" content="10.1234/other">')
+        self.assertEqual((bad["doi"], bad["doi_status"]), (None, "conflicting"))
+        invalid = C.research_page_metadata('<meta name="citation_doi" content="not-a-doi">')
+        self.assertEqual((invalid["doi"], invalid["doi_status"]), (None, "invalid"))
+        long_doi = C.research_page_metadata('<meta name="citation_doi" content="10.1234/' + 'x' * 260 + '">')
+        self.assertEqual((long_doi["doi"], long_doi["doi_status"]), (None, "invalid"))
+        conflict = C.research_page_metadata(first + '<meta name="citation_doi" content="not-a-doi">')
+        self.assertEqual((conflict["doi"], conflict["doi_status"]), (None, "conflicting"))
+        self.assertEqual(C.trial_identifiers("NCT12345678 NCT123456789 XNCT12345678"), {"NCT12345678"})
+
+    def test_declared_doi_survives_fetch_and_evidence_reading(self):
+        claim = "The trial reported a decrease."
+        def get(url):
+            passage = ("The trial reported a decrease in a measured marker." if "one" in url else
+                       "Investigators described a reduced marker in their trial.")
+            raw = '<html><head><meta name="citation_doi" content="10.1234/synthetic"></head><body><p>' + passage + '</p></body></html>'
+            return {"http_status": 200, "final_url": url, "raw": raw, "raw_bytes": raw.encode(),
+                    "content_type": "text/html", "error": None, "truncated": False}
+        fetch = C.IntegratedFetch(get)
+        pages = [fetch("https://one.example/paper"), fetch("https://two.example/paper")]
+        packet = C.read(claim, pages, {}, P)
+        self.assertEqual(len(packet["spans"]), 2)
+        rows = C.classify_sources(packet, None, {p["source_id"]: p["quote"] for p in packet["spans"]}, claim)
+        self.assertEqual({row["document_doi"] for row in rows}, {"10.1234/synthetic"})
+        self.assertEqual(len({row["group"] for row in rows}), 1)
+
     def test_document_confirmation_is_not_independent_fact_verification(self):
         rows = rows_for([("in", "https://example.org/paper", True)], {"in": "In this study we found a result."}, "This study reports a result.")
         self.assertTrue(C.sufficiency(rows, {"in"}, proposition="document_content", input_document_target=True)["sufficient"])
