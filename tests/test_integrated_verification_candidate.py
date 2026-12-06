@@ -78,9 +78,12 @@ class CandidateIdentityTests(NoNetworkTestCase):
         self.assertEqual(challenge["body"], "")
         self.assertIn("verification challenge", challenge["error"])
         self.assertEqual(C.read("A scientific claim", [challenge], {}, {})["spans"], [])
+        self.assertEqual(fetch_html(" checking YOUR browser - recaptcha ", "Please verify.")["fetch_status"], "unreadable_document")
         article = fetch_html("A study of browser verification", "This research article discusses reCAPTCHA reliability.")
         self.assertEqual(article["fetch_status"], "ok")
         self.assertIn("reCAPTCHA reliability", article["body"])
+        variant = fetch_html("Security check", "Please complete a CAPTCHA to continue.")
+        self.assertEqual(variant["fetch_status"], "ok")  # known gap: unobserved challenge templates are not classified
 
     def test_frozen_reference_is_untouched_and_the_prompt_is_identical(self):
         self.assertEqual(frozen.VERSION, "integrated-verification-1.1")
@@ -434,6 +437,25 @@ class PropositionAndSufficiencyTests(NoNetworkTestCase):
         self.assertIn("independence not established", result["basis"])
         self.assertEqual(C.scholarly_document_key("https://www.nature.com/articles/example-one?different=yes"), rows[0]["scholarly_document_key"])
         self.assertIsNone(C.scholarly_document_key("https://nature.com.evil.example/articles/example-one"))
+
+    def test_exact_copied_report_is_one_provenance_group(self):
+        claim = "The trial reported that treatment lowered a measured marker."
+        same = "The investigators found a decrease in the measured marker among trial participants."
+        rows = rows_for([("s1", "https://example-one.org/a", False), ("s2", "https://example-two.org/b", False)],
+                        {"s1": same, "s2": same}, claim)
+        result = C.sufficiency(rows, {"s1", "s2"}, proposition="fact", unit={"consistency": "exact"})
+        self.assertEqual(result["independent_group_count"], 1)
+        self.assertFalse(result["sufficient"])
+
+    @unittest.expectedFailure
+    def test_paraphrased_reports_of_same_trial_do_not_establish_independence(self):
+        """Known limitation: distinct hostnames are currently treated as independent origins."""
+        claim = "The trial reported that treatment lowered a measured marker."
+        texts = {"s1": "The Northlake trial reported a ten percent decrease in the measured marker.",
+                 "s2": "A ten percent reduction in the marker was reported by the Northlake trial."}
+        rows = rows_for([("s1", "https://example-one.org/a", False), ("s2", "https://example-two.org/b", False)], texts, claim)
+        result = C.sufficiency(rows, {"s1", "s2"}, proposition="fact", unit={"consistency": "exact"})
+        self.assertFalse(result["sufficient"], "two paraphrases of one trial do not establish two independent origins")
 
     def test_validation_failure_categories_do_not_include_model_content(self):
         errors = ["evidence_id secret-claim-fragment is not in the supplied evidence", "no evidence_id was cited",
