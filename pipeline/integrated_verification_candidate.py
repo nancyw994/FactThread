@@ -400,10 +400,23 @@ def allocate_candidates(query_hits: list[tuple[str, list[dict[str, Any]]]], *, t
     return out
 
 
+def _candidate_title_key(title: str | None) -> str:
+    """Conservative title hint for ordering, not an identity or independence verdict."""
+    text = str(title or "").strip()
+    if text.lower().startswith(("http://", "https://")):
+        return ""
+    text = re.sub(r"^\s*\(open access\)\s*", "", text, flags=re.I)
+    text = re.split(r"\s+(?:\||[-–—])\s+", text, maxsplit=1)[0]
+    text = re.sub(r"\s*\((?:19|20)\d\d\)\s*$", "", text)
+    key = " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+    return key if len(key.split()) >= 8 else ""
+
+
 def prioritize(candidates: list[dict[str, Any]], claim: str, policy: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     """Candidate (b): stable re-order within the SAME budget. 0 = relevant (title/snippet shares the claim's anchors)
     and official or the claim-named organisation's own host; 1 = everything else in search order; 2 = social/video
-    hosts that rarely give readable text. Nothing is added or dropped."""
+    hosts that rarely give readable text. Within each band, repeated long titles are moved behind distinct titles;
+    all candidates remain available, and title similarity never establishes identity or independence."""
     policy = policy if policy is not None else er._policy()
     nums, words = _anchors(claim)
     named = claim_org_keys(claim)
@@ -418,7 +431,21 @@ def prioritize(candidates: list[dict[str, Any]], claim: str, policy: Mapping[str
         strong = authority_hint(url, policy)["official"] or bool(host_labels(url) & named)
         return 0 if relevant and strong else 1
     ranked = sorted(enumerate(candidates), key=lambda ic: (band(ic[1]), ic[0]))
-    return [dict(c, priority_band=band(c), search_order=i) for i, c in ranked]
+    out: list[dict[str, Any]] = []
+    for priority in (0, 1, 2):
+        seen: set[str] = set()
+        distinct: list[dict[str, Any]] = []
+        repeated: list[dict[str, Any]] = []
+        for i, c in ranked:
+            if band(c) != priority:
+                continue
+            title_key = _candidate_title_key(c.get("title"))
+            row = dict(c, priority_band=priority, search_order=i)
+            (repeated if title_key and title_key in seen else distinct).append(row)
+            if title_key:
+                seen.add(title_key)
+        out.extend(distinct + repeated)
+    return out
 
 
 def seed_input(candidates: list[dict[str, Any]], input_source_url: str | None) -> list[dict[str, Any]]:

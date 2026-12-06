@@ -116,8 +116,12 @@
     #composer .row { display: flex; gap: 0.5rem; align-items: center; }
     #composer .row .hint { flex: 1; color: var(--muted); font-size: 0.78rem; }
     #composer select { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.5rem; }
-    #composer .depth-info { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 8px; min-width: 36px; min-height: 36px; border-radius: 8px; }
+    #composer .depth-help { position: relative; }
+    #composer .depth-info { display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); cursor: pointer; width: 36px; height: 36px; border-radius: 8px; }
     #composer .depth-info:hover { background: var(--soft); color: var(--ink); }
+    #composer .depth-tooltip { position: absolute; bottom: calc(100% + 8px); right: -65px; z-index: 30; width: min(290px, calc(100vw - 32px)); padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); font-size: 12px; line-height: 1.5; box-shadow: 0 4px 18px #0002; }
+    #composer .depth-tooltip p { margin: 0 0 7px; }
+    #composer .depth-tooltip p:last-child { margin-bottom: 0; color: var(--muted); }
     @media (max-width: 760px) {
       #side { position: fixed; z-index: 10; inset: 0 auto 0 0; transform: translateX(-100%); transition: transform 0.15s; }
       body.open #side { transform: none; }
@@ -141,7 +145,7 @@
     <ul id="history"></ul>
     <button class="info-button" id="login-open" type="button" hidden>Sign in</button>
     <button class="info-button" id="info" type="button" aria-haspopup="dialog">ⓘ <span>About &amp; privacy</span></button>
-    <dialog id="info-dialog"><h2>About FactThread</h2><p>History is stored on this server and in your browser. You can delete conversations. Claims and page excerpts are sent to search and model services.</p><p><a href="/check">Single-claim check</a> · <a href="/article">Article check</a></p><button id="close-info" type="button">Close</button></dialog>
+    <dialog id="info-dialog" aria-labelledby="about-title"><h2 id="about-title">About FactThread</h2><p><strong>Follow the evidence.</strong></p><p>FactThread helps you investigate claims, explore sources, and understand what the available evidence can—and cannot—establish.</p><h3>Privacy</h3><p>Claims, uploads, and source excerpts may be sent to your configured search and AI providers. Conversations, extracted text, and retained uploads are stored on this server; some interface settings are stored in your browser.</p><p>You can delete conversations and stored originals. Exports, backups, and provider records may remain.</p><button id="close-info" type="button">Close</button></dialog>
   </nav>
   <div id="app">
     <header id="bar">
@@ -169,23 +173,15 @@
             <option value="deep" selected>Deep (default)</option>
             <option value="research">Research</option>
           </select>
-          <button id="depth-info" class="depth-info" type="button" aria-label="About verification depths" aria-haspopup="dialog" title="About verification depths">ⓘ</button>
+          <div class="depth-help" id="depth-help"><button id="depth-info" class="depth-info" type="button" aria-label="About verification depths" aria-describedby="depth-tooltip" aria-expanded="false">ⓘ</button><div id="depth-tooltip" class="depth-tooltip" role="tooltip" hidden><p><strong>Quick</strong> is intended for a shorter check.</p><p><strong>Deep</strong> is intended for broader evidence.</p><p><strong>Research</strong> is intended to include a counter-evidence search.</p><p>Currently, all three use the same verification pipeline; extra searches are not guaranteed.</p></div></div>
           <span class="composer-spacer"></span>
           <button class="primary btn" id="send" type="submit" aria-label="Submit check" title="Submit check" disabled>↑</button>
         </div>
       </form>
-      <div id="suggestions" aria-label="Suggested actions"><button type="button" data-suggest="claim">✎ &nbsp; Check a claim</button><button type="button" data-suggest="article">☷ &nbsp; Verify an article</button><button type="button" data-suggest="source">↗ &nbsp; Analyze a source</button></div>
+      <div id="suggestions" aria-label="Suggested actions"><button type="button" data-suggest="claim">✎ &nbsp; Check a claim</button><button type="button" data-suggest="article">☷ &nbsp; Verify an article</button><button type="button" data-suggest="research">↗ &nbsp; Research a claim</button></div>
       <div class="composer-note">FactThread can make mistakes. Check important sources.</div>
     </section>
   </div>
-  <dialog id="depth-info-dialog" aria-labelledby="depth-info-title">
-    <h2 id="depth-info-title">Verification depth</h2>
-    <p><strong>Quick</strong> is intended for a shorter check with one retrieval round.</p>
-    <p><strong>Deep</strong> is intended to allow a broader check with up to two retrieval rounds.</p>
-    <p><strong>Research</strong> is intended to add a counter-evidence search to a deeper check.</p>
-    <p><strong>Current limitation:</strong> The integrated verifier currently uses the same verification pipeline for all three settings. Selecting a depth does not guarantee extra searches or different results.</p>
-    <button id="close-depth-info" type="button">Close</button>
-  </dialog>
   <dialog id="login-dialog" aria-labelledby="login-title">
     <h2 id="login-title">Sign in to FactThread</h2>
     <p>Enter your local access token. This token is different from your model and search API keys.</p>
@@ -194,8 +190,16 @@
 <script>
 (() => {
   "use strict";
-  document.getElementById("depth-info").addEventListener("click", () => document.getElementById("depth-info-dialog").showModal());
-  document.getElementById("close-depth-info").addEventListener("click", () => document.getElementById("depth-info-dialog").close());
+  const depthHelp = document.getElementById("depth-help"), depthInfo = document.getElementById("depth-info"), depthTooltip = document.getElementById("depth-tooltip");
+  let depthHelpPinned = false;
+  function showDepthHelp(show) { depthTooltip.hidden = !show; depthInfo.setAttribute("aria-expanded", String(show)); }
+  depthHelp.addEventListener("mouseenter", () => showDepthHelp(true));
+  depthHelp.addEventListener("mouseleave", () => { if (!depthHelpPinned && document.activeElement !== depthInfo) showDepthHelp(false); });
+  depthInfo.addEventListener("focus", () => showDepthHelp(true));
+  depthInfo.addEventListener("blur", () => { if (!depthHelpPinned && !depthHelp.matches(":hover")) showDepthHelp(false); });
+  depthInfo.addEventListener("click", () => { depthHelpPinned = !depthHelpPinned; showDepthHelp(depthHelpPinned || depthHelp.matches(":hover")); });
+  document.addEventListener("click", (event) => { if (!depthHelp.contains(event.target)) { depthHelpPinned = false; showDepthHelp(false); } });
+  depthHelp.addEventListener("keydown", (event) => { if (event.key === "Escape") { depthHelpPinned = false; showDepthHelp(false); } });
   const loginDialog = document.getElementById("login-dialog");
   document.getElementById("login-open").addEventListener("click", () => loginDialog.showModal());
   document.getElementById("login-close").addEventListener("click", () => loginDialog.close());
@@ -1071,7 +1075,7 @@
   $("composer").addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
   $("composer").addEventListener("drop", (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); if (e.dataTransfer.files.length !== 1) { alert("Attach one file at a time."); return; } attachFile(e.dataTransfer.files[0]); });
   $("input").addEventListener("paste", (e) => { const files = Array.from(e.clipboardData.files || []); if (!files.length) return; e.preventDefault(); if (files.length !== 1) { alert("Attach one file at a time."); return; } attachFile(files[0]); });
-  document.querySelectorAll("[data-suggest]").forEach(b => b.addEventListener("click", () => { const kind=b.dataset.suggest; $("mode").value = kind === "claim" ? "claim" : "article"; $("mode").dispatchEvent(new Event("change")); $("input").placeholder = kind === "source" ? "Paste a source URL to check…" : kind === "article" ? "Paste an article or share a link…" : "Enter a claim to check…"; $("input").focus(); }));
+  document.querySelectorAll("[data-suggest]").forEach(b => b.addEventListener("click", () => { const kind=b.dataset.suggest; $("mode").value = kind === "article" ? "article" : "claim"; $("mode").dispatchEvent(new Event("change")); if (kind === "research") { $("depth").value = "research"; $("depth").dispatchEvent(new Event("change")); } $("input").placeholder = kind === "article" ? "Paste an article or share a link…" : kind === "research" ? "Enter a claim to investigate…" : "Enter a claim to check…"; $("input").focus(); }));
   $("info").addEventListener("click", () => $("info-dialog").showModal());
   $("close-info").addEventListener("click", () => $("info-dialog").close());
   $("new").addEventListener("click", () => { document.body.classList.remove("open"); newConversation(); });

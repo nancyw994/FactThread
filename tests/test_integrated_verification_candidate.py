@@ -677,6 +677,30 @@ class PropositionAndSufficiencyTests(NoNetworkTestCase):
 
 
 class SourceSelectionTests(NoNetworkTestCase):
+    def test_long_duplicate_titles_are_deferred_without_dropping_candidates(self):
+        title = "A detailed investigation of marker effects across separate populations"
+        candidates = [
+            {"url": "https://one.example/a", "title": title + " - Publisher"},
+            {"url": "https://mirror.example/a", "title": title + " | Repository"},
+            {"url": "https://two.example/b", "title": "Another independent description of different observed marker outcomes"},
+            {"url": "https://three.example/c", "title": "A brief report"},
+            {"url": "https://four.example/d", "title": "A brief report"},
+        ]
+        ranked = C.prioritize(candidates, "An unrelated claim.", P)
+        self.assertEqual([c["url"] for c in ranked], [candidates[i]["url"] for i in (0, 2, 3, 4, 1)])
+        self.assertEqual(len(ranked), len(candidates))
+        self.assertEqual(C._candidate_title_key("https://example.org/a/long/path/that/is/not/a/title"), "")
+
+    def test_title_deduplication_never_demotes_a_stronger_priority_band(self):
+        claim = "The national survey reports twelve coastal towns in the region."
+        title = "The national survey reports twelve coastal towns in the region"
+        candidates = [{"url": "https://news.example/a", "title": title},
+                      {"url": "https://agency.gov/a", "title": title},
+                      {"url": "https://news2.example/a", "title": title}]
+        ranked = C.prioritize(candidates, claim, P)
+        self.assertEqual(ranked[0]["url"], "https://agency.gov/a")
+        self.assertEqual({c["url"] for c in ranked}, {c["url"] for c in candidates})
+
     CLAIM = "The ABCD agency reported that the reservoir held 12 billion litres in 2021."
 
     def test_initial_queries_seek_original_source_within_existing_budget(self):
