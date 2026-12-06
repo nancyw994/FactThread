@@ -179,6 +179,10 @@ def public_view(
         sufficient = verdict in {"supported", "refuted"}
     reads = _reads(record)
     limitations = _limits(record)
+    # Free-form model limitations are not validated provenance. Keep them in the
+    # stored record for diagnostics, but do not present them as established facts.
+    if integrated and limitations:
+        limitations = ["Model-generated limitations were omitted because they were not independently validated. See the source and retrieval details below."]
     provenance.apply(record, affect_verdicts=provenance.verdicts_enabled())
     injection.apply(record)
     card = claim_card.build_card(
@@ -1080,6 +1084,15 @@ class App:
                 except KeyError:
                     pass
         return {**conv, "messages": messages, "runs": runs, "articles": articles}
+
+    def rename_conversation(self, conversation_id: str, title: Any) -> dict[str, Any]:
+        if self.store.get_conversation(conversation_id) is None:
+            raise KeyError(conversation_id)
+        title = str(title or "").strip()
+        if not title:
+            raise ValueError("Conversation title cannot be empty.")
+        self.store.rename_conversation(conversation_id, title)
+        return self.store.get_conversation(conversation_id) or {}
 
     def post_message(self, conversation_id: str, payload: dict[str, Any], owner: str | None = None) -> dict[str, Any]:
         if self.store.get_conversation(conversation_id) is None:
@@ -2175,6 +2188,9 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                         owner=self.user))
                 if path == "/api/conversations":
                     return self._send_json(201, app.create_conversation(payload.get("title")))
+                if path.startswith("/api/conversations/") and path.endswith("/rename"):
+                    conversation_id = path.removeprefix("/api/conversations/").removesuffix("/rename").strip("/")
+                    return self._send_json(200, app.rename_conversation(conversation_id, payload.get("title")))
                 if path.startswith("/api/conversations/") and path.endswith("/messages"):
                     conversation_id = path.removeprefix("/api/conversations/").removesuffix("/messages").strip("/")
                     return self._send_json(202, app.post_message(conversation_id, payload, owner=self.user))

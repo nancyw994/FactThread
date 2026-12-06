@@ -460,6 +460,12 @@ def decorate(view: dict[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
         if not view.get("citations"):   # the shipped source-grouping line speaks of citations; there are none here
             q5[:] = [u for u in q5 if not str(u.get("text") or "").startswith("已按转载和共同上游归并来源")]
     elif adj.get("withheld"):
+        # The model's original rationale may assert the decisive label that the
+        # evidence gate withheld. Never present it as the published rationale.
+        reason = ("The available evidence did not meet the requirements for a decisive verdict. "
+                  "The published conclusion is insufficient evidence; review the cited passages and limitations.")
+        view["explanation"] = reason
+        card["q6_rationale"] = {"text": reason, "grounded_in": [], "note": "The model's preliminary judgment was not published as the verdict."}
         q5.append({"kind": "inference", "text": "模型给出了“" + str(_label_zh(adj.get("latest_judge_verdict")) or "") +
                    "”，但 1.1 的确定性规则没有发布它：" + "；".join(str(r) for r in adj.get("reasons") or [])[:400]})
     for uid, u in _units(integ).items():
@@ -773,6 +779,11 @@ def ui_state(record: Mapping[str, Any], view: Mapping[str, Any]) -> dict[str, An
             kind = "execution_failure"
             if record.get("judge_error"):
                 causes = [str(record["judge_error"])[:300]]
+    sp = record.get("search_provider")
+    benched = sp.get("benched") if isinstance(sp, dict) else None
+    search_cap = isinstance(benched, dict) and any("cap_reached" in str(v) for v in benched.values())
+    if search_cap and kind in {"no_evidence_acquired", "search_unavailable"}:
+        kind = "search_unavailable"
     expl = user_explanation(record, view)
     note = (expl or {}).get("note") or {"uncertain": UNCERTAIN_NOTE_ZH, "search_unavailable": SEARCH_UNAVAILABLE_NOTE_ZH}.get(kind) \
         or OUTCOME_NOTE_ZH.get(kind) or view.get("status_note")
@@ -790,7 +801,8 @@ def ui_state(record: Mapping[str, Any], view: Mapping[str, Any]) -> dict[str, An
         }.get(expl["case"])
         if expl.get("parts"):
             out["parts_short"] = expl["parts"]
-    sp = record.get("search_provider")
+    if search_cap and kind == "search_unavailable":
+        out["note_en"] = "The search request was not sent because the configured search limit was reached. No conclusion was published."
     if isinstance(sp, dict) and sp.get("benched"):
         out["search_benched"] = {k: str(v)[:200] for k, v in sp["benched"].items()}
     return out

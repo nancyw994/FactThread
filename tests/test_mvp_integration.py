@@ -341,6 +341,18 @@ class RecordedRunReplayTests(unittest.TestCase):
         self.assertEqual([c["id"] for c in q1["components"]], ["U1", "U2"])   # shown even though the unit block was invalid
         self.assertEqual(q1["components_validation"]["status"], "invalid")
         self.assertTrue(q1["key_terms"])
+        self.assertIn("insufficient evidence", view["card"]["q6_rationale"]["text"])
+        self.assertEqual(view["explanation"], view["card"]["q6_rationale"]["text"])
+
+    def test_unverified_model_limitations_are_not_presented_as_source_facts(self):
+        _out, record, _view = self.view_of_i("p222_s02")
+        invented = "The evidence comes from the supplied webpage and is not an independent source."
+        record["limitations"] = [invented]
+        with mock.patch.dict(os.environ, {UI: "on"}):
+            view = check_server.public_view(record)
+        self.assertNotIn(invented, json.dumps(view))
+        self.assertIn("not independently validated", view["limitations"][0])
+        self.assertEqual(record["limitations"], [invented])
 
     def test_baseline_passage_failure_record_is_no_evidence_acquired(self):
         rec = json.loads((FIXTURES / "A_p222_s07.json").read_text(encoding="utf-8"))
@@ -351,6 +363,12 @@ class RecordedRunReplayTests(unittest.TestCase):
         self.assertEqual(state["kind"], "no_evidence_acquired")
         self.assertEqual(state["verifier"], "baseline")
         self.assertIsNone(view["verdict"])
+
+    def test_search_cap_is_not_reported_as_a_completed_search(self):
+        record = {"judge_status": "not_run", "search_provider": {"benched": {"tavily": "cap_reached: no request sent"}}}
+        state = integrated_product.ui_state(record, {})
+        self.assertEqual(state["kind"], "search_unavailable")
+        self.assertIn("not sent", state["note_en"])
 
 
 if __name__ == "__main__":

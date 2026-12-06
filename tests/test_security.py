@@ -176,6 +176,15 @@ class AuthOwnershipTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.s.close()
 
+    def test_rename_is_persistent_and_requires_conversation_ownership(self) -> None:
+        status, conv, _ = self.s.req("POST", "/api/conversations", {"title": "Original"}, user="alice")
+        self.assertEqual(status, 201)
+        path = "/api/conversations/" + conv["id"] + "/rename"
+        self.assertEqual(self.s.req("POST", path, {"title": "Other"}, user="bob")[0], 404)
+        self.assertEqual(self.s.req("POST", path, {"title": "Revised"}, user="alice")[0], 200)
+        self.assertEqual(self.s.req("GET", "/api/conversations/" + conv["id"], user="alice")[1]["title"], "Revised")
+        self.assertEqual(self.s.req("POST", path, {"title": "  "}, user="alice")[0], 400)
+
     def test_unified_state_requires_conversation_ownership(self) -> None:
         with mock.patch.dict(os.environ, {"FACTTHREAD_UNIFIED_INPUT": "on"}):
             status, conversation, _ = self.s.req("POST", "/api/conversations", {"title": "private"}, user="alice")

@@ -19,18 +19,4 @@
   try { saved = localStorage.getItem(KEY); } catch (e) { /* storage blocked */ }
   if (toggle) { setCollapsed(saved === "collapsed"); toggle.addEventListener("click", () => setCollapsed(!body.classList.contains("ft-collapsed"))); }
 
-  function hero() {
-    const mark = document.createElement("span"); mark.className = "ft-mark"; mark.setAttribute("aria-hidden", "true");
-    const name = document.createElement("div"); name.className = "ft-hero-name"; name.textContent = "FactThread";
-    const tag = document.createElement("div"); tag.className = "ft-hero-tag"; tag.textContent = "Follow the evidence.";
-    const box = document.createElement("div"); box.className = "ft-hero";
-    box.append(mark, name, tag);
-    return box;
-  }
-  const col = document.getElementById("col");
-  function ensureHero() {
-    const empty = col && col.querySelector(".empty");
-    if (empty && !empty.querySelector(".ft-hero")) empty.prepend(hero());
-  }
-  if (col) { ensureHero(); new MutationObserver(ensureHero).observe(col, { childList: true }); }
 })();

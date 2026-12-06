@@ -117,6 +117,7 @@
   <!-- brand:begin css -->
   <link rel="stylesheet" href="/static/brand/brand.css">
   <!-- brand:end css -->
+  <link rel="stylesheet" href="/static/brand/redesign.css">
 </head>
 <body>
   <nav id="side" aria-label="History">
@@ -124,10 +125,11 @@
     <div class="ft-brand"><span class="ft-mark" aria-hidden="true"></span><h1>FactThread</h1><button id="ft-collapse" type="button" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">&laquo;</button></div>
     <div class="tag">Follow the evidence.</div>
     <!-- brand:end sidebar-header -->
-    <button class="new" id="new" type="button">+ New check</button>
-    <input type="search" id="find" placeholder="Search history" aria-label="Search history">
+    <button class="new" id="new" type="button"><span aria-hidden="true">＋</span> New check</button>
+    <div class="history-search"><span aria-hidden="true">⌕</span><input type="search" id="find" placeholder="Search history" aria-label="Search history"></div>
     <ul id="history"></ul>
-    <div class="foot">History is stored on the FactThread server running on this machine (data/web/) and in this browser, and you can delete it. Claims and page excerpts are sent to the search and model services.<br>Other pages: <a href="/check">Single-claim check</a> · <a href="/article">Article check</a></div>
+    <button class="info-button" id="info" type="button" aria-haspopup="dialog">ⓘ <span>About &amp; privacy</span></button>
+    <dialog id="info-dialog"><h2>About FactThread</h2><p>History is stored on this server and in your browser. You can delete conversations. Claims and page excerpts are sent to search and model services.</p><p><a href="/check">Single-claim check</a> · <a href="/article">Article check</a></p><button id="close-info" type="button">Close</button></dialog>
   </nav>
   <div id="app">
     <header id="bar">
@@ -138,24 +140,26 @@
     <main id="thread" aria-live="polite" aria-label="Conversation"><div class="col" id="col"></div></main>
     <section id="composer" aria-label="Enter something to check">
       <form id="form">
-        <textarea id="input" rows="2" maxlength="12000" placeholder="Enter a claim, paste an article, or paste a URL" aria-label="Content to check" required></textarea>
+        <textarea id="input" rows="1" maxlength="12000" placeholder="What would you like to verify?" aria-label="Content to check" required></textarea>
         <div class="row">
-          <label for="mode" class="hint" style="flex:none">Type</label>
+          <label for="mode" class="sr-only">Type</label>
           <select id="mode" aria-label="Input type">
             <option value="auto">Auto-detect</option>
             <option value="claim">Single claim</option>
             <option value="article">Article</option>
           </select>
-          <label for="depth" class="hint" style="flex:none">Depth</label>
+          <label for="depth" class="sr-only">Depth</label>
           <select id="depth" aria-label="Check depth">
             <option value="quick">Quick</option>
             <option value="deep" selected>Deep (default)</option>
             <option value="research">Research</option>
           </select>
-          <span class="hint">Enter to send · Shift+Enter for a new line.</span>
-          <button class="primary btn" id="send" type="submit">Check</button>
+          <span class="composer-spacer"></span>
+          <button class="primary btn" id="send" type="submit" aria-label="Submit check" title="Submit check" disabled>↑</button>
         </div>
       </form>
+      <div id="suggestions" aria-label="Suggested actions"><button type="button" data-suggest="claim">✎ &nbsp; Check a claim</button><button type="button" data-suggest="article">☷ &nbsp; Verify an article</button><button type="button" data-suggest="source">↗ &nbsp; Analyze a source</button></div>
+      <div class="composer-note">FactThread can make mistakes. Check important sources.</div>
     </section>
   </div>
 <script>
@@ -192,6 +196,7 @@
   let state = load();
   for (const c of state.conversations) if (c && c.title === LEGACY_DEFAULT_TITLE) c.title = DEFAULT_TITLE;
   let current = null;
+  let submitting = false;
   const pollers = new Map();
 
   function load() {
@@ -242,9 +247,12 @@
     renderAll();
     resumeIfNeeded();
   }
-  function remove(id) {
+  async function remove(id) {
     const gone = state.conversations.find((x) => x.id === id);
-    if (gone && gone.server_id) api("/api/conversations/" + gone.server_id, undefined, "DELETE").catch(() => {});  // server history + run artifacts
+    if (gone && gone.server_id) {
+      try { await api("/api/conversations/" + gone.server_id, undefined, "DELETE"); }
+      catch (e) { alert("Could not delete conversation: " + e.message); return; }
+    }
     for (const m of (gone ? gone.messages : [])) stop(m);
     state.conversations = state.conversations.filter((x) => x.id !== id);
     save();
@@ -252,30 +260,51 @@
     if (!current) return newConversation();
     renderAll();
   }
+  async function rename(c) {
+    const name = prompt("Rename conversation", c.title);
+    if (!name || !name.trim()) return;
+    const title = name.trim().slice(0, 200);
+    try { if (c.server_id) await api("/api/conversations/" + c.server_id + "/rename", { title }); }
+    catch (e) { alert("Could not rename conversation: " + e.message); return; }
+    c.title = title; save(); renderAll();
+  }
   function renderHistory() {
     const q = $("find").value.trim().toLowerCase();
     const list = $("history");
     list.replaceChildren();
+    const groups = new Map();
+    const today = new Date(); today.setHours(0, 0, 0, 0);
     for (const c of state.conversations) {
       const hay = (c.title + " " + c.messages.map((m) => m.text || "").join(" ")).toLowerCase();
       if (q && !hay.includes(q)) continue;
-      list.append(el("li", { class: current && c.id === current.id ? "active" : "" },
-        el("button", { class: "open", type: "button", title: c.title, text: c.title, onclick: () => open(c.id) }),
-        el("button", { class: "del", type: "button", "aria-label": "Delete conversation: " + c.title, text: "✕", onclick: () => remove(c.id) })));
+      const date = new Date(c.created); date.setHours(0, 0, 0, 0);
+      const age = Math.round((today - date) / 86400000);
+      const group = age === 0 ? "Today" : age === 1 ? "Yesterday" : age >= 2 && age < 7 ? "Previous 7 Days" : "Older";
+      if (!groups.has(group)) groups.set(group, []); groups.get(group).push(c);
+    }
+    for (const group of ["Today", "Yesterday", "Previous 7 Days", "Older"]) {
+      if (!groups.has(group)) continue;
+      list.append(el("li", { class: "history-heading", text: group }));
+      for (const c of groups.get(group)) {
+        const menu = el("details", { class: "history-menu" }, el("summary", { "aria-label": "Conversation options for " + c.title, text: "⋯" }),
+          el("div", { class: "history-options" },
+            el("button", { type: "button", text: "Rename", onclick: () => rename(c) }),
+            el("button", { class: "del", type: "button", "aria-label": "Delete conversation: " + c.title, text: "Delete", onclick: () => remove(c.id) })));
+        list.append(el("li", { class: "history-item " + (current && c.id === current.id ? "active" : "") },
+          el("button", { class: "open", type: "button", title: c.title, text: c.title, onclick: () => open(c.id) }), menu));
+      }
     }
   }
 
   /* ---------- rendering ---------- */
   function renderAll() {
     renderHistory();
+    $("app").classList.toggle("is-empty", !current || !current.messages.length);
     $("title").textContent = current ? current.title : "New check";
     const col = $("col");
     col.replaceChildren();
     if (!current || !current.messages.length) {
-      col.append(el("div", { class: "empty" },
-        el("h2", { text: "Give me something to check" }),
-        el("div", { text: "A claim, an article, or an article URL. Every claim gets six answers: what it says, what the evidence is, how reliable the evidence is, whether there is contrary evidence, what is still uncertain, and why the conclusion can be trusted." }),
-        el("div", { text: "Only pages and quotes that were actually retrieved are shown. If retrieval fails, you will be told so; citations are never made up." })));
+      col.append(el("div", { class: "empty" }, el("span", { class: "ft-mark welcome-mark", "aria-label": "FactThread" }), el("h2", { text: "Follow the evidence." }), el("div", { text: "Verify claims, investigate sources, and understand the evidence behind information." })));
     }
     for (const m of (current ? current.messages : [])) col.append(renderMessage(m));
     $("thread").scrollTop = $("thread").scrollHeight;
@@ -300,9 +329,10 @@
 
   function stagesRow(stages) {
     const row = el("div", { class: "stages" });
+    const labels = { search: "Searching for evidence", fetch: "Reading sources", judge: "Evaluating evidence" };
     for (const k of ["search", "fetch", "judge"]) {
       const s = (stages || {})[k] || { status: "not_run", label: "Not started" };
-      row.append(el("span", { class: "chip " + s.status, text: STAGE_ZH[k] + ": " + s.label }));
+      if (s.status !== "not_run") row.append(el("span", { class: "chip " + s.status, text: labels[k] + " · " + s.label }));
     }
     return row;
   }
@@ -327,7 +357,10 @@
     if ((q1.components || []).length) {
       const rows = q1.components.map((c) => el("tr", {}, el("td", { text: c.id }), el("td", { text: c.text + (c.material === false ? " (not material)" : "") }),
         el("td", { text: c.kind || "" }), el("td", {}, el("span", { class: "rel-" + (c.relation || "unverified"), text: REL_EN[c.relation] || c.relation || "" }), c.consistency ? " · " + c.consistency : ""),
-        el("td", { class: "evid", text: (c.evidence_ids || []).join(", ") || "-" })));
+        el("td", { class: "evid" }, (c.evidence_ids || []).length ? c.evidence_ids.map((id) => {
+          const index = ((card.q2_evidence || {}).items || []).findIndex((item) => item.evidence_id === id);
+          return index < 0 ? el("span", { text: id }) : el("a", { href: "#evidence-" + id, text: "[" + (index + 1) + "]", title: "Inspect cited evidence" });
+        }) : "-")));
       q1b.push(el("div", { class: "note", text: "How the claim was split for checking (each part is checked against quoted evidence):" }),
         el("table", { class: "parts" }, el("tr", {}, ...["Part", "Text", "Kind", "Result", "Evidence"].map((h) => el("th", { text: h }))), ...rows));
       const val = q1.components_validation || {};
@@ -343,12 +376,12 @@
     const q2 = card.q2_evidence || { items: [], pages_read: [] };
     const q2b = [];
     if (q2.status === "retrieved_not_cited") q2b.push(el("div", { class: "note", text: "These are the passages that were read; no cited conclusion has been reached yet." }));
-    for (const it of q2.items || []) {
+    for (const [index, it] of (q2.items || []).entries()) {
       const quote = String(it.quote || "");
-      const citation = el("cite", {}, link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · Cited" : "",
+      const citation = el("cite", {}, "[" + (index + 1) + "] ", link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · Cited" : "",
         it.evidence_id ? el("span", { class: "evid", text: " · " + it.evidence_id + ((it.cited_by_units || []).length ? " → " + it.cited_by_units.join(", ") : "") }) : "");
-      if (quote.length > 800) q2b.push(el("div", {}, citation, el("details", {}, el("summary", { text: "Show full cited passage (may include unrelated page text)" }), el("blockquote", { text: quote }))));
-      else q2b.push(el("blockquote", {}, quote, citation));
+      if (quote.length > 800) q2b.push(el("div", { id: it.evidence_id ? "evidence-" + it.evidence_id : null }, citation, el("details", {}, el("summary", { text: "Show full cited passage (may include unrelated page text)" }), el("blockquote", { text: quote }))));
+      else q2b.push(el("blockquote", { id: it.evidence_id ? "evidence-" + it.evidence_id : null }, quote, citation));
     }
     if (!(q2.items || []).length) q2b.push(el("div", { class: "note", text: "No evidence passages to show." }));
     const reads = (q2.pages_read || []).map((p) => el("li", {}, link(p.url), ": " + (p.detail || p.status)));
@@ -390,6 +423,11 @@
     const meta = el("div", { class: "note", text: "Rule " + (a.rule || "-") + " · Citation check " + ({ passed: "passed", failed: "failed", not_run: "not run" }[a.audit_status] || a.audit_status) + (a.audit_l2 && a.audit_l2.status !== "not_run" ? " · Wording check " + ({ passed: "passed", flagged: "flagged", not_applicable: "not applicable" }[a.audit_l2.status] || a.audit_l2.status) : "") + (a.as_of ? " · Evidence read on " + a.as_of : "") });
     const actions = el("div", { class: "actions" },
       el("button", { type: "button", text: "Export JSON", onclick: () => download(card, "claim-card-" + (card.claim_id || "x") + ".json") }));
+    const copy = el("button", { type: "button", text: "Copy", onclick: async () => {
+      try { await navigator.clipboard.writeText(out.innerText); copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1800); }
+      catch (e) { copy.textContent = "Copy unavailable"; }
+    } });
+    actions.append(copy);
     out.append(meta, actions);
     return out;
   }
@@ -434,7 +472,7 @@
     if (v.status === "cancelled" || v.status === "interrupted") { box.append(el("div", { class: "note err", text: v.status_note || "Stopped. No conclusion was published." })); renderReuse(box, v); return; }
     if (v.answer) { renderAnswer(box, v.answer); renderReuse(box, v); renderRunActions(box, m); return; }
     if (running || (v.assessment && v.assessment.workflow_state !== "completed")) box.append(stagesRow(v.stages));
-    if (running) box.append(el("div", { class: "note", text: v.status === "cancelling" ? "Cancelling: no new search, read, or model requests will be sent." : "In progress — the progress below is the server's live status." }));
+    if (running) box.append(el("div", { class: "note", text: v.status === "cancelling" ? "Cancelling this check…" : "Checking the evidence…" }));
     if (v.can_cancel) box.append(el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Cancel this check", onclick: () => cancelJob(m) })));
     if (v.error) box.append(el("div", { class: "note err", text: v.error }));
     if (v.evidence_scope === "user_upload") box.append(el("div", { class: "note", text: "Evidence scope: only your uploaded file" + (v.upload && v.upload.filename ? " \u201c" + v.upload.filename + "\u201d" : "") + " was used." }));
@@ -485,10 +523,10 @@
     row.append(el("a", { class: "btn", href: "/api/jobs/" + m.ref + "/export?format=json&lang=en", download: "factthread-" + m.ref + ".json", text: "Export JSON" }));
     box.append(row);
   }
-  async function ensureServerConversation() {
-    if (current.server_id) return current.server_id;
-    const conv = await api("/api/conversations", { title: isDefaultTitle(current.title) ? "" : current.title });
-    current.server_id = conv.id; save();
+  async function ensureServerConversation(conversation = current) {
+    if (conversation.server_id) return conversation.server_id;
+    const conv = await api("/api/conversations", { title: isDefaultTitle(conversation.title) ? "" : conversation.title });
+    conversation.server_id = conv.id; save();
     return conv.id;
   }
   async function followup(parent, type, extra) {
@@ -577,7 +615,7 @@
   }
 
   /* ---------- actions ---------- */
-  function addMessage(msg) { msg.id = uid(); current.messages.push(msg); save(); $("col").querySelector(".empty")?.remove(); $("col").append(renderMessage(msg)); $("thread").scrollTop = $("thread").scrollHeight; return msg; }
+  function addMessage(msg) { $("app").classList.remove("is-empty"); msg.id = uid(); current.messages.push(msg); save(); $("col").querySelector(".empty")?.remove(); $("col").append(renderMessage(msg)); $("thread").scrollTop = $("thread").scrollHeight; return msg; }
   function setTitle(text) {
     if (isDefaultTitle(current.title)) { current.title = text.replace(/\s+/g, " ").slice(0, 40); $("title").textContent = current.title; renderHistory(); save(); }
   }
@@ -591,6 +629,7 @@
 
   async function submit(text, mode) {
     if (!current) newConversation();
+    const conversation = current;
     const kind = decide(text, mode);
     setTitle(text);
     addMessage({ role: "user", kind: "text", text });
@@ -600,7 +639,7 @@
         const m = addMessage({ role: "assistant", kind: "job", ref: null, claim: text });
         try {
           let view;
-          try { const sid = await ensureServerConversation(); view = (await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "msg-" + m.id, mode: $("depth").value })).run; }
+          try { const sid = await ensureServerConversation(conversation); view = (await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "msg-" + m.id, mode: $("depth").value })).run; }
           catch (e) { if (e.status && e.status !== 404) throw e; view = await api("/api/jobs", { claim: text, mode: $("depth").value }); }
           m.ref = view.id; m.view = view; refresh(m); watchJob(m);
         }
@@ -614,24 +653,24 @@
           try { fetched = await api("/api/fetch-article", { url: text }); }
           catch (e) {
             m.error = "Could not fetch the article text: " + ((e.data && e.data.error) || e.message); refresh(m);
-            try { const sid = await ensureServerConversation(); await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "article-error-" + m.id, article_error: m.error }); }
+            try { const sid = await ensureServerConversation(conversation); await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "article-error-" + m.id, article_error: m.error }); }
             catch (_) { m.error += " This failure could not be saved to conversation history."; refresh(m); }
             return;
           }
           body = fetched.text; source = fetched.final_url || text;
           m.source = source;
-          const note = addMessage({ role: "assistant", kind: "note", text: "Fetched \u201c" + (fetched.title || "Untitled") + "\u201d, " + fetched.paragraph_count + " paragraph(s)" + (fetched.truncated ? " (too long; truncated at a paragraph boundary)" : "") + ". The text was extracted as-is, not rewritten." });
-          current.messages.splice(current.messages.indexOf(note), 1); current.messages.splice(current.messages.indexOf(m), 0, note);
+          const note = { id: uid(), role: "assistant", kind: "note", text: "Fetched \u201c" + (fetched.title || "Untitled") + "\u201d, " + fetched.paragraph_count + " paragraph(s)" + (fetched.truncated ? " (too long; truncated at a paragraph boundary)" : "") + ". The text was extracted as-is, not rewritten." };
+          conversation.messages.splice(conversation.messages.indexOf(m), 0, note); save();
         }
         try {
-          const sid = await ensureServerConversation();
+          const sid = await ensureServerConversation(conversation);
           const result = await api("/api/conversations/" + sid + "/messages", { text, idempotency_key: "article-" + m.id,
             article: source ? { text: body, article_source_url: source } : { text: body } });
           const view = result.article;
-          m.ref = view.id; m.view = view; renderAll(); pollArticle(m);
+          m.ref = view.id; m.view = view; if (current === conversation) renderAll(); else save(); pollArticle(m);
         } catch (e) { m.error = e.message; refresh(m); }
       }
-    } finally { $("send").disabled = false; }
+    } finally { submitting = false; $("send").disabled = !$("input").value.trim(); $("send").classList.remove("busy"); }
   }
 
   function pollJob(m) {
@@ -673,17 +712,35 @@
   /* ---------- wiring ---------- */
   $("form").addEventListener("submit", (e) => {
     e.preventDefault();
+    if (submitting) return;
     const text = $("input").value.trim();
     if (!text) return;
-    $("input").value = "";
+    submitting = true;
+    $("input").value = ""; $("input").style.height = "auto"; $("send").classList.add("busy");
     submit(text, $("mode").value);
   });
   $("input").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !submitting) { e.preventDefault(); $("form").requestSubmit(); }
   });
+  for (const id of ["mode", "depth"]) {
+    const select = $(id); select.classList.add("sr-only");
+    const menu = el("details", { class: "picker" });
+    const summary = el("summary", { "aria-label": select.getAttribute("aria-label") });
+    const options = el("div", { class: "picker-options" });
+    function update() { summary.textContent = select.selectedOptions[0].textContent + " ▾"; for (const b of options.querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.value === select.value)); }
+    for (const option of select.options) { const b=el("button", { type: "button", role: "menuitemradio", "data-value": option.value, text: option.textContent, onclick: () => { select.value=option.value; select.dispatchEvent(new Event("change")); menu.open=false; summary.focus(); } }); options.append(b); }
+    options.setAttribute("role", "menu"); menu.append(summary, options); select.after(menu); select.addEventListener("change", update); update();
+    document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.open=false; });
+    menu.addEventListener("keydown", (e) => { if(e.key === "Escape") { menu.open=false; summary.focus(); } });
+  }
+  $("input").addEventListener("input", () => { const input = $("input"); input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 220) + "px"; $("send").disabled = submitting || !input.value.trim(); });
+  document.querySelectorAll("[data-suggest]").forEach(b => b.addEventListener("click", () => { const kind=b.dataset.suggest; $("mode").value = kind === "claim" ? "claim" : "article"; $("mode").dispatchEvent(new Event("change")); $("input").placeholder = kind === "source" ? "Paste a source URL to check…" : kind === "article" ? "Paste an article or share a link…" : "Enter a claim to check…"; $("input").focus(); }));
+  $("info").addEventListener("click", () => $("info-dialog").showModal());
+  $("close-info").addEventListener("click", () => $("info-dialog").close());
   $("new").addEventListener("click", () => { document.body.classList.remove("open"); newConversation(); });
   $("find").addEventListener("input", renderHistory);
   $("menu").addEventListener("click", () => document.body.classList.toggle("open"));
+  $("ft-collapse").addEventListener("click", (e) => { if (window.matchMedia("(max-width: 760px)").matches) { e.stopImmediatePropagation(); document.body.classList.remove("open"); $("menu").focus(); } });
   $("theme").addEventListener("click", () => {
     const dark = document.documentElement.dataset.theme !== "dark";
     document.documentElement.dataset.theme = dark ? "dark" : "light";

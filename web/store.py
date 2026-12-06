@@ -183,6 +183,9 @@ class Store:
         else:
             self._exec("UPDATE conversations SET updated_at = ? WHERE id = ?", (now(), conversation_id))
 
+    def rename_conversation(self, conversation_id: str, title: str) -> None:
+        self._exec("UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?", (title[:200], now(), conversation_id))
+
     def delete_conversation(self, conversation_id: str) -> list[dict[str, Any]]:
         """Delete the conversation, its messages and every run made in it. Returns the deleted runs."""
         with self._lock:
