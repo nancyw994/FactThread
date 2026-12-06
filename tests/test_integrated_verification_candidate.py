@@ -282,6 +282,28 @@ def rows_for(sources, spans_text, claim, plan=None):
 
 
 class PropositionAndSufficiencyTests(NoNetworkTestCase):
+    def test_extended_scope_dimensions_are_grounded_and_materiality_is_diagnostic(self):
+        claim = "After 12 weeks the treatment reduced blood pressure in adults."
+        quote = "After 12 weeks the treatment reduced blood pressure in adults."
+        eid = "ev_1111111111111111"
+        unit = {"text": claim, "evidence_ids": [eid], "consistency": "exact"}
+        spans = [{"evidence_id": eid, "source_id": "s", "quote": quote}]
+        base = {"claim_quote": "12 weeks", "evidence_id": eid, "evidence_quote": "12 weeks"}
+        rows = rows_for([("s", "https://example.gov/study", False)], {"s": quote}, claim)
+        for dimension in C.STUDY_SCOPE_DIMENSIONS:
+            for relation in ("same", "different", "unclear"):
+                check = {**base, "dimension": dimension, "relation": relation, "materiality": "non_material"}
+                result = C.validate_study_scope_checks([check], unit, spans)
+                self.assertEqual(result["status"], "grounded")
+                self.assertEqual(result["checks"][0]["materiality"], "non_material")
+                suff = C.sufficiency(rows, {"s"}, proposition="fact", unit={**unit, "study_scope_checks": result})
+                self.assertEqual(suff["sufficient"], relation == "same")
+        for invalid in (None, [], "important"):
+            result = C.validate_study_scope_checks([{**base, "dimension": "time", "relation": "same", "materiality": invalid}], unit, spans)
+            self.assertEqual(result["status"], "invalid")
+        legacy = C.validate_study_scope_checks([{**base, "dimension": "time", "relation": "same"}], unit, spans)
+        self.assertEqual(legacy["checks"][0]["materiality"], "unknown")
+
     def test_study_scope_checks_must_be_grounded_and_mismatch_blocks_decisive_result(self):
         quote = "In mice, the treatment reduced inflammation."
         claim = "In humans, the treatment reduced inflammation."

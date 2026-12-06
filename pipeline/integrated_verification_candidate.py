@@ -1087,6 +1087,11 @@ def parse_units(raw: str | None, spans: list[dict[str, Any]], verdict: str | Non
     return out
 
 
+STUDY_SCOPE_DIMENSIONS = frozenset({"subject", "condition", "comparator", "outcome", "measurement", "time",
+                                    "environment", "study_design", "quantifier", "attribution", "causality",
+                                    "generalization"})
+
+
 def validate_study_scope_checks(raw: Any, unit: Mapping[str, Any], spans: list[dict[str, Any]]) -> dict[str, Any]:
     """Validate source grounding, not the correctness of the model's semantic comparisons."""
     if not isinstance(raw, list) or len(raw) > 12:
@@ -1098,17 +1103,19 @@ def validate_study_scope_checks(raw: Any, unit: Mapping[str, Any], spans: list[d
             return {"status": "invalid", "checks": []}
         dimension, relation = item.get("dimension"), item.get("relation")
         cq, eq, eid = item.get("claim_quote"), item.get("evidence_quote"), item.get("evidence_id")
-        if (not isinstance(dimension, str) or dimension not in {"subject", "condition", "outcome"}
+        materiality = item.get("materiality", "unknown")
+        if (not isinstance(dimension, str) or dimension not in STUDY_SCOPE_DIMENSIONS
                 or not isinstance(relation, str) or relation not in {"same", "different", "unclear"}
+                or not isinstance(materiality, str) or materiality not in {"material", "non_material", "unknown"}
                 or not isinstance(cq, str) or not cq.strip() or len(cq) > 500 or cq not in str(unit.get("text") or "")
                 or not isinstance(eq, str) or not eq.strip() or len(eq) > 500
                 or not isinstance(eid, str) or eid not in (unit.get("evidence_ids") or []) or eid not in by_id
                 or eq not in str(by_id[eid].get("quote") or "")):
             return {"status": "invalid", "checks": []}
-        checks.append({"dimension": dimension, "relation": relation, "claim_quote": cq,
+        checks.append({"dimension": dimension, "relation": relation, "materiality": materiality, "claim_quote": cq,
                        "evidence_quote": eq, "evidence_id": eid})
     return {"status": "grounded" if checks else "not_provided", "checks": checks,
-            "note": "Exact quotations were checked; the model's comparison was not independently validated."}
+            "note": "Exact quotations were checked; the model's comparison and materiality were not independently validated."}
 
 
 def _unread_bibliography(text: str) -> bool:
@@ -1181,10 +1188,13 @@ def judge(claim_id: str, claim: str, rd: Mapping[str, Any], complete: Callable[[
         return {"status": "not_available", "reason": "no judge adapter; no semantic judgment invented"}
     if any(scholarly_document_key(s.get("url")) for s in rd.get("sources") or []):
         guidance_text += ("\nFor research evidence, optionally add study_scope_checks to each verification unit. "
-                          "Each item has dimension (subject, condition, outcome), relation (same, different, unclear), "
+                          "Each item has dimension (subject, condition, comparator, outcome, measurement, time, "
+                          "environment, study_design, quantifier, attribution, causality, generalization), "
+                          "relation (same, different, unclear), optional materiality (material, non_material, unknown), "
                           "claim_quote copied exactly from that unit, evidence_id from that unit's citations, and "
                           "evidence_quote copied exactly from that evidence. Do not guess missing scope; omit a check "
-                          "when no exact text is available. A study observation does not automatically establish a "
+                          "when no exact text is available; don't invent missing dimensions. Materiality is diagnostic "
+                          "only and cannot override a scope difference. A study observation does not automatically establish a "
                           "broader claim. These comparisons are model assessments, not independent verification.")
     guided = GuidedComplete(complete, guidance_text, EvidenceAliases(rd["spans"]))
     row = er._row(claim_id, claim, rd)
