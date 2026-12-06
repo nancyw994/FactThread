@@ -173,6 +173,21 @@ class TextLayerTests(unittest.TestCase):
         self.assertFalse(loc["located"])
         self.assertEqual(loc["pages"], [])
 
+    def test_edited_document_does_not_guess_between_duplicate_passages(self):
+        text = "Repeated sentence. Other content. Repeated sentence."
+        doc = {"text": text, "kind": "pdf", "pages": [
+            {"page": 1, "method": "text_layer", "char_start": 0, "char_end": len(text), "line_boxes": []}
+        ]}
+        edited = "New introduction. " + text
+        start = edited.index("Repeated sentence.")
+        result = ing.locate(doc, edited, [[start, start + len("Repeated sentence.")]])
+        self.assertFalse(result["located"])
+        self.assertEqual(result["pages"], [])
+        unique = edited.index("Other content.")
+        mixed = ing.locate(doc, edited, [[unique, unique + len("Other content.")], [start, start + len("Repeated sentence.")]])
+        self.assertFalse(mixed["located"])
+        self.assertEqual(mixed["pages"], [])
+
     def test_truncation_is_reported_not_silent(self):
         out = ing.ingest(fixture("text_two_pages.pdf"), "f.pdf", ocr_engine=None, max_chars=150)
         self.assertTrue(out["ok"])

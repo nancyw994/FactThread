@@ -203,6 +203,8 @@
   let attachment = null;
   let attachmentBusy = false;
   let attachmentVersion = 0;
+  // Original file bytes stay in this browser session only, never in saved history.
+  const localOriginals = new Map();
   const pollers = new Map();
 
   function load() {
@@ -259,7 +261,7 @@
       try { await api("/api/conversations/" + gone.server_id, undefined, "DELETE"); }
       catch (e) { alert("Could not delete conversation: " + e.message); return; }
     }
-    for (const m of (gone ? gone.messages : [])) stop(m);
+    for (const m of (gone ? gone.messages : [])) { stop(m); const original = localOriginals.get(m.id); if (original) { URL.revokeObjectURL(original.url); localOriginals.delete(m.id); } }
     state.conversations = state.conversations.filter((x) => x.id !== id);
     save();
     if (current && current.id === id) current = state.conversations[0] || null;
@@ -365,7 +367,14 @@
         el("td", { text: c.kind || "" }), el("td", {}, el("span", { class: "rel-" + (c.relation || "unverified"), text: REL_EN[c.relation] || c.relation || "" }), c.consistency ? " · " + c.consistency : ""),
         el("td", { class: "evid" }, (c.evidence_ids || []).length ? c.evidence_ids.map((id) => {
           const index = ((card.q2_evidence || {}).items || []).findIndex((item) => item.evidence_id === id);
-          return index < 0 ? el("span", { text: id }) : el("a", { href: "#evidence-" + id, text: "[" + (index + 1) + "]", title: "Inspect cited evidence" });
+          return index < 0 ? el("span", { text: id }) : el("a", { href: "#evidence-" + id, text: "[" + (index + 1) + "]", title: "Inspect cited evidence", onclick: (event) => {
+            event.preventDefault();
+            const target = [...out.querySelectorAll("[data-evidence-id]")].find((node) => node.dataset.evidenceId === id);
+            if (!target) return;
+            for (let parent = target.parentElement; parent && parent !== out; parent = parent.parentElement) if (parent.tagName === "DETAILS") parent.open = true;
+            const passage = target.querySelector("details"); if (passage) passage.open = true;
+            target.scrollIntoView({ block: "center", behavior: "smooth" }); target.focus();
+          } });
         }) : "-")));
       q1b.push(el("div", { class: "note", text: "How the claim was split for checking (each part is checked against quoted evidence):" }),
         el("table", { class: "parts" }, el("tr", {}, ...["Part", "Text", "Kind", "Result", "Evidence"].map((h) => el("th", { text: h }))), ...rows));
@@ -386,8 +395,8 @@
       const quote = String(it.quote || "");
       const citation = el("cite", {}, "[" + (index + 1) + "] ", link(it.url, it.title || it.url), " · " + (it.role_label || ""), it.cited ? " · Cited" : "",
         it.evidence_id ? el("span", { class: "evid", text: " · " + it.evidence_id + ((it.cited_by_units || []).length ? " → " + it.cited_by_units.join(", ") : "") }) : "");
-      if (quote.length > 800) q2b.push(el("div", { id: it.evidence_id ? "evidence-" + it.evidence_id : null }, citation, el("details", {}, el("summary", { text: "Show full cited passage (may include unrelated page text)" }), el("blockquote", { text: quote }))));
-      else q2b.push(el("blockquote", { id: it.evidence_id ? "evidence-" + it.evidence_id : null }, quote, citation));
+      if (quote.length > 800) q2b.push(el("div", { "data-evidence-id": it.evidence_id || null, tabindex: "-1" }, citation, el("details", {}, el("summary", { text: "Show full cited passage (may include unrelated page text)" }), el("blockquote", { text: quote }))));
+      else q2b.push(el("blockquote", { "data-evidence-id": it.evidence_id || null, tabindex: "-1" }, quote, citation));
     }
     if (!(q2.items || []).length) q2b.push(el("div", { class: "note", text: "No evidence passages to show." }));
     const reads = (q2.pages_read || []).map((p) => el("li", {}, link(p.url), ": " + (p.detail || p.status)));
@@ -624,7 +633,8 @@
       const claimLabel = el("label", { for: m.id + "-" + c.id }, c.normalized_claim || c.source_quote, el("span", { class: "why", text: (c.fact_type_label || c.fact_type) + state + (pages.length ? " · Page " + pages.join(", ") : "") + ((c.missing_context || []).length ? " · ⚠ " + c.missing_context.join("; ") : "") }));
       const passageLabel = loc.located === false ? "Reviewed text (not located in source)" : loc.ocr ? "Extracted OCR passage" : "Source passage";
       const passage = c.source_quote ? el("details", {}, el("summary", { text: passageLabel }), el("blockquote", { text: c.source_quote })) : null;
-      list.append(el("li", { class: skip ? "skip" : "" }, box2, el("div", {}, claimLabel, passage)));
+      const goToPage = pages.length && v.source_text_matches_document ? el("button", { type: "button", class: "btn", text: "Go to page " + pages[0], onclick: () => { m.xrayOpen = true; m.xrayPage = pages[0]; save(); refresh(m); } }) : null;
+      list.append(el("li", { class: skip ? "skip" : "" }, box2, el("div", {}, claimLabel, passage, goToPage)));
     }
     box.append(list, el("label", {}, "Verification scope: ", scope));
     updateButton();
@@ -641,9 +651,11 @@
     const results = new Map((view.claims || []).map((c) => [c.candidate_id, c]));
     const resultOf = (id) => {
       const result = results.get(id), a = result && result.assessment;
-      return a && a.workflow_state === "completed" && ["supported", "refuted", "insufficient_evidence"].includes(a.label) ? a.label : "not_checked";
+      if (!result) return "not_checked";
+      if (a && a.workflow_state === "completed" && ["supported", "refuted", "insufficient_evidence"].includes(a.label)) return a.label;
+      return view.status === "running" ? "in_progress" : "not_completed";
     };
-    const statusLabel = { supported: "Supported", refuted: "Refuted", insufficient_evidence: "Insufficient evidence", not_checked: "Not checked" };
+    const statusLabel = { supported: "Supported", refuted: "Refuted", insufficient_evidence: "Insufficient evidence", not_checked: "Not checked", in_progress: "In progress", not_completed: "Not completed" };
     const ranges = [];
     for (const c of candidates) {
       if (c.source_locator && c.source_locator.located === false) continue;
@@ -656,50 +668,144 @@
       }
     }
     const panel = el("section", { class: "xray", "aria-label": "Information X-Ray reading view" });
-    panel.append(el("h3", { text: "Information X-Ray" }), el("p", { class: "note", text: view.source_document ? "Extracted text only. The original file is not retained for this view; OCR may contain errors." : view.article_source_url ? "Extracted source text, not the original live page." : "Text as submitted for analysis." }));
-    const filter = el("select", { "aria-label": "Filter claim highlights" }, ...[["all", "All claims"], ["not_checked", "Not checked"], ["supported", "Supported"], ["refuted", "Refuted"], ["insufficient_evidence", "Insufficient evidence"], ["original", "Original text"]].map(([value, text]) => el("option", { value, text })));
+    const original = localOriginals.get(m.id);
+    panel.append(el("h3", { text: "Information X-Ray" }), el("p", { class: "note", text: view.source_document ? (original ? "The original is available only in this browser session; extracted text may contain OCR errors." : "Extracted text only. The original file is not retained for this view; OCR may contain errors.") : view.article_source_url ? "Extracted source text, not the original live page." : "Text as submitted for analysis." }));
+    if (original && original.kind === "image") {
+      const img = el("img", { class: "xray-original-image", src: original.url, alt: "Original uploaded image" });
+      const stage = el("div", { class: "xray-image-stage", style: "width:" + (m.xrayZoom || 100) + "%" }, img);
+      let boxes = 0;
+      if (view.source_text_matches_document) for (const c of candidates) {
+        const loc = c.source_locator || {};
+        if (!loc.located || !loc.ocr || !ranges.some((r) => r.claim.id === c.id)) continue;
+        for (const page of loc.pages || []) for (const rect of page.boxes || []) {
+          if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) continue;
+          const [x, y, w, h] = rect;
+          if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1.001 || y + h > 1.001) continue;
+          boxes++;
+          stage.append(el("button", { type: "button", class: "xray-ocr-box" + (m.xraySelected === c.id ? " selected" : ""), style: `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`, "aria-label": "Inspect OCR claim: " + c.source_quote, title: "Inspect OCR claim", onclick: () => { m.xraySelected = c.id; m.xrayLayout = "split"; m.xrayInspectorHidden = false; m.xrayImageOpen = true; save(); refresh(m); } }));
+        }
+      }
+      const zoom = el("input", { type: "range", min: "50", max: "200", step: "10", value: String(m.xrayZoom || 100), "aria-label": "Image zoom" });
+      zoom.addEventListener("input", () => { m.xrayZoom = Number(zoom.value); stage.style.width = m.xrayZoom + "%"; });
+      zoom.addEventListener("change", save);
+      const originalView = el("details", m.xrayImageOpen ? { open: true } : {}, el("summary", { text: "View original image (this session)" }), el("p", { class: "note", text: "OCR does not establish image authenticity. " + (boxes ? "Highlighted regions come from OCR and may be inaccurate." : "No reliable OCR region is available for these claims.") }), el("label", {}, "Zoom ", zoom), el("div", { class: "xray-image-scroll" }, stage));
+      originalView.addEventListener("toggle", () => { m.xrayImageOpen = originalView.open; save(); });
+      panel.append(originalView);
+    }
+    if (original && original.kind === "pdf") {
+      const page = el("input", { type: "number", min: "1", max: String((view.source_document || {}).page_count || 1), value: "1", "aria-label": "PDF page" });
+      panel.append(el("div", { class: "actions" }, page, el("button", { type: "button", text: "Open original PDF (this session)", onclick: () => {
+        const n = Math.max(1, Math.min(Number(page.max) || 1, Math.trunc(Number(page.value) || 1)));
+        window.open(original.url + "#page=" + n, "_blank", "noopener,noreferrer");
+      } })));
+    }
+    const filter = el("select", { "aria-label": "Filter claim highlights" }, ...[["all", "All claims"], ["not_checked", "Not checked"], ["in_progress", "In progress"], ["not_completed", "Not completed"], ["supported", "Supported"], ["refuted", "Refuted"], ["insufficient_evidence", "Insufficient evidence"], ["original", "Original text"]].map(([value, text]) => el("option", { value, text })));
     filter.value = m.xrayFilter || "all";
     filter.addEventListener("change", () => { m.xrayFilter = filter.value; save(); refresh(m); });
     panel.append(filter);
-    const workspace = el("div", { class: "xray-workspace" });
+    const controls = el("div", { class: "xray-controls" });
+    const setLayout = (layout) => { m.xrayLayout = layout; m.xrayScroll = reader.scrollTop; save(); refresh(m); };
+    controls.append(el("button", { type: "button", text: "Chat", onclick: () => { m.xrayOpen = false; save(); refresh(m); } }),
+      el("button", { type: "button", text: "Reading", "aria-pressed": m.xrayLayout === "reading", onclick: () => setLayout("reading") }),
+      el("button", { type: "button", text: "Split", "aria-pressed": m.xrayLayout !== "reading", onclick: () => setLayout("split") }));
+    panel.append(controls);
+    const workspace = el("div", { class: "xray-workspace" + (m.xrayLayout === "reading" ? " reading" : "") });
     const reader = el("div", { class: "xray-reader", tabindex: "0", "aria-label": "Source text" });
     const shown = m.xrayFilter === "original" ? [] : ranges.filter((r) => !m.xrayFilter || m.xrayFilter === "all" || resultOf(r.claim.id) === m.xrayFilter);
-    const breaks = [...new Set([0, codepoints.length, ...shown.flatMap((r) => [r.start, r.end])])].sort((a, b) => a - b);
+    const pageStarts = view.source_text_matches_document ? ((view.source_document || {}).pages || []).filter((p) => Number.isInteger(p.char_start) && p.char_start >= 0 && p.char_start < codepoints.length) : [];
+    const breaks = [...new Set([0, codepoints.length, ...shown.flatMap((r) => [r.start, r.end]), ...pageStarts.map((p) => p.char_start)])].sort((a, b) => a - b);
     for (let i = 0; i < breaks.length - 1; i++) {
       const start = breaks[i], end = breaks[i + 1], text = codepoints.slice(start, end).join("");
+      for (const page of pageStarts.filter((p) => p.char_start === start)) reader.append(el("span", { "data-page": String(page.page), "data-label": "Page " + page.page, class: "xray-page-marker", "aria-label": "Page " + page.page }));
       const active = shown.filter((r) => r.start <= start && r.end >= end);
       if (!active.length) { reader.append(document.createTextNode(text)); continue; }
       const claim = active[0].claim, state = resultOf(claim.id);
-      reader.append(el("button", { type: "button", class: "xray-highlight " + state + (m.xraySelected === claim.id ? " selected" : ""), "data-claim": claim.id, "aria-label": statusLabel[state] + ": " + claim.source_quote, title: statusLabel[state] + (active.length > 1 ? " · overlapping claims; use claim list to select" : ""), text, onclick: () => { m.xraySelected = claim.id; m.xrayScroll = reader.scrollTop; save(); refresh(m); } }));
+      reader.append(el("button", { type: "button", class: "xray-highlight " + state + (m.xraySelected === claim.id ? " selected" : ""), "data-claim": claim.id, "aria-label": statusLabel[state] + ": " + claim.source_quote, title: statusLabel[state] + (active.length > 1 ? " · overlapping claims; use claim list to select" : ""), text, onclick: () => { m.xraySelected = claim.id; m.xrayLayout = "split"; m.xrayInspectorHidden = false; m.xrayScroll = reader.scrollTop; save(); refresh(m); } }));
     }
     reader.addEventListener("scroll", () => { m.xrayScroll = reader.scrollTop; });
-    const inspector = el("aside", { class: "xray-inspector", "aria-label": "Claim inspector" });
+    const inspector = el("aside", { class: "xray-inspector" + (m.xrayInspectorHidden ? " closed" : "") + (m.xraySelected ? " has-selection" : ""), "aria-label": "Claim inspector" });
     const selector = el("select", { "aria-label": "Select claim" }, el("option", { value: "", text: "Select a claim" }), ...candidates.map((c) => el("option", { value: c.id, text: c.normalized_claim || c.source_quote })));
     selector.value = m.xraySelected || "";
-    selector.addEventListener("change", () => { m.xraySelected = selector.value; m.xrayScroll = reader.scrollTop; m.xrayNavigate = true; save(); refresh(m); });
-    inspector.append(el("h4", { text: "Claim inspector" }), selector);
+    selector.addEventListener("change", () => { m.xraySelected = selector.value; m.xrayScroll = reader.scrollTop; m.xrayFilter = "all"; m.xrayNavigate = true; save(); refresh(m); });
+    inspector.append(el("div", { class: "xray-inspector-heading" }, el("h4", { text: "Claim inspector" }), el("button", { type: "button", text: "Close", onclick: () => { m.xrayInspectorHidden = true; save(); refresh(m); } })), selector);
     const selected = candidates.find((c) => c.id === m.xraySelected);
     if (selected) {
       const state = resultOf(selected.id), result = results.get(selected.id), loc = selected.source_locator || {};
       inspector.append(el("p", { text: selected.source_quote }), el("p", { class: "note", text: "Status: " + statusLabel[state] + (loc.label ? " · " + loc.label : "") }));
       if (!ranges.some((r) => r.claim.id === selected.id)) inspector.append(el("p", { class: "note", text: "Location unavailable in the original source." }));
       if (selected.normalized_claim && selected.normalized_claim !== selected.source_quote) inspector.append(el("p", { class: "note", text: "Claim: " + selected.normalized_claim }));
-      if (result && state !== "not_checked") inspector.append(renderCard(result));
+      if (ranges.some((r) => r.claim.id === selected.id)) inspector.append(el("button", { type: "button", class: "btn", text: "Go to source", onclick: () => { m.xrayFilter = "all"; m.xrayNavigate = true; m.xrayInspectorHidden = true; save(); refresh(m); } }));
+      const copy = async (value, button) => { try { await navigator.clipboard.writeText(value); button.textContent = "Copied"; } catch (_) { button.textContent = "Copy unavailable"; } };
+      const copyClaim = el("button", { type: "button", class: "btn", text: "Copy claim", onclick: () => copy(selected.source_quote, copyClaim) });
+      inspector.append(copyClaim);
+      if (result && ["supported", "refuted", "insufficient_evidence"].includes(state)) {
+        const evidence = (((result.card || {}).q2_evidence || {}).items || []);
+        if (evidence.length) {
+          const section = el("section", { class: "xray-evidence", "aria-label": "Evidence" }, el("h4", { text: "Evidence" }), el("p", { class: "note", text: "The relationship of each passage is not separately validated." }));
+          for (const item of evidence) {
+            let domain = ""; try { domain = new URL(item.url).hostname; } catch (_) { /* no valid source URL */ }
+            const metadata = [item.role_label, item.evidence_id, item.author, item.published_at].filter(Boolean).join(" · ");
+            const quote = String(item.quote || "");
+            const itemCopy = el("button", { type: "button", class: "btn", text: "Copy evidence", onclick: () => copy(quote, itemCopy) });
+            section.append(el("article", { class: "xray-evidence-item" }, link(item.url, item.title || domain || "Source unavailable"), el("div", { class: "note", text: [domain, metadata].filter(Boolean).join(" · ") }), el("details", {}, el("summary", { text: "Show quotation" }), el("blockquote", { text: quote })), itemCopy));
+          }
+          inspector.append(section);
+        } else inspector.append(el("p", { class: "note", text: "No evidence passages are available for this claim." }));
+        inspector.append(renderCard(result));
+      }
       else {
-        inspector.append(el("p", { class: "note", text: "No completed verification is available." }));
-        if (!NOT_CHECKED.has(selected.fact_type) && view.status !== "running") inspector.append(el("button", { type: "button", class: "btn", text: "Verify claim", onclick: () => { m.selected = [selected.id]; save(); checkSelected(m); } }));
+        inspector.append(el("p", { class: "note", text: state === "in_progress" ? "Verification is in progress." : state === "not_completed" ? "Verification did not complete; no verdict was published." : "No completed verification is available." }));
+        if (result && result.state) inspector.append(renderState(result.state));
+        if (state === "not_checked" && !NOT_CHECKED.has(selected.fact_type) && view.status !== "running") inspector.append(el("button", { type: "button", class: "btn", text: "Verify claim", onclick: () => { m.selected = [selected.id]; save(); checkSelected(m); } }));
       }
       const index = candidates.findIndex((c) => c.id === selected.id);
-      const move = (step) => { const next = candidates[index + step]; if (!next) return; m.xraySelected = next.id; m.xrayNavigate = true; save(); refresh(m); };
+      const move = (step) => { const next = candidates[index + step]; if (!next) return; m.xraySelected = next.id; m.xrayFilter = "all"; m.xrayNavigate = true; save(); refresh(m); };
       inspector.append(el("div", { class: "actions" }, el("button", { type: "button", text: "Previous claim", disabled: index === 0, onclick: () => move(-1) }), el("button", { type: "button", text: "Next claim", disabled: index === candidates.length - 1, onclick: () => move(1) })));
     }
+    const resize = el("input", { type: "range", min: "220", max: "520", step: "10", value: String(m.xrayWidth || 300), "aria-label": "Inspector width" });
+    resize.addEventListener("input", () => { m.xrayWidth = Number(resize.value); workspace.style.setProperty("--inspector-width", m.xrayWidth + "px"); });
+    resize.addEventListener("change", save);
+    workspace.style.setProperty("--inspector-width", (m.xrayWidth || 300) + "px");
+    controls.append(el("label", { class: "xray-resize" }, "Inspector width ", resize));
+    if (view.source_document && view.source_document.kind === "pdf") {
+      if (pageStarts.length) {
+        const pages = el("select", { "aria-label": "Go to document page" }, el("option", { value: "", text: "Go to page" }), ...pageStarts.map((p) => el("option", { value: String(p.page), text: "Page " + p.page })));
+        pages.addEventListener("change", () => { const marker = [...reader.querySelectorAll("[data-page]")].find((n) => n.dataset.page === pages.value); if (marker) { reader.scrollTop += marker.getBoundingClientRect().top - reader.getBoundingClientRect().top; m.xrayScroll = reader.scrollTop; save(); } });
+        controls.append(pages);
+      } else controls.append(el("span", { class: "note", text: "Page navigation unavailable for edited or unlocated text." }));
+    }
+    if (m.xrayInspectorHidden) controls.append(el("button", { type: "button", text: "Open inspector", onclick: () => { m.xrayInspectorHidden = false; m.xrayLayout = "split"; save(); refresh(m); } }));
+    const selectionButton = el("button", { type: "button", class: "btn", text: "Verify selection", title: "Starts a separate claim check; this document is not automatically used as evidence.", disabled: true });
+    let selectionText = "";
+    const updateSelection = () => {
+      const selection = window.getSelection(); selectionText = "";
+      if (selection && selection.rangeCount && !selection.isCollapsed) {
+        const range = selection.getRangeAt(0);
+        if (reader.contains(range.startContainer) && reader.contains(range.endContainer)) {
+          const before = range.cloneRange(); before.selectNodeContents(reader); before.setEnd(range.startContainer, range.startOffset);
+          const start = Array.from(before.toString()).length, text = range.toString();
+          if (text.trim() && codepoints.slice(start, start + Array.from(text).length).join("") === text) selectionText = text;
+        }
+      }
+      selectionButton.disabled = !selectionText || submitting;
+    };
+    reader.addEventListener("mouseup", updateSelection); reader.addEventListener("keyup", updateSelection);
+    selectionButton.addEventListener("click", () => { if (!selectionText || submitting) return; const text = selectionText; selectionText = ""; submitting = true; submit(text, "claim"); });
+    controls.append(selectionButton);
     workspace.append(reader, inspector); panel.append(workspace);
     queueMicrotask(() => {
       reader.scrollTop = m.xrayScroll || 0;
       if (m.xrayNavigate) {
         const target = [...reader.querySelectorAll("[data-claim]")].find((node) => node.dataset.claim === m.xraySelected);
         if (target) reader.scrollTop += target.getBoundingClientRect().top - reader.getBoundingClientRect().top - 20;
+        reader.scrollIntoView({ block: "nearest" });
         m.xrayNavigate = false;
+      }
+      if (m.xrayPage != null) {
+        const marker = [...reader.querySelectorAll("[data-page]")].find((node) => node.dataset.page === String(m.xrayPage));
+        if (marker) reader.scrollTop += marker.getBoundingClientRect().top - reader.getBoundingClientRect().top;
+        reader.scrollIntoView({ block: "nearest" });
+        m.xrayPage = null;
       }
     });
     if (view.article_source_url) panel.append(link(view.article_source_url, "Open original source"));
@@ -738,6 +844,7 @@
         catch (e) { m.error = e.message; refresh(m); }
       } else {
         const m = addMessage({ role: "assistant", kind: "article", ref: null, source: null, mode: $("depth").value });
+        if (documentAttachment && documentAttachment.previewUrl) localOriginals.set(m.id, { url: documentAttachment.previewUrl, kind: documentAttachment.kind });
         let body = text, source = null;
         if (kind === "url") {
           m.pending = "fetch"; refresh(m);
@@ -759,7 +866,7 @@
           const result = await api("/api/conversations/" + sid + "/messages", { text: documentAttachment ? "Document: " + documentAttachment.name : text, idempotency_key: "article-" + m.id,
             article: documentAttachment ? { text: body, upload_id: documentAttachment.id } : source ? { text: body, article_source_url: source } : { text: body } });
           const view = result.article;
-          m.ref = view.id; m.view = view; if (current === conversation) renderAll(); else save(); pollArticle(m);
+          m.ref = view.id; m.view = view; m.xrayOpen = true; if (current === conversation) renderAll(); else save(); pollArticle(m);
         } catch (e) { m.error = e.message; refresh(m); }
       }
     } finally { submitting = false; $("send").disabled = !$("input").value.trim(); $("send").classList.remove("busy"); }
@@ -809,7 +916,6 @@
     if (!text) return;
     submitting = true;
     const documentAttachment = attachment;
-    if (documentAttachment && documentAttachment.previewUrl) URL.revokeObjectURL(documentAttachment.previewUrl);
     attachment = null; $("attachment-file").value = ""; $("attachment-preview").hidden = true; $("attachment-preview").replaceChildren();
     $("input").value = ""; $("input").placeholder = "What would you like to verify?"; $("input").style.height = "auto"; $("send").classList.add("busy");
     submit(text, $("mode").value, documentAttachment);
@@ -847,11 +953,13 @@
       if (version !== attachmentVersion) return;
       if (!response.ok || !data.upload_id || !data.text) throw new Error(data.reason || data.error || "No readable text was extracted.");
       if (data.text.length > Number($("input").maxLength)) throw new Error("The extracted text exceeds the 12,000-character limit.");
-      attachment = { id: data.upload_id, name: file.name, previewUrl: /^image\//.test(file.type) ? URL.createObjectURL(file) : null };
+      const canPreview = data.kind === "pdf" || (data.kind === "image" && /^image\/(png|jpeg|webp)$/.test(file.type));
+      const previewBlob = data.kind === "pdf" ? new Blob([file], { type: "application/pdf" }) : file;
+      attachment = { id: data.upload_id, name: file.name, kind: data.kind, previewUrl: canPreview ? URL.createObjectURL(previewBlob) : null };
       $("input").value = data.text; $("input").placeholder = "Review the extracted text before checking";
       const detail = data.review_required ? " OCR text may be inaccurate; review it before checking." : " Review the extracted text before checking.";
       const imageNote = /^image\//.test(file.type) ? " Extracted text does not establish image authenticity." : "";
-      preview.replaceChildren(...(attachment.previewUrl ? [el("img", { src: attachment.previewUrl, alt: "Selected image preview", class: "attachment-thumbnail" })] : []), el("span", { text: file.name + (data.page_count ? " · " + data.page_count + " page(s)." : ".") + detail + imageNote + " Editing may remove page locations. Extracted text is stored locally; removing this preview does not delete it." }), el("button", { type: "button", text: "Remove", onclick: clearAttachment }));
+      preview.replaceChildren(...(attachment.previewUrl && data.kind === "image" ? [el("img", { src: attachment.previewUrl, alt: "Selected image preview", class: "attachment-thumbnail" })] : []), el("span", { text: file.name + (data.page_count ? " · " + data.page_count + " page(s)." : ".") + detail + imageNote + " Editing may remove page locations. Extracted text is stored locally; removing this preview does not delete it." }), el("button", { type: "button", text: "Remove", onclick: clearAttachment }));
     } catch (e) {
       if (version === attachmentVersion) preview.replaceChildren(el("span", { class: "err", text: "Could not read file: " + e.message }), el("button", { type: "button", text: "Dismiss", onclick: clearAttachment }));
     } finally {
