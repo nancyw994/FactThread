@@ -13,6 +13,7 @@ All offline: synthetic pages / hits / replies, no network, no model."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import unittest
@@ -121,6 +122,18 @@ class EvidenceAliasTests(NoNetworkTestCase):
         self.assertTrue(out.startswith("Sure: ") and out.endswith(" done"))
         self.assertEqual(a.restore("not json {"), "not json {")
 
+    def test_scope_check_aliases_are_restored_and_quotes_validated(self):
+        eid = "ev_1111111111111111"
+        a = C.EvidenceAliases([{"evidence_id": eid}])
+        unit = T.unit("U1", "The treatment reduced inflammation in humans.", "supported", ["E1"], kind="fact", consistency="exact", material_difference=False,
+                      study_scope_checks=[{"dimension":"subject", "relation":"different", "claim_quote":"humans", "evidence_id":"E1", "evidence_quote":"mice"}])
+        raw = a.restore(T.reply("supported", [unit], ["E1"]))
+        spans = [{"evidence_id": eid, "source_id": "s", "quote": "The treatment reduced inflammation in mice."}]
+        parsed = C.parse_units(raw, spans, "supported")
+        self.assertEqual(parsed["status"], "valid")
+        self.assertEqual(parsed["units"][0]["study_scope_checks"]["checks"][0]["evidence_id"], eid)
+        self.assertEqual(parsed["units"][0]["study_scope_checks"]["status"], "grounded")
+
     def test_model_sees_aliases_and_never_the_long_ids(self):
         c = T.Scripted(T.approx_supported)
         out, _s, _f = run_c(T.QCLAIM, T.pages_quake(), c)
@@ -152,6 +165,17 @@ class EvidenceAliasTests(NoNetworkTestCase):
             c = T.Scripted(lambda by_url, w=wrong: _cite(w), lambda by_url, w=wrong: _cite(w), lambda by_url, w=wrong: _cite(w))
             out, _s, _f = run_c(T.QCLAIM, T.pages_quake(), c)
             self.assertEqual(out["verification"]["outcome"]["status"], "execution_failure", wrong)
+
+    def test_fail_closed_records_safe_category_and_allows_later_independent_check(self):
+        bad = T.Scripted(lambda by_url: _cite("E99"))
+        with mock.patch.dict(os.environ, {"FACTTHREAD_ACCEPTANCE_FAIL_CLOSED": "1"}):
+            with self.assertRaisesRegex(RuntimeError, "malformed citation") as raised:
+                run_c(T.QCLAIM, T.pages_quake(), bad)
+        self.assertNotIn("E99", str(raised.exception))
+        self.assertEqual(len(bad.calls), 1)  # no automatic retry
+        good = T.Scripted(T.approx_supported)
+        out, _, _ = run_c(T.QCLAIM, T.pages_quake(), good)
+        self.assertEqual(out["label"], "supported")
 
     def test_alias_with_whitespace_or_case_is_accepted_and_quotes_stay_exact(self):
         def lower(by_url):
@@ -240,7 +264,7 @@ class AuthorityHintTests(NoNetworkTestCase):
             self.assertTrue(C.authority_hint(u, P)["official"], u)
 
     def test_hosted_articles_publishers_and_others_are_not_official_by_host(self):
-        for u in ("https://pmc.ncbi.nlm.nih.gov/articles/PMC1/", "https://europepmc.org/article/x", "https://www.nature.com/a",
+        for u in ("https://pmc.ncbi.nlm.nih.gov/articles/PMC1/", "https://pubmed.ncbi.nlm.nih.gov/12345/", "https://europepmc.org/article/x", "https://www.nature.com/a",
                   "https://en.wikipedia.org/wiki/X", "https://www.theguardian.com/x", "https://satnews.com/x",
                   "https://govtech.com/x", "https://www.go.com/x"):
             self.assertFalse(C.authority_hint(u, P)["official"], u)
@@ -258,6 +282,187 @@ def rows_for(sources, spans_text, claim, plan=None):
 
 
 class PropositionAndSufficiencyTests(NoNetworkTestCase):
+    def test_study_scope_checks_must_be_grounded_and_mismatch_blocks_decisive_result(self):
+        quote = "In mice, the treatment reduced inflammation."
+        claim = "In humans, the treatment reduced inflammation."
+        eid = "ev_1111111111111111"
+        spans = [{"evidence_id": eid, "source_id": "s", "quote": quote}]
+        unit = {"text": claim, "evidence_ids": [eid], "consistency": "exact"}
+        check = {"dimension": "subject", "relation": "different", "claim_quote": "humans", "evidence_id": eid, "evidence_quote": "mice"}
+        grounded = C.validate_study_scope_checks([check], unit, spans)
+        self.assertEqual(grounded["status"], "grounded")
+        rows = rows_for([("s", "https://example.gov/study", False)], {"s": quote}, claim)
+        result = C.sufficiency(rows, {"s"}, proposition="fact", unit={**unit, "study_scope_checks": grounded})
+        self.assertFalse(result["sufficient"])
+        for bad in ({**check, "evidence_quote": "people"}, {**check, "claim_quote": "mice"}, {**check, "evidence_id": "ev_2222222222222222"}, {**check, "evidence_id": []}, {**check, "dimension": []}, {**check, "relation": {}}):
+            invalid = C.validate_study_scope_checks([bad], unit, spans)
+            self.assertEqual(invalid["status"], "invalid")
+            self.assertFalse(C.sufficiency(rows, {"s"}, proposition="fact", unit={**unit, "study_scope_checks": invalid})["sufficient"])
+
+    def test_research_metadata_is_explicit_bounded_and_not_authentication(self):
+        raw = '<meta name="citation_article_type" content="research-article"><meta name="citation_publication_status" content="retracted">'
+        metadata = C.research_page_metadata(raw)
+        self.assertEqual((metadata["type"], metadata["status"], metadata["basis"]), ("research_article", "retracted", "publisher_html_metadata"))
+        hints = C.research_document_hints({"body": "", "research_metadata": metadata})
+        self.assertEqual(hints["publication_status"], "retraction_notice_present")
+        absent = C.research_page_metadata('<meta name="citation_title" content="Study">')
+        self.assertEqual((absent["type"], absent["status"]), ("unknown", "unknown"))
+        conflict = C.research_page_metadata('<meta name="dc.type" content="review article"><meta name="citation_article_type" content="research article">')
+        self.assertEqual(conflict["type"], "conflicting")
+
+    def test_document_confirmation_is_not_independent_fact_verification(self):
+        rows = rows_for([("in", "https://example.org/paper", True)], {"in": "In this study we found a result."}, "This study reports a result.")
+        self.assertTrue(C.sufficiency(rows, {"in"}, proposition="document_content", input_document_target=True)["sufficient"])
+        self.assertFalse(C.sufficiency(rows, {"in"}, proposition="fact", input_document_target=True)["sufficient"])
+        self.assertFalse(C.sufficiency(rows, {"in"}, proposition="document_content", input_document_target=False)["sufficient"])
+        self.assertEqual(C.sufficiency(rows, {"in"}, proposition="document_content", input_document_target=True)["independent_group_count"], 0)
+
+    def test_explicit_input_study_report_can_be_confirmed_without_self_corroboration(self):
+        url = "https://example.org/paper"
+        claim = "This study reports that the cells changed."
+        body = "Research Article\n\nThis study reports that the cells changed under the tested conditions."
+        def supported(by_url):
+            evidence = by_url[url][0]
+            return T.reply("supported", [T.unit("U1", claim, "supported", [evidence], kind="fact", consistency="exact", material_difference=False)], [evidence])
+        out, _, _ = run_c(claim, {url: ("Study", body)}, T.Scripted(supported), input_url=url, max_rounds=0)
+        self.assertEqual(out["label"], "supported")
+        self.assertEqual(out["verification"]["unit_sufficiency"]["U1"]["independent_group_count"], 0)
+
+    def test_retracted_research_is_excluded_but_unknown_is_not_asserted_clear(self):
+        self.assertEqual(C.research_document_hints({"body": "Research article. This article has been retracted."})["publication_status"], "retraction_notice_present")
+        self.assertEqual(C.research_document_hints({"body": "Research article. We measured a result."})["publication_status"], "unknown")
+        self.assertEqual(C.research_document_hints({"body": "Review article discussing a research article."})["document_type_hint"], "review_hint")
+        rows = rows_for([("s", "https://example.gov/research", False)], {"s": "A claim."}, "A claim.")
+        rows[0]["research_document_hints"] = {"publication_status": "retraction_notice_present"}
+        result = C.sufficiency(rows, {"s"}, proposition="fact", unit={"consistency":"exact"})
+        self.assertFalse(result["sufficient"])
+        self.assertEqual(result["excluded_publication_notice_sources"], ["s"])
+
+    def test_study_scope_diagnostics_preserve_model_and_metadata_uncertainty(self):
+        url = "https://www.nature.com/articles/example-paper"
+        quote = "In this study we found that the cells changed under the experimental condition."
+        source = C._source_row({"source_id":"s", "url":url, "provenance":"round1"}, P)
+        rd = {"sources":[source], "pages":{"s":{"body":"Research Article\n" + quote, "title":"Study"}},
+              "spans":[{"source_id":"s", "evidence_id":"ev_1111111111111111", "quote":quote}]}
+        ledger = C.EvidenceLedger()
+        ledger.units = {"U1":{"text":"Cells changed under the experimental condition.", "relation":"supported", "kind":"fact", "consistency":"exact", "evidence_ids":["ev_1111111111111111"]}}
+        result = C.assess("Cells changed under the experimental condition.", None, rd, ledger)["unit_sufficiency"]["U1"]
+        hint = result["research_scope_diagnostics"][0]
+        self.assertEqual(hint["document_type_hint"], "research_article_hint")
+        self.assertEqual(hint["publication_status"], "unknown")
+        self.assertEqual(hint["scope"], "model_marked_exact")
+        self.assertEqual(hint["claim_scope_cues"]["population_or_setting"], [])
+        self.assertFalse(result["sufficient"])  # an unverified hint alone cannot prove general scientific claims
+
+    def test_study_scope_cues_distinguish_human_animal_and_unknown(self):
+        self.assertEqual(C.study_scope_cues("The treatment benefits patients.")["population_or_setting"], ["human"])
+        self.assertEqual(C.study_scope_cues("The effect was observed in mice in vivo.")["population_or_setting"], ["mouse", "animal_model"])
+        self.assertEqual(C.study_scope_cues("No population was specified.")["population_or_setting"], [])
+
+
+    def test_distinct_scholarly_documents_are_not_automatically_independent(self):
+        urls = [("s1", "https://www.nature.com/articles/example-one?code=one", False),
+                ("s2", "https://www.nature.com/articles/example-two?code=two", False)]
+        rows = rows_for(urls, {"s1": "First article.", "s2": "Second article."}, "A measured biological effect.")
+        self.assertNotEqual(rows[0]["scholarly_document_key"], rows[1]["scholarly_document_key"])
+        result = C.sufficiency(rows, {"s1", "s2"}, proposition="fact")
+        self.assertEqual(len(result["scholarly_documents"]), 2)
+        self.assertFalse(result["sufficient"])
+        self.assertIn("independence not established", result["basis"])
+        self.assertEqual(C.scholarly_document_key("https://www.nature.com/articles/example-one?different=yes"), rows[0]["scholarly_document_key"])
+        self.assertIsNone(C.scholarly_document_key("https://nature.com.evil.example/articles/example-one"))
+
+    def test_validation_failure_categories_do_not_include_model_content(self):
+        errors = ["evidence_id secret-claim-fragment is not in the supplied evidence", "no evidence_id was cited",
+                  "unrecognized error containing sensitive words"]
+        categories = C.validation_failure_categories(errors)
+        self.assertEqual(categories, ["no citation", "other validation error", "unknown citation"])
+        self.assertNotIn("secret", str(categories))
+
+    def test_unread_bibliography_is_not_direct_evidence(self):
+        spans = [{"evidence_id": "e1", "source_id": "s1", "quote": "The observatory measured a value of 12 units."},
+                 {"evidence_id": "e2", "source_id": "s2", "quote": "Smith (2020). Study of the measurement. Journal 2, pp. 3-4. Paper not opened."}]
+        sem = {"cited_evidence_ids": ["e1", "e2"], "cited_sources": ["s1", "s2"],
+               "explanation": "All sources explicitly confirm the measurement.", "limitations": [],
+               "units": {"units": [{"id": "U1", "relation": "supported", "evidence_ids": ["e1", "e2"]}]}}
+        out = C.exclude_unread_references(sem, spans)
+        self.assertEqual(out["cited_evidence_ids"], ["e1"])
+        self.assertEqual(out["cited_sources"], ["s1"])
+        self.assertEqual(out["units"]["units"][0]["evidence_ids"], ["e1"])
+        self.assertNotIn("All sources", out["explanation"])
+        self.assertEqual(out["excluded_unread_references"], ["e2"])
+        self.assertFalse(C._unread_bibliography("The 2020 paper reports the observatory measured 12 units."))
+
+    def test_unread_bibliography_alone_cannot_support_or_refute(self):
+        span = {"evidence_id": "e1", "source_id": "s1", "quote": "Jones (2020). A study. doi 10.1234/example. Paper not opened."}
+        sem = {"cited_evidence_ids": ["e1"], "units": {"units": [{"id": "U1", "relation": "contradicted", "evidence_ids": ["e1"]}]}}
+        result = C.exclude_unread_references(sem, [span])
+        self.assertEqual(result["units"]["units"][0]["relation"], "unverified")
+        self.assertEqual(result["units"]["units"][0]["evidence_ids"], [])
+
+    def test_unread_reference_removes_scope_checks_tied_to_it(self):
+        span = {"evidence_id": "e1", "source_id": "s1", "quote": "Jones (2020). A study. doi 10.1234/example. Paper not opened."}
+        sem = {"cited_evidence_ids": ["e1"], "units": {"units": [{"id": "U1", "relation": "supported", "evidence_ids": ["e1"],
+            "study_scope_checks": {"status": "grounded", "checks": [{"evidence_id": "e1", "relation": "same"}]}}]}}
+        scope = C.exclude_unread_references(sem, [span])["units"]["units"][0]["study_scope_checks"]
+        self.assertEqual((scope["status"], scope["checks"]), ("not_provided", []))
+
+    def test_filtered_explanation_uses_retained_quote_and_final_verdict(self):
+        claim = "The North Lake is visible from the moon."
+        spans = [{"evidence_id": "kept", "quote": "The North Lake is not visible from the moon."},
+                 {"evidence_id": "excluded", "quote": "The North Lake is visible from the moon."}]
+        sem = {"cited_evidence_ids": ["kept"]}
+        text = C.filtered_explanation(claim, "refuted", sem, spans)
+        self.assertIn("contradicts the claim", text)
+        self.assertIn("The North Lake is not visible from the moon.", text)
+        self.assertNotIn("“The North Lake is visible from the moon.”", text)
+        uncertain = C.filtered_explanation(claim, "insufficient_evidence", sem, spans)
+        self.assertIn("does not establish a decisive verdict", uncertain)
+        self.assertNotIn("contradicts the claim", uncertain)
+
+    def test_refutation_never_quotes_repeated_claim_as_contrary_evidence(self):
+        claim = "The North Lake is visible from the moon."
+        sem = {"cited_evidence_ids": ["e1"]}
+        text = C.filtered_explanation(claim, "refuted", sem, [{"evidence_id": "e1", "quote": claim}])
+        self.assertNotIn("One cited passage states", text)
+
+    def test_pin_prefers_comparative_prose_over_keyword_fragment(self):
+        claim = "The north lake is smaller than the south lake."
+        paragraph = "The North Lake is substantially larger than the South Lake by surface area."
+        body = "Overview\n\n" + paragraph + "\n\nnorth lake south lake"
+        page = {"source_id": "s1", "title": "Lakes", "body": body, "fetch_status": "ok"}
+        pins = C.fetched_not_selected([{"type": "original_source_needed", "unit": "U1", "text": claim}], {"passages": []}, [page])
+        self.assertEqual(len(pins), 1)
+        self.assertEqual(pins[0]["quote"], paragraph)
+        self.assertEqual(pins[0]["quote"], body[pins[0]["start"]:pins[0]["end"]])
+
+    def test_exact_material_contradiction_still_requires_sufficient_source(self):
+        def reply_from(url):
+            def build(by_url):
+                evidence = by_url[url][0]
+                return T.reply("refuted", [T.unit("U1", T.QCLAIM, "contradicted", [evidence], kind="fact", consistency="exact", material_difference=True)], [evidence])
+            return build
+        official, _, _ = run_c(T.QCLAIM, T.pages_quake(), T.Scripted(reply_from(T.OFFICIAL)), max_rounds=0)
+        self.assertEqual(official["label"], "refuted")
+        secondary, _, _ = run_c(T.QCLAIM, T.pages_quake(), T.Scripted(reply_from(T.NEWS)), max_rounds=0)
+        self.assertEqual(secondary["label"], "insufficient_evidence")
+        self.assertTrue(any(x.startswith("evidence_not_sufficient_for_contradiction") for x in secondary["verification"]["adjudication"]["reasons"]))
+
+    def test_structured_heading_keeps_nearby_subject_and_exact_source_text(self):
+        claim = "Mira West was a film actor."
+        body = "Reference index\n\nMira West - Actors and Actresses\n\nNationality:\n\nBritish.\n\nFilms as Actor:\n\n2005 Example Film (actor)."
+        page = {"source_id": "s1", "title": "Mira West - Actors and Actresses - Films as Actor", "body": body, "fetch_status": "ok"}
+        start = body.index("Mira West")
+        rd = {"passages": [{"source_id": "s1", "start": start, "end": start + len("Mira West - Actors and Actresses")}]}
+        gaps = [{"type": "original_source_needed", "unit": "U1", "text": claim}]
+        pins = C.fetched_not_selected(gaps, rd, [page])
+        self.assertEqual(len(pins), 1)
+        self.assertIn("Mira West", pins[0]["quote"])
+        self.assertIn("Films as Actor:", pins[0]["quote"])
+        self.assertEqual(pins[0]["quote"], body[pins[0]["start"]:pins[0]["end"]])
+        self.assertEqual(C.fetched_not_selected(gaps, {"passages": [{"source_id": "s1", "start": 0, "end": len(body)}]}, [page]), [])
+        self.assertEqual(C.fetched_not_selected(gaps, rd, [{**page, "provenance": "input_document"}]), [])
+
     def test_three_proposition_types(self):
         self.assertEqual(C.proposition_type({"kind": "quotation", "text": "x"}, None), "attribution")
         self.assertEqual(C.proposition_type({"kind": "fact", "text": "The 2023 survey report states that 40% of adults agree"}, None),
@@ -305,6 +510,49 @@ class PropositionAndSufficiencyTests(NoNetworkTestCase):
 
 class SourceSelectionTests(NoNetworkTestCase):
     CLAIM = "The ABCD agency reported that the reservoir held 12 billion litres in 2021."
+
+    def test_initial_queries_seek_original_source_within_existing_budget(self):
+        queries = C.initial_queries(self.CLAIM)
+        self.assertEqual(len(queries), C.MAX_ROUND1_QUERIES)
+        self.assertNotIn("official primary source", queries[0])
+        self.assertTrue(queries[1].endswith("official primary source"))
+        self.assertIn("ABCD", queries[1])
+        self.assertEqual(C.initial_queries(""), [])
+
+    def test_source_query_supports_short_chinese_and_long_inputs(self):
+        short = C.initial_queries("Mars rotates")
+        self.assertEqual(short, ["Mars rotates", "Mars rotates official primary source"])
+        chinese = C.initial_queries("某机构于2020年成立")
+        self.assertEqual(chinese, ["某机构于2020年成立", "某机构于2020年成立 官方 原始来源"])
+        long_query = C.initial_queries("word " * 200)[1]
+        self.assertLessEqual(len(long_query), 400)
+        self.assertTrue(long_query.endswith("official primary source"))
+
+    def test_official_word_in_search_snippet_does_not_grant_authority(self):
+        fake = {"url": "https://unknown.example/report", "title": "Official primary source report",
+                "snippet": "official primary source reservoir 12 billion litres 2021"}
+        result = C.prioritize([fake], self.CLAIM, P)
+        self.assertEqual(result[0]["priority_band"], 1)
+        self.assertFalse(C.authority_hint(fake["url"], P)["official"])
+
+    def test_unused_initial_results_are_read_when_followup_queries_are_duplicates(self):
+        urls = [f"https://site{i}.example/report" for i in range(4)]
+        body = "Records show Quakeland has magnitude 8 earthquakes every 14 years on average. " * 5
+        pages = {urls[0]: ("Report", body), urls[3]: ("Other report", body)}
+        search = T.Search(hits_for=lambda q: [{"url": u, "title": "Report", "quote": body} for u in urls])
+        def unanswered(by_url):
+            return T.reply("insufficient_evidence", [T.unit("U1", T.QCLAIM, "unverified", [], kind="fact", consistency="not_addressed")], [])
+        with mock.patch.object(C, "find_gaps", return_value=[{"type": "original_source_needed", "unit": "U1", "text": T.QCLAIM}]), mock.patch.object(C, "gap_queries", return_value=[]), mock.patch.object(C, "fetched_not_selected", return_value=[]) as pin_check:
+            out, searched, fetched = run_c(T.QCLAIM, pages, T.Scripted(unanswered, unanswered), search=search)
+        step = out["investigation"]["rounds"][0]
+        self.assertEqual(step["mode"], "remaining_initial_candidates")
+        self.assertEqual(step["new_urls"], [urls[3]])
+        self.assertIn(urls[3], fetched.urls)
+        self.assertEqual(len(searched.queries), C.MAX_ROUND1_QUERIES)
+        self.assertLessEqual(len(step["new_urls"]), C.MAX_NEW_PAGES_PER_ROUND)
+        self.assertEqual(out["accounting"]["followup_judge"], 1)
+        self.assertEqual(pin_check.call_count, 2)  # existing pages, then newly fetched pages
+        self.assertEqual(out["label"], "insufficient_evidence")
 
     def cands(self):
         return [{"url": "https://www.youtube.com/watch?v=1", "title": "reservoir video", "snippet": "reservoir 12 billion litres"},

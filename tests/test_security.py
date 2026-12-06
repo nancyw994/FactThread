@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import hashlib
 import io
 import json
 import os
@@ -170,6 +171,21 @@ class RedactTests(unittest.TestCase):
 
 
 class AuthOwnershipTests(unittest.TestCase):
+    def test_session_requires_valid_token_and_sets_http_only_cookie(self) -> None:
+        server = Server({security.AUTH_ENV: "token"})
+        try:
+            self.assertEqual(server.req("POST", "/api/session")[0], 401)
+            self.assertEqual(server.req("POST", "/api/session", headers={"Authorization": "Bearer invalid-token-123456"})[0], 401)
+            self.assertEqual(server.req("POST", "/api/session", user="alice", headers={"Origin": "https://evil.example"})[0], 403)
+            status, _, headers = server.req("POST", "/api/session", user="alice")
+            self.assertEqual(status, 200)
+            cookie = headers["Set-Cookie"]
+            self.assertIn("HttpOnly", cookie)
+            self.assertIn("SameSite=Strict", cookie)
+            self.assertEqual(server.req("GET", "/api/conversations", headers={"Cookie": cookie.split(';')[0]})[0], 200)
+        finally:
+            server.close()
+
     def setUp(self) -> None:
         self.s = Server({security.AUTH_ENV: "token"})
 
@@ -244,6 +260,24 @@ class AuthOwnershipTests(unittest.TestCase):
         self.s.app.store.set_owner("upload", "0123456789abcdef", "alice")
         status, _, _ = self.s.req("POST", "/api/articles", {"text": "Some text.", "upload_id": "0123456789abcdef"}, user="bob")
         self.assertEqual(status, 404)
+
+    def test_original_file_requires_both_article_and_upload_ownership(self) -> None:
+        data = b"%PDF-1.4\nsynthetic-document\n"
+        self.s.app.ingest = lambda _data, _name: {"ok": True, "kind": "pdf", "filename": "synthetic.pdf", "text": SENTENCE,
+                                                   "sha256": hashlib.sha256(data).hexdigest(), "pages": []}
+        self.s.app.articles.extract_complete = lambda _text, _repair: {"claims": []}
+        status, uploaded, _ = self.s.req("POST", "/api/upload", user="alice", raw=data,
+                                         headers={"Content-Type": "application/octet-stream", "X-Filename": "synthetic.pdf"})
+        self.assertEqual(status, 200)
+        status, article, _ = self.s.req("POST", "/api/articles", {"text": SENTENCE, "upload_id": uploaded["upload_id"]}, user="alice")
+        self.assertEqual(status, 202)
+        path = "/api/articles/" + article["id"] + "/original"
+        self.assertEqual(self.s.req("GET", path, user="bob")[0], 404)
+        self.assertEqual(self.s.req("DELETE", path, user="bob")[0], 404)
+        status, body, headers = self.s.req("GET", path, user="alice")
+        self.assertEqual((status, body, headers["Content-Type"]), (200, data.decode(), "application/pdf"))
+        self.assertEqual(self.s.req("DELETE", path, user="alice")[0], 200)
+        self.assertEqual(self.s.req("GET", path, user="alice")[0], 404)
 
     def test_other_users_article_and_clarification_endpoints_are_denied(self) -> None:
         self.s.app.store.set_owner("article", "article123", "alice")

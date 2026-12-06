@@ -222,6 +222,13 @@ class Store:
             out.append(row)
         return out
 
+    def article_in_use(self, article_id: str) -> bool:
+        for row in self._rows("SELECT meta_json FROM messages WHERE kind = 'article'"):
+            meta = _load(row.get("meta_json"))
+            if isinstance(meta, dict) and meta.get("article_id") == article_id:
+                return True
+        return False
+
     # ------------------------------------------------------------ runs
     def create_run(self, run_id: str, *, kind: str, claim: str, status: str = "running", **fields: Any) -> None:
         stamp = now()

@@ -440,6 +440,41 @@ def _is_pdf(raw: bytes, content_type: str | None) -> bool:
     return raw[:1024].find(b"%PDF-") >= 0 or (content_type or "").lower() == "application/pdf"
 
 
+def research_page_metadata(raw: str) -> dict[str, Any]:
+    """Extract only explicit, recognized HTML metadata; values are publisher claims, not verification."""
+    from html.parser import HTMLParser
+
+    class MetaParser(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.items: list[tuple[str, str]] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag.lower() != "meta":
+                return
+            fields = dict(attrs)
+            key = str(fields.get("name") or fields.get("property") or "").strip().lower()
+            value = str(fields.get("content") or "").strip().lower()
+            if key in {"citation_article_type", "dc.type", "dcterms.type", "citation_publication_status"} and value:
+                self.items.append((key, value[:120]))
+
+    parser = MetaParser()
+    try:
+        parser.feed(raw[:2_000_000])
+    except (ValueError, AssertionError):
+        return {"type": "unknown", "status": "unknown", "basis": "unreadable_metadata"}
+    type_map = {"research-article": "research_article", "research article": "research_article",
+                "original research": "research_article", "original article": "research_article",
+                "review-article": "review", "review article": "review", "systematic review": "review",
+                "preprint": "preprint", "commentary": "commentary", "editorial": "commentary",
+                "retraction": "retraction", "correction": "correction"}
+    types = {type_map[v] for k, v in parser.items if k != "citation_publication_status" and v in type_map}
+    statuses = {v for k, v in parser.items if k == "citation_publication_status" and v in {"retracted", "withdrawn", "expression of concern"}}
+    return {"type": next(iter(types)) if len(types) == 1 else ("conflicting" if types else "unknown"),
+            "status": next(iter(statuses)) if len(statuses) == 1 else ("conflicting" if statuses else "unknown"),
+            "basis": "publisher_html_metadata" if parser.items else "not_present"}
+
+
 def safe_raw_get(url: str) -> dict[str, Any]:
     """The shipped SSRF-checked fetch (``safe_fetch.fetch`` via curl, every hop validated) with the final hop's raw
     bytes kept, so a PDF is not destroyed by text decoding. Not called by tests (network)."""
@@ -479,6 +514,8 @@ class IntegratedFetch:
                 text = bytes(raw).decode("utf-8", errors="replace") if raw else ""
             page = acquire_url.fetch_page(url, getter=lambda _u: {**resp, "raw": text})
             page["document_kind"] = "html"
+            if page.get("fetch_status") in ("ok", "truncated"):
+                page["research_metadata"] = research_page_metadata(text)
         page["source_id"] = acquire_url._source_id(page)
         self.log.append({"url": url, "fetch_status": page.get("fetch_status"), "document_kind": page.get("document_kind"),
                          "error": page.get("error"), "chars": len(page.get("body") or "")})
@@ -664,7 +701,7 @@ GOV_SUFFIX = re.compile(r"(?:^|\.)(?:gov|mil|gouv|gob|govt|go|gc)\.[a-z]{2}$|(?:
 NATIONAL_AGENCY_HOSTS = (   # official bodies whose domain is not under a government suffix
     "jaxa.jp", "esa.int", "un.org", "unesco.org", "unicef.org", "imf.org", "worldbank.org", "oecd.org", "ipcc.ch",
     "wmo.int", "iaea.org", "ecb.europa.eu", "bankofengland.co.uk", "cern.ch", "nhs.uk", "ons.gov.uk")
-HOSTED_THIRD_PARTY = ("pmc.ncbi.nlm.nih.gov", "ncbi.nlm.nih.gov/pmc", "europepmc.org")   # repositories of others' articles
+HOSTED_THIRD_PARTY = ("pmc.ncbi.nlm.nih.gov", "pubmed.ncbi.nlm.nih.gov", "ncbi.nlm.nih.gov/pmc", "europepmc.org")   # repositories of others' articles
 LOW_TEXT_HOSTS = ("youtube.com", "youtu.be", "instagram.com", "facebook.com", "tiktok.com", "x.com", "twitter.com",
                   "threads.net", "pinterest.com")
 
@@ -1040,12 +1077,99 @@ def parse_units(raw: str | None, spans: list[dict[str, Any]], verdict: str | Non
         u.update(kind=kind, consistency=cons, material_difference=md,
                  serves=[x for x in (r.get("serves") or []) if isinstance(x, str)], note=str(r.get("note") or "")[:400],
                  integrated_fields=raw_kind is not None or cons is not None or md is not None)
+        if "study_scope_checks" in r:
+            u["study_scope_checks"] = validate_study_scope_checks(r.get("study_scope_checks"), u, spans)
         if how in ("normalized", "unknown"):
             u["kind_raw"] = raw_kind if isinstance(raw_kind, str) else repr(raw_kind)
     diag = parsed.get("diagnostics") if isinstance(parsed.get("diagnostics"), dict) else {}
     out = dict(base, units=base["units"], errors=errors, status="invalid" if errors else "valid", recoverable=recoverable)
     out["diagnostics"] = {k: [str(x) for x in (diag.get(k) or []) if x][:10] for k in ("approximation", "source_discrepancies", "uncertainty")}
     return out
+
+
+def validate_study_scope_checks(raw: Any, unit: Mapping[str, Any], spans: list[dict[str, Any]]) -> dict[str, Any]:
+    """Validate source grounding, not the correctness of the model's semantic comparisons."""
+    if not isinstance(raw, list) or len(raw) > 12:
+        return {"status": "invalid", "checks": []}
+    by_id = {s.get("evidence_id"): s for s in spans}
+    checks = []
+    for item in raw:
+        if not isinstance(item, dict):
+            return {"status": "invalid", "checks": []}
+        dimension, relation = item.get("dimension"), item.get("relation")
+        cq, eq, eid = item.get("claim_quote"), item.get("evidence_quote"), item.get("evidence_id")
+        if (not isinstance(dimension, str) or dimension not in {"subject", "condition", "outcome"}
+                or not isinstance(relation, str) or relation not in {"same", "different", "unclear"}
+                or not isinstance(cq, str) or not cq.strip() or len(cq) > 500 or cq not in str(unit.get("text") or "")
+                or not isinstance(eq, str) or not eq.strip() or len(eq) > 500
+                or not isinstance(eid, str) or eid not in (unit.get("evidence_ids") or []) or eid not in by_id
+                or eq not in str(by_id[eid].get("quote") or "")):
+            return {"status": "invalid", "checks": []}
+        checks.append({"dimension": dimension, "relation": relation, "claim_quote": cq,
+                       "evidence_quote": eq, "evidence_id": eid})
+    return {"status": "grounded" if checks else "not_provided", "checks": checks,
+            "note": "Exact quotations were checked; the model's comparison was not independently validated."}
+
+
+def _unread_bibliography(text: str) -> bool:
+    """Identify explicit unread-reference entries, not ordinary quotations about a paper.
+
+    This is an integrity check, not a general semantic relevance or entailment classifier.
+    """
+    unread = re.search(r"\b(?:paper|study|article|document|report|source)\s+(?:was\s+|is\s+|has\s+)?not\s+(?:opened|read|accessed|reviewed|consulted)\b", text, re.I)
+    reference = re.search(r"\b(?:doi|journal|volume|vol\.|pp\.|pages?|crossref)\b|\b(?:19|20)\d{2}\b", text, re.I)
+    return bool(unread and reference)
+
+
+def exclude_unread_references(sem: dict[str, Any], spans: list[dict[str, Any]]) -> dict[str, Any]:
+    """Keep unread references in the packet, but never count them as direct claim evidence."""
+    bad = {s.get("evidence_id") for s in spans if _unread_bibliography(str(s.get("quote") or ""))}
+    used = bad.intersection(sem.get("cited_evidence_ids") or [])
+    units = sem.get("units") or {}
+    used.update(e for u in units.get("units") or [] for e in u.get("evidence_ids") or [] if e in bad)
+    if not used:
+        return sem
+    sem["excluded_unread_references"] = sorted(used)
+    sem["cited_evidence_ids"] = [e for e in sem.get("cited_evidence_ids") or [] if e not in used]
+    source_for_id = {s.get("evidence_id"): s.get("source_id") for s in spans}
+    sem["cited_sources"] = list(dict.fromkeys(source_for_id[e] for e in sem["cited_evidence_ids"] if source_for_id.get(e)))
+    for unit in units.get("units") or []:
+        refs = unit.get("evidence_ids") or []
+        if not any(e in used for e in refs):
+            continue
+        unit["evidence_ids"] = [e for e in refs if e not in used]
+        scope_checks = unit.get("study_scope_checks") or {}
+        if scope_checks.get("status") == "grounded":
+            remaining_checks = [c for c in scope_checks.get("checks") or [] if c.get("evidence_id") not in used]
+            unit["study_scope_checks"] = {**scope_checks, "checks": remaining_checks,
+                                           "status": "grounded" if remaining_checks else "not_provided"}
+        unit["note"] = "References to documents not read were excluded from direct evidence."
+        if not unit["evidence_ids"] and unit.get("relation") in ("supported", "contradicted"):
+            unit["relation"] = "unverified"
+    sem["explanation"] = ("The remaining cited passages were assessed against the claim. "
+                          "References to documents that were not read were excluded from direct evidence.")
+    sem.setdefault("limitations", []).append("A reference to a document not read was excluded from direct evidence; its contents were not verified.")
+    return sem
+
+
+def validation_failure_categories(failures: Iterable[str]) -> list[str]:
+    """Return fixed, non-sensitive diagnostic labels; never copy model or source text into logs."""
+    categories = set()
+    for raw in failures:
+        text = str(raw).lower()
+        if "no evidence_id was cited" in text:
+            categories.add("no citation")
+        elif "not in the supplied evidence" in text:
+            categories.add("unknown citation")
+        elif "malformed" in text or "not an evidence_id" in text or "has no evidence_id" in text:
+            categories.add("malformed citation")
+        elif "verdict must be" in text:
+            categories.add("invalid verdict")
+        elif "another url" in text or "not the stored span" in text or "hash changed" in text or "does not match its span" in text:
+            categories.add("citation mismatch")
+        else:
+            categories.add("other validation error")
+    return sorted(categories)
 
 
 def judge(claim_id: str, claim: str, rd: Mapping[str, Any], complete: Callable[[str, str], str] | None, guidance_text: str,
@@ -1055,16 +1179,27 @@ def judge(claim_id: str, claim: str, rd: Mapping[str, Any], complete: Callable[[
         return {"status": "not_available", "reason": "no evidence packet (nothing readable)"}
     if complete is None:
         return {"status": "not_available", "reason": "no judge adapter; no semantic judgment invented"}
+    if any(scholarly_document_key(s.get("url")) for s in rd.get("sources") or []):
+        guidance_text += ("\nFor research evidence, optionally add study_scope_checks to each verification unit. "
+                          "Each item has dimension (subject, condition, outcome), relation (same, different, unclear), "
+                          "claim_quote copied exactly from that unit, evidence_id from that unit's citations, and "
+                          "evidence_quote copied exactly from that evidence. Do not guess missing scope; omit a check "
+                          "when no exact text is available. A study observation does not automatically establish a "
+                          "broader claim. These comparisons are model assessments, not independent verification.")
     guided = GuidedComplete(complete, guidance_text, EvidenceAliases(rd["spans"]))
     row = er._row(claim_id, claim, rd)
     judged = evidence_ids.judge_with_ids(row, dict(rd["bodies"]), complete=guided, pages=rd["page_meta"], max_repairs=max_repairs)
     refs = judged.get("evidence_refs") or []
     reqs = list(judged.get("judge_requests") or [])
     if str(os.environ.get("FACTTHREAD_ACCEPTANCE_FAIL_CLOSED") or "").lower() in {"1", "on", "true", "yes"} and judged.get("validation_status") == "validation_failed":
-        raise RuntimeError("Acceptance stopped: the model response failed evidence or citation validation")
+        failures = list(judged.get("validation_failures") or [])
+        failures += [f for request in reqs for f in request.get("validation_errors") or []]
+        categories = validation_failure_categories(failures)
+        detail = ": " + ", ".join(categories) if categories else ""
+        raise RuntimeError("Acceptance stopped: the model response failed evidence or citation validation" + detail)
     accepted = reqs[-1]["raw_reply"] if reqs and not reqs[-1].get("validation_errors") else None
     ok = judged.get("validation_status") == "passed"
-    return {"status": "judged" if ok else ("validation_failed" if reqs else "not_called"),
+    result = {"status": "judged" if ok else ("validation_failed" if reqs else "not_called"),
             "verdict": judged.get("verdict"), "validation_status": judged.get("validation_status"),
             "attribution_check": judged.get("attribution_check"), "content_check": judged.get("content_check"),
             "explanation": judged.get("explanation"), "limitations": list(judged.get("limitations") or []),
@@ -1073,6 +1208,7 @@ def judge(claim_id: str, claim: str, rd: Mapping[str, Any], complete: Callable[[
             "cited_evidence_ids": [r.get("evidence_id") for r in refs],
             "cited_sources": list(dict.fromkeys(r["source_id"] for r in refs)),
             "units": parse_units(accepted, rd["spans"], judged.get("verdict")) if ok else {"status": "absent", "reason": "no accepted reply"}}
+    return exclude_unread_references(result, rd["spans"]) if ok else result
 
 
 # =============================================================================================== claim components
@@ -1195,6 +1331,43 @@ def source_metadata(page: Mapping[str, Any], src: Mapping[str, Any]) -> dict[str
             "fetched_at": page.get("fetched_at"), "document_kind": page.get("document_kind"), "is_input": bool(src.get("is_input"))}
 
 
+def research_document_hints(page: Mapping[str, Any]) -> dict[str, str]:
+    """Conservative hints from the page itself; absence is not proof of status or type."""
+    text = str(page.get("body") or "")[:6000]
+    if re.search(r"\b(?:this (?:article|paper|study) (?:has been|was) retracted|retracted article|retraction notice)\b", text, re.I):
+        status = "retraction_notice_present"
+    elif re.search(r"\b(?:expression of concern|this (?:article|paper) (?:has been|was) withdrawn)\b", text, re.I):
+        status = "concern_or_withdrawal_notice_present"
+    else:
+        status = "unknown"
+    if re.search(r"\b(?:systematic review|review article|meta.analysis)\b", text, re.I):
+        kind = "review_hint"
+    elif re.search(r"\b(?:preprint|not peer.reviewed)\b", text, re.I):
+        kind = "preprint_hint"
+    elif re.search(r"\b(?:original research|original article|research article)\b", text, re.I):
+        kind = "research_article_hint"
+    else:
+        kind = "unknown"
+    metadata = page.get("research_metadata") if isinstance(page.get("research_metadata"), dict) else {}
+    meta_type = metadata.get("type", "unknown")
+    meta_status = metadata.get("status", "unknown")
+    if meta_status == "retracted" or meta_type == "retraction":
+        status = "retraction_notice_present"
+    elif meta_status in ("withdrawn", "expression of concern", "conflicting"):
+        status = "concern_or_withdrawal_notice_present"
+    return {"document_type_hint": kind, "publication_status": status,
+            "publisher_article_type": meta_type, "publisher_metadata_basis": metadata.get("basis", "not_present")}
+
+
+def study_scope_cues(text: str) -> dict[str, list[str]]:
+    """Report explicit wording only; absence does not mean a scope dimension matches."""
+    patterns = {"human": r"\b(?:humans?|patients?|participants?|clinical trial)\b",
+                "mouse": r"\b(?:mice|mouse|murine)\b", "rat": r"\b(?:rats?|rodents?)\b",
+                "cell_culture": r"\b(?:in vitro|cell cultures?|cultured cells?)\b",
+                "animal_model": r"\b(?:animal models?|in vivo)\b"}
+    return {"population_or_setting": [name for name, pattern in patterns.items() if re.search(pattern, text or "", re.I)]}
+
+
 def _speaker_keys(plan: Mapping[str, Any] | None) -> tuple[set[str], str | None, str | None]:
     prim = (plan or {}).get("primary") or {}
     return org_keys(prim.get("speaker")), prim.get("speaker"), prim.get("speaker_basis")
@@ -1212,6 +1385,24 @@ def _sentences(text: str) -> set[str]:
         if len(n.split()) >= 12:
             out.add(n)
     return out
+
+
+def scholarly_document_key(url: str | None) -> str | None:
+    """Known repository/publisher document identifiers; identity is not independence or authority."""
+    from urllib.parse import urlsplit
+    try:
+        parsed = urlsplit(url or "")
+        host = (parsed.hostname or "").lower().removeprefix("www.")
+        path = parsed.path
+        if host == "nature.com":
+            match = re.fullmatch(r"/articles/([A-Za-z0-9-]+)/?", path)
+            return "nature:" + match.group(1).lower() if match else None
+        if host == "pmc.ncbi.nlm.nih.gov":
+            match = re.fullmatch(r"/articles/(PMC[0-9]+)/?", path, re.I)
+            return "pmc:" + match.group(1).upper() if match else None
+    except ValueError:
+        pass
+    return None
 
 
 _ACRONYM = re.compile(r"\b[A-Z][A-Z&]{2,9}\b")
@@ -1262,6 +1453,8 @@ def classify_sources(rd: Mapping[str, Any], plan: Mapping[str, Any] | None, span
         rows.append({"source_id": s["source_id"], "url": s.get("url"), "reg_host": s["reg_host"], "tier_hint": s.get("tier"),
                      "official_hint": official, "authority_basis": s.get("authority_basis"),
                      "class": cls, "group": group, "is_input": bool(s.get("is_input")), "declared_source": meta["declared_source"],
+                     "scholarly_document_key": scholarly_document_key(s.get("url")),
+                     "research_document_hints": research_document_hints(page),
                      "republication_of": meta["declared_source"] if cls == "republication" else None,
                      "republishes_original": cls == "republication" and bool(declared & (pub | spk | named)),
                      "names_speaker": names_speaker})
@@ -1296,7 +1489,7 @@ FACT_AUTHORITY_MAX_TIER = 1     # candidate: only 'official' hints (authority_hi
 PROPOSITIONS = ("attribution", "document_content", "fact")
 
 
-def source_authority(row: Mapping[str, Any], proposition: str) -> str | None:
+def source_authority(row: Mapping[str, Any], proposition: str, *, input_document_target: bool = False) -> str | None:
     """Authority of one source for one kind of proposition, independent of whether it is the input document.
     attribution: the speaker's / publisher's own record (fetched from its own host), or a republication declaring it.
     fact: that record when it is an official source (policy tier <= 2), a republication declaring that original, or
@@ -1304,6 +1497,8 @@ def source_authority(row: Mapping[str, Any], proposition: str) -> str | None:
     primary = row["class"] in ORIGINAL_CLASSES
     official = bool(row.get("official_hint")) if "official_hint" in row else (row.get("tier_hint") or 99) <= FACT_AUTHORITY_MAX_TIER
     if proposition in ("attribution", "document_content"):
+        if proposition == "document_content" and input_document_target and row.get("is_input"):
+            return "specified_input_document"
         # what a speaker said / what a document says: its own record establishes it (also as the input document)
         if primary:
             return "primary_record"
@@ -1320,7 +1515,7 @@ def source_authority(row: Mapping[str, Any], proposition: str) -> str | None:
 
 
 def sufficiency(rows: list[dict[str, Any]], direct_ids: set[str], *, proposition: str,
-                unit: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                unit: Mapping[str, Any] | None = None, input_document_target: bool = False) -> dict[str, Any]:
     """One rule for support AND contradiction, with the four dimensions kept apart:
     * directness   only sources the judge cited for this unit (``direct_ids``) count;
     * relevance    the judge's own consistency field: ``scope_differs`` / ``not_addressed`` on a decisive unit means the
@@ -1330,28 +1525,40 @@ def sufficiency(rows: list[dict[str, Any]], direct_ids: set[str], *, proposition
     * independence distinct provenance groups of non-input sources. The input document never counts as independent
                    confirmation of its own assertions; without an authoritative source >= 2 independent groups are needed.
     Domain tiers only enter through ``source_authority``; they never decide alone that evidence is insufficient."""
-    direct = [r for r in rows if r["source_id"] in direct_ids]
+    cited = [r for r in rows if r["source_id"] in direct_ids]
+    flagged = {"retraction_notice_present", "concern_or_withdrawal_notice_present"}
+    direct = [r for r in cited if (r.get("research_document_hints") or {}).get("publication_status") not in flagged]
+    excluded = [r["source_id"] for r in cited if r not in direct]
     cons = (unit or {}).get("consistency")
-    relevant = cons not in ("scope_differs", "not_addressed")
+    scope_checks = (unit or {}).get("study_scope_checks") or {}
+    scoped = scope_checks.get("checks") if scope_checks.get("status") == "grounded" else []
+    model_scope_unresolved = scope_checks.get("status") == "invalid" or any(c.get("relation") in ("different", "unclear") for c in scoped or [])
+    relevant = cons not in ("scope_differs", "not_addressed") and not model_scope_unresolved
     per = [{"source_id": r["source_id"], "class": r["class"], "reg_host": r.get("reg_host"), "is_input": bool(r["is_input"]),
-            "authority": source_authority(r, proposition), "direct": True, "counts_as_independent": not r["is_input"],
+            "authority": source_authority(r, proposition, input_document_target=input_document_target), "direct": True, "counts_as_independent": not r["is_input"],
             "group": r["group"]} for r in direct]
     groups = sorted({r["group"] for r in direct if not r["is_input"]})
+    scholarly_docs = sorted({r["scholarly_document_key"] for r in direct if r.get("scholarly_document_key") and not r["is_input"]})
     strong = [p for p in per if p["authority"]]
     ok = relevant and (bool(strong) or len(groups) >= 2)
     if not direct:
-        basis = "no cited source"
+        basis = "no eligible cited source" if excluded else "no cited source"
     elif not relevant:
-        basis = f"cited evidence does not address the claim at its scope (judge consistency: {cons})"
+        basis = "model flagged a research scope difference or uncertainty" if model_scope_unresolved else f"cited evidence does not address the claim at its scope (judge consistency: {cons})"
     elif strong:
         st = strong[0]
         basis = (f"{st['authority']}: {st['class']} {st['reg_host']}" +
                  (" (input document: authoritative, not counted as independent)" if st["is_input"] else ""))
     else:
-        basis = f"{len(groups)} independent provenance group(s); no authoritative source"
+        basis = f"{len(groups)} provenance group(s); no authoritative source"
+        if len(scholarly_docs) > len(groups):
+            basis += f"; {len(scholarly_docs)} distinct scholarly documents, independence not established"
     return {"proposition": proposition, "sufficient": ok, "basis": basis, "relevant": relevant,
             "direct_sources": [r["source_id"] for r in direct], "authority_sources": [p["source_id"] for p in strong],
             "independent_groups": groups, "independent_group_count": len(groups),
+            "scholarly_documents": scholarly_docs,
+            "excluded_publication_notice_sources": excluded,
+            "study_scope_checks": scope_checks,
             "strong_sources": [p["source_id"] for p in strong], "sources": per}
 
 
@@ -1457,7 +1664,9 @@ class EvidenceLedger:
             for eid in u["evidence_ids"]:
                 if eid in by_id:
                     self.spans[eid] = {k: by_id[eid][k] for k in ("evidence_id", "source_id", "start", "end", "quote", "url", "content_sha256") if k in by_id[eid]}
-            entry = {k: u.get(k) for k in ("text", "material", "kind", "relation", "consistency", "material_difference", "serves", "note")}
+            entry = {k: u.get(k) for k in ("text", "material", "kind", "relation", "consistency", "material_difference", "serves", "note", "study_scope_checks")}
+            if prev and not entry.get("study_scope_checks") and prev.get("study_scope_checks") and prev.get("relation") == u.get("relation"):
+                entry["study_scope_checks"] = prev["study_scope_checks"]
             entry["evidence_ids"] = list(u["evidence_ids"])
             entry["round"] = round_no
             if prev is None:
@@ -1540,12 +1749,31 @@ def assess(claim: str, plan: Mapping[str, Any] | None, rd: Mapping[str, Any], le
         extra = [_source_row(rd["pages"][sid], er._policy()) for sid in missing if sid in rd["pages"]]
         rows += classify_sources({**rd, "sources": extra}, plan, _span_texts(spans), claim)
     speaker = ((plan or {}).get("primary") or {}).get("speaker")
+    input_document_target = bool(re.search(r"\b(?:this|the provided|the attached|the uploaded)\s+(?:study|paper|document|article|report)\b", claim, re.I))
     per_unit = {}
     for uid, u in ledger.units.items():
         if u["relation"] not in ("supported", "contradicted"):
             continue
         direct = {src_by_eid[e] for e in u["evidence_ids"] if e in src_by_eid}
-        per_unit[uid] = sufficiency(rows, direct, proposition=proposition_type(u, speaker, claim), unit=u)
+        per_unit[uid] = sufficiency(rows, direct, proposition=proposition_type(u, speaker, claim), unit=u,
+                                    input_document_target=input_document_target)
+        research = []
+        for row in rows:
+            if row["source_id"] not in direct or not row.get("scholarly_document_key"):
+                continue
+            matching = [s for s in spans if s["source_id"] == row["source_id"] and s["evidence_id"] in u["evidence_ids"]]
+            firsthand = any(re.search(r"\b(?:we|our (?:study|results|experiments))\s+(?:found|observed|measured|showed|demonstrated|investigated|examined|indicate|show|demonstrate)\b", s.get("quote") or "", re.I) for s in matching)
+            research.append({"source_id": row["source_id"], "document_key": row["scholarly_document_key"],
+                             **row.get("research_document_hints", {}),
+                             "author_observation_wording": "present" if firsthand else "not_identified",
+                             "scope": "model_marked_exact" if u.get("consistency") == "exact" else "not_established",
+                             "claim_scope_cues": study_scope_cues(u.get("text") or ""),
+                             "cited_scope_cues": study_scope_cues("\n".join(s.get("quote") or "" for s in matching)),
+                             "scope_checks": [check for check in ((u.get("study_scope_checks") or {}).get("checks") or []) if check.get("evidence_id") in {s["evidence_id"] for s in matching}],
+                             "evidence_ids": [s["evidence_id"] for s in matching],
+                             "note": "Textual hints and the model's scope assessment are not independent verification of study type, retraction status, or entailment."})
+        if research:
+            per_unit[uid]["research_scope_diagnostics"] = research
     return {"sources": rows, "unit_sufficiency": per_unit}
 
 
@@ -1570,7 +1798,7 @@ def adjudicate(claim: str, plan: Mapping[str, Any] | None, state: VerificationSt
     if latest == "refuted":
         contra = [u for u in material.values() if u["relation"] == "contradicted"]
         assessed = [u for u in contra if u.get("material_difference") is not None or u.get("consistency") is not None]
-        decisive_contra = [u for u in contra if u.get("material_difference") is True and u.get("consistency") in ("discrepant", None)]
+        decisive_contra = [u for u in contra if u.get("material_difference") is True and u.get("consistency") in ("discrepant", "exact", None)]
         if not assessed:
             reasons.append("contradiction_materiality_not_assessed(approximation/scope/time/method not evaluated by the judge)")
         elif not decisive_contra:
@@ -1699,6 +1927,43 @@ def _anchors(text: str) -> tuple[set[str], set[str]]:
     return nums, words
 
 
+def filtered_explanation(claim: str, label: str | None, sem: Mapping[str, Any], spans: list[dict[str, Any]]) -> str:
+    """Describe the final state with an exact excerpt from retained cited evidence.
+
+    Lexical overlap only selects a quotation; it does not establish entailment or change a verdict.
+    """
+    opening = {"supported": "The available evidence supports the claim.",
+               "refuted": "The available evidence contradicts the claim.",
+               "insufficient_evidence": "The remaining evidence does not establish a decisive verdict."}.get(
+                   label, "The remaining evidence was assessed against the claim.")
+    cited = set(sem.get("cited_evidence_ids") or [])
+    nums, words = _anchors(claim)
+    options = []
+    for span in spans:
+        if span.get("evidence_id") not in cited:
+            continue
+        quote = str(span.get("quote") or "")
+        for match in re.finditer(r"[^.!?。！？\n]+[.!?。！？]?", quote):
+            sentence = match.group(0).strip()
+            if not sentence or len(sentence) > 350:
+                continue
+            if label == "refuted":
+                # A source often repeats the claim it later debunks. Do not present that
+                # repetition as the reason for a refutation; if uncertain, omit the excerpt.
+                if _norm(claim).rstrip(".!?。！？") in _norm(sentence):
+                    continue
+                if not re.search(r"\b(?:not|no|never|cannot|can't|isn't|wasn't|false|rather|instead|too\s+\w+)\b", sentence, re.I):
+                    continue
+            pn, pw = _anchors(sentence)
+            score = len(words & pw) + 2 * len(nums & pn)
+            if score >= 2:
+                options.append((score, -len(sentence), sentence))
+    if options:
+        excerpt = max(options, key=lambda item: (item[0], item[1]))[2]
+        opening += ' One cited passage states: “' + excerpt + '”'
+    return opening + " References to documents not read were excluded from direct evidence."
+
+
 def find_gaps(state: VerificationState, ledger: EvidenceLedger, adj: Mapping[str, Any], rd: Mapping[str, Any],
               plan: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     """Material evidence gaps only (never infrastructure states), most specific first."""
@@ -1748,6 +2013,33 @@ def fetched_not_selected(gaps: list[dict[str, Any]], rd: Mapping[str, Any], corp
             continue
         nums, words = _anchors(g["text"])
         best = None
+        # Structured reference pages often put the subject in a title and the relevant
+        # attribute in a short heading, separated by blank lines. Keep a contiguous slice
+        # only when the nearby document text identifies the subject; never infer support.
+        for page in corpus:
+            body = page.get("body") or ""
+            title_words = _anchors(str(page.get("title") or ""))[1]
+            if (not body or page.get("fetch_status") in UNREADABLE or page.get("provenance") == "input_document"
+                    or len(words & title_words) < 2):
+                continue
+            for a, b, heading in acquire_url._paragraphs(body):
+                if len(heading) > 100 or not heading.rstrip().endswith(":"):
+                    continue
+                heading_words = _anchors(heading)[1]
+                if not (heading_words & words):
+                    continue
+                start = max(0, a - 1000)
+                context_words = _anchors(body[start:a])[1]
+                if len(context_words & title_words & words) < 2:
+                    continue
+                end = min(len(body), b + 300, start + 1500)
+                if any(s == page["source_id"] and st <= start and e >= end for s, st, e in in_packet):
+                    continue
+                candidate = {"source_id": page["source_id"], "start": start, "end": end, "quote": body[start:end],
+                             "pin_reason": f"fetched_not_selected:{g['type']}:{g.get('unit') or g.get('question')}"}
+                score = (1, len(heading_words & words), -(end - start))
+                if best is None or score > best[0]:
+                    best = (score, candidate)
         for page in corpus:
             body = page.get("body") or ""
             if not body or page.get("fetch_status") in UNREADABLE:
@@ -1758,7 +2050,10 @@ def fetched_not_selected(gaps: list[dict[str, Any]], rd: Mapping[str, Any], corp
                 pn, pw = _anchors(text)
                 hit_n, hit_w = len(nums & pn), len(words & pw)
                 if (nums and hit_n >= 1 and hit_w >= 2) or (not nums and hit_w >= 3):
-                    score = (hit_n, hit_w, -(b - a))
+                    # Search-index keywords and navigation fragments can share every anchor but
+                    # provide no factual relationship. Prefer complete prose over such fragments.
+                    prose = len(text) >= 45 and bool(re.search(r"[.!?。！？]", text)) and not acquire_url._is_boilerplate(text)
+                    score = (2 if prose else 0, hit_n + hit_w, -(b - a))
                     if best is None or score > best[0]:
                         best = (score, {"source_id": page["source_id"], "start": a, "end": b, "quote": body[a:b],
                                         "pin_reason": f"fetched_not_selected:{g['type']}:{g.get('unit') or g.get('question')}"})
@@ -1848,6 +2143,20 @@ def _unreadable(pages: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
              "document_kind": p.get("document_kind")} for p in pages if p.get("fetch_status") in UNREADABLE or not p.get("body")]
 
 
+def initial_queries(claim: str) -> list[str]:
+    """Keep a general search and use the second existing slot to seek original sources.
+
+    Search wording is only a discovery hint: source authority still depends on provenance and scope.
+    """
+    queries = search_evidence.build_queries(claim, limit=MAX_ROUND1_QUERIES)
+    if not queries or MAX_ROUND1_QUERIES < 2:
+        return queries
+    # The provider clips at 400 characters; reserve room for the discovery hint.
+    source_query = (queries[1] if len(queries) > 1 else queries[0])[:360].rstrip()
+    hint = "官方 原始来源" if re.search(r"[\u4e00-\u9fff]", source_query) else "official primary source"
+    return [queries[0], source_query + " " + hint]
+
+
 def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: Callable, fetch: Callable,
            complete: Callable[[str, str], str] | None, input_source_url: str | None = None,
            max_rounds: int = MAX_INVESTIGATION_ROUNDS, max_repairs: int = DEFAULT_MAX_REPAIRS,
@@ -1870,7 +2179,7 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
     ledger = state.ledger                            # owned by the one verification state
 
     # ---- round 1
-    queries = search_evidence.build_queries(claim)[:MAX_ROUND1_QUERIES]
+    queries = initial_queries(claim)
     try:
         qh, search_errors = _search_all(search, queries, acc, MAX_CANDIDATES_PER_ROUND)
     except SearchRateLimited as exc:                 # every engine benched: round 1 continues with the input document only
@@ -1918,27 +2227,30 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
         else:
             gq = gap_queries(gaps, claim, done, rd)
             step["queries"] = gq
-            if not gq:
-                stop = "no_new_queries"
-                break
-            try:
-                qh2, errs = _search_all(search, [q["query"] for q in gq], acc, MAX_CANDIDATES_PER_ROUND)
-            except SearchRateLimited as exc:
-                step["search_errors"] = [str(exc)]
-                stop = "search_rate_limited"
-                break
-            done += [q["query"] for q in gq]
-            step["search_errors"] = errs
-            if errs and len(errs) == len(gq):
-                outs = [c.get("outcome") for c in (getattr(search, "calls", None) or [])[-len(gq):]]
-                stop = "no_search_results" if outs and all(o == "genuine_zero" for o in outs) else "search_unavailable"
-                break
-            alloc = prioritize(allocate_candidates(qh2, total=MAX_CANDIDATES_PER_ROUND, seen=seen), claim, policy)
-            step["candidates"] = [{"url": c["url"], "query": c["query"], "rank": c["rank"]} for c in alloc]
+            if gq:
+                try:
+                    qh2, errs = _search_all(search, [q["query"] for q in gq], acc, MAX_CANDIDATES_PER_ROUND)
+                except SearchRateLimited as exc:
+                    step["search_errors"] = [str(exc)]
+                    stop = "search_rate_limited"
+                    break
+                done += [q["query"] for q in gq]
+                step["search_errors"] = errs
+                if errs and len(errs) == len(gq):
+                    outs = [c.get("outcome") for c in (getattr(search, "calls", None) or [])[-len(gq):]]
+                    stop = "no_search_results" if outs and all(o == "genuine_zero" for o in outs) else "search_unavailable"
+                    break
+                alloc = prioritize(allocate_candidates(qh2, total=MAX_CANDIDATES_PER_ROUND, seen=seen), claim, policy)
+            else:
+                # Search results already paid for remain useful when every targeted query is a duplicate.
+                # Reuse their original order and the existing investigation page/judge budgets.
+                alloc = [c for c in cands if not c.get("seeded") and fetch_url_key(c.get("url") or "") not in seen]
+                step["mode"] = "remaining_initial_candidates"
+            step["candidates"] = [{"url": c["url"], "query": c.get("query"), "rank": c.get("rank")} for c in alloc]
             picked = _unique_candidates(alloc, MAX_NEW_PAGES_PER_ROUND, seen)
             step["new_urls"] = [c["url"] for c in picked]
             if not picked:
-                stop = "no_new_pages"
+                stop = "no_new_pages" if gq else "no_new_queries"
                 break
             for c in picked:
                 page = _fetch(fetch, c, acc, "investigation")
@@ -1954,6 +2266,13 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
                 break
         corpus += new
         rd2 = read(claim, corpus, item, policy, pinned=ledger.pins() + pins)
+        if new:
+            # Newly fetched documents can also contain relevant passages outside their initial packet.
+            # Pin only exact source spans; use the same single follow-up judge and reading budgets.
+            new_pins = fetched_not_selected(gaps, rd2, new)
+            if new_pins:
+                step["new_page_pinned"] = [{k: p[k] for k in ("source_id", "start", "end", "pin_reason")} for p in new_pins]
+                rd2 = read(claim, corpus, item, policy, pinned=ledger.pins() + pins + new_pins)
         if (rd2["reading"] or {}).get("packet_digest") == (rd["reading"] or {}).get("packet_digest"):
             stop = "no_new_evidence"
             break
@@ -1980,6 +2299,8 @@ def verify(item: Mapping[str, Any], plan: Mapping[str, Any] | None, *, search: C
     readings = quotation_readings(claim, plan, rd, ledger, prov)
     acq = acquisition(search, corpus, rd)
     state.outcome = decide_outcome(sem, rd, adj, acq)
+    if sem.get("excluded_unread_references") and state.outcome["status"] == "completed":
+        sem["explanation"] = filtered_explanation(claim, adj.get("label"), sem, rd["spans"])
     return {"version": VERSION, "claim_id": cid, "original_claim": claim, "verification_target": "original_claim",
             "notes": notes, "plan_used_as_guidance": plan is not None, "plan_sha256": plan_sha, "plan_unchanged": True,
             "round1": {"queries": queries, "search_errors": search_errors, "candidates": [c["url"] for c in cands],

@@ -430,6 +430,22 @@ def decorate(view: dict[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
             if extra not in str(item.get("role_label") or ""):
                 item["role_label"] = (str(item.get("role_label") or "") + " · " + extra).strip(" ·")
     q5 = card.setdefault("q5_uncertain", [])
+    for unit_id, evaluation in (v.get("unit_sufficiency") or {}).items():
+        for research in evaluation.get("research_scope_diagnostics") or []:
+            kind = {"review_hint": "Review indicated", "preprint_hint": "Preprint indicated",
+                    "research_article_hint": "Research article indicated", "unknown": "Article type unconfirmed"}.get(research.get("document_type_hint"), "Article type unconfirmed")
+            publisher_type = research.get("publisher_article_type")
+            if publisher_type and publisher_type != "unknown":
+                kind += f"; publisher metadata: {publisher_type.replace('_', ' ')}"
+            scope = "the model marked the claim component exact; this individual study's scope is not independently verified" if research.get("scope") == "model_marked_exact" else "matching scope has not been established"
+            research_status = research.get("publication_status")
+            notice = " A retraction notice was detected and this source was excluded from sufficiency." if research_status == "retraction_notice_present" else (" A concern or withdrawal notice was detected and this source was excluded from sufficiency." if research_status == "concern_or_withdrawal_notice_present" else " Retraction status is not verified.")
+            claim_cues = (research.get("claim_scope_cues") or {}).get("population_or_setting") or []
+            evidence_cues = (research.get("cited_scope_cues") or {}).get("population_or_setting") or []
+            cues = (" Wording identified: claim " + (", ".join(claim_cues) or "not specified") + "; cited passage " + (", ".join(evidence_cues) or "not specified") + ".") if claim_cues or evidence_cues else ""
+            q5.append({"kind": "source", "text": f"{unit_id}: {kind}; {scope}.{notice}{cues} Article type and scope are not independently verified."})
+            for check in research.get("scope_checks") or []:
+                q5.append({"kind": "source", "text": f"{unit_id} {check['dimension']}: model assessment {check['relation']}; claim wording: “{check['claim_quote']}”; cited wording: “{check['evidence_quote']}”. Exact text was checked; the comparison itself was not independently validated."})
     scope_info = record.get("scope_diagnostics")
     if scope_info:
         view["scope_diagnostics"] = dict(scope_info)
@@ -685,10 +701,12 @@ def user_explanation(record: Mapping[str, Any], view: Mapping[str, Any] | None =
     unverified = [uid for uid, u in material.items() if u.get("relation") == "unverified" or (u.get("relation") == "supported" and not (suff.get(uid) or {}).get("sufficient"))]
     names = lambda ids: "；".join(_part_name(i, units.get(i)) for i in ids)
 
-    conflict = (
-        label == "disputed"
-        or any("conflict" in r.lower() or "discrepan" in r.lower() or "冲突" in r or "分歧" in r for r in reasons + diffs)
-    )
+    # A model's free-text "conflict" can mean evidence contradicts the claim, not that
+    # two sources disagree. Only an explicit conflict state supports that stronger wording.
+    record_adj = record.get("adjudication") or {}
+    conflict = (label == "disputed" or adj.get("conflict") is True
+                or adj.get("reason_code") == "unresolved_conflict"
+                or record_adj.get("reason_code") == "unresolved_conflict")
     if conflict and label == "insufficient_evidence":
         parts = names(supported + contradicted) or "、".join(diffs[:3])
         note = ("可信来源之间存在冲突" + (f"：{parts}" if parts else "") +

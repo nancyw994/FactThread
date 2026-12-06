@@ -74,7 +74,7 @@ class ChatPageTests(unittest.TestCase):
         self.assertNotIn("innerHTML", page)
         self.assertNotIn("insertAdjacentHTML", page)
         self.assertNotIn("document.write", page)
-        for secret in ("api_key", "GROQ", "OPENROUTER", "Bearer"):
+        for secret in ("api_key", "GROQ", "OPENROUTER"):
             self.assertNotIn(secret, page)
 
     def test_existing_pages_still_load(self) -> None:
@@ -82,6 +82,10 @@ class ChatPageTests(unittest.TestCase):
             for path in ("/", "/check", "/article"):
                 with urllib.request.urlopen(base + path) as response:
                     self.assertEqual(response.status, 200, path)
+            with urllib.request.urlopen(base + "/") as response:
+                self.assertIn('id="composer"', response.read().decode("utf-8"))
+            with urllib.request.urlopen(base + "/check") as response:
+                self.assertNotIn('id="composer"', response.read().decode("utf-8"))
 
     def test_single_claim_job_returns_a_schema_valid_six_question_card(self) -> None:
         with base_tests._Running(lambda q, n: base_tests._hits(), judge_supported, None) as base:

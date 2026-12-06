@@ -95,4 +95,13 @@ class FinalizationTests(unittest.TestCase):
                 'unit_sufficiency':{'a':{'sufficient':True}}, 'adjudication':{}}}}
         self.assertNotEqual(product.ui_state(record, {'verdict':'insufficient_evidence'}).get('explanation_case'), 'conflict')
 
+    def test_evidence_contradicting_claim_is_not_a_source_conflict(self):
+        record = {'verifier': product.CANDIDATE_VERSION, 'integrated': {'label':'insufficient_evidence',
+            'outcome':{'status':'completed'}, 'verification':{'units':{
+                'a':{'material':True,'relation':'contradicted'}}, 'unit_sufficiency':{'a':{'sufficient':False}},
+                'adjudication':{'reasons':[], 'diagnostics':{'source_discrepancies':['E1 conflicts with the claim.']}}}}}
+        self.assertNotEqual(product.ui_state(record, {'verdict':'insufficient_evidence'}).get('explanation_case'), 'conflict')
+        record['integrated']['verification']['adjudication']['reason_code'] = 'unresolved_conflict'
+        self.assertEqual(product.ui_state(record, {'verdict':'insufficient_evidence'}).get('explanation_case'), 'conflict')
+
 if __name__ == '__main__': unittest.main()

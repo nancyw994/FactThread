@@ -286,6 +286,20 @@ class ConfigAndCapTests(Base):
         with self.assertRaises(ValueError):
             xs.TavilyLedger.from_env({xs.MAX_CALLS_ENV: "many"})
 
+    def test_explicit_unlimited_preserves_ledger_and_can_be_relocked(self):
+        env = {xs.LEDGER_DIR_ENV: str(self.dir), xs.RUN_ID_ENV: "unlimited-test", xs.MAX_CALLS_ENV: "1"}
+        ledger = xs.TavilyLedger.from_env(env)
+        ledger.reserve("one")
+        env[xs.MAX_CALLS_ENV] = "unlimited"
+        unlimited = xs.TavilyLedger.from_env(env)
+        self.assertIsNone(unlimited.max_calls)
+        self.assertEqual(unlimited.reserve("two"), 2)
+        env[xs.MAX_CALLS_ENV] = "2"
+        locked = xs.TavilyLedger.from_env(env)
+        self.assertEqual(locked.calls_sent, 2)
+        with self.assertRaises(xs.TavilyCapReached):
+            locked.reserve("three")
+
 
 class SharedBackendTests(Base):
     """One search object for both arms: the 1.1 ``verify`` and the shipped baseline ``investigate`` (MAX_REPAIRS = 1 untouched)."""

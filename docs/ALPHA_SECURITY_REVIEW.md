@@ -20,7 +20,7 @@ Status: **not approved for external users**. This is a code and offline-test rev
 
 ## Evidence reviewed
 
-`web/security.py`, `web/check_server.py`, `web/unified_input.py`, `web/product_search.py`, `pipeline/safe_fetch.py`, `pipeline/ingest_document.py`, `pipeline/external_search.py`, scheduler and retention code, and offline tests. Safe fetch validates schemes and public DNS addresses, pins validated addresses, rejects proxies and revalidates each redirect; this does not replace deployment egress controls. Raw upload bytes are not kept by the handler, but extracted text is persisted. Retrieved web content and model output are untrusted and may contain prompt injection.
+`web/security.py`, `web/check_server.py`, `web/unified_input.py`, `web/product_search.py`, `pipeline/safe_fetch.py`, `pipeline/ingest_document.py`, `pipeline/external_search.py`, scheduler and retention code, and offline tests. Safe fetch validates schemes and public DNS addresses, pins validated addresses, rejects proxies and revalidates each redirect; this does not replace deployment egress controls. The earlier review found that raw upload bytes were not kept. The subsequent local WIP now stores new originals in owner-only local upload files, provides an article-owner-checked restore/delete endpoint, and attempts to remove unshared originals on conversation deletion. Extracted text, shared originals, backups, browser copies and provider records have separate retention limitations. External security and deletion guarantees remain unverified. Retrieved web content and model output are untrusted and may contain prompt injection.
 
 ## Pre-access gates
 

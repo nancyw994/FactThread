@@ -560,17 +560,31 @@ class App:
         if document.get("ok"):
             upload_id = _job_id()
             self.uploads[upload_id] = document
+            original_path = self.uploads_dir / f"{upload_id}.bin"
+            metadata_path = self.uploads_dir / f"{upload_id}.json"
+            created: list[Path] = []
             try:
                 self.uploads_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
                 os.chmod(self.uploads_dir, 0o700)
-                path = self.uploads_dir / f"{upload_id}.json"
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                fd = os.open(original_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                created.append(original_path)
+                with os.fdopen(fd, "wb") as out:
+                    out.write(data)
+                document["original_retained"] = True
+                fd = os.open(metadata_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                created.append(metadata_path)
                 with os.fdopen(fd, "w", encoding="utf-8") as out:
                     json.dump(document, out, ensure_ascii=False)
             except OSError:
-                pass  # still usable from memory; only restart-survival is lost
+                document["original_retained"] = False
+                for path in created:
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        security.log_exception("upload cleanup")
         out = ingest_document.public_summary(document)
         out["upload_id"] = upload_id
+        out["original_retained"] = bool(document.get("original_retained"))
         out["text"] = document.get("text") or ""
         out["injection"] = document.get("injection")
         return out
@@ -589,6 +603,44 @@ class App:
             self.uploads[upload_id] = document
             return document
         return None
+
+    def _article_original_id(self, article_id: str, owner: str | None = None) -> str:
+        with self.articles.lock:
+            article = self.articles._get(article_id)
+            upload_id = str(article.get("source_document_id") or "")
+        if not re.fullmatch(r"[0-9a-f]{16}", upload_id) or not self._mine("upload", upload_id, owner):
+            raise KeyError(article_id)
+        return upload_id
+
+    def article_original(self, article_id: str, owner: str | None = None) -> tuple[bytes, str]:
+        upload_id = self._article_original_id(article_id, owner)
+        document = self.get_document(upload_id)
+        try:
+            fd = os.open(self.uploads_dir / f"{upload_id}.bin", os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "rb") as source:
+                data = source.read(ingest_document.MAX_UPLOAD_BYTES + 1)
+        except OSError as exc:
+            raise KeyError(article_id) from exc
+        if not document or len(data) > ingest_document.MAX_UPLOAD_BYTES or hashlib.sha256(data).hexdigest() != document.get("sha256"):
+            raise KeyError(article_id)
+        if ingest_document.detect_kind(data) == "pdf":
+            content_type = "application/pdf"
+        elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+            content_type = "image/png"
+        elif data.startswith(b"\xff\xd8\xff"):
+            content_type = "image/jpeg"
+        elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            content_type = "image/webp"
+        else:
+            raise KeyError(article_id)
+        return data, content_type
+
+    def delete_article_original(self, article_id: str, owner: str | None = None) -> None:
+        upload_id = self._article_original_id(article_id, owner)
+        try:
+            (self.uploads_dir / f"{upload_id}.bin").unlink()
+        except OSError as exc:
+            raise KeyError(article_id) from exc
 
     def fetch_article(self, url: Any) -> dict[str, Any]:
         """Fetch a user-supplied article URL and return its body text for review."""
@@ -841,14 +893,34 @@ class App:
                 self.store.update_run(job["id"], status="error", error=job["error"])
             self._emit(job, "status", {"status": "error", "error": job["error"]})
             return
-        with self.lock:
-            if token.is_set():
-                cancelled = True
+        try:
+            with self.lock:
+                if token.is_set():
+                    cancelled = True
+                else:
+                    cancelled = False
+                    # Rendering is part of the run: a failure must not leave the job running forever.
+                    rendered = self._view(result["claims"][0], result)
+                    job["pipeline"] = result
+                    job["view"] = rendered
+                    job["status"] = "done"
+        except Exception as exc:  # noqa: BLE001 — fail closed if view construction fails
+            security.log_exception(f"run {job['id']} view")
+            error = _safe_error(exc)
+            with self.lock:
+                cancelled = token.is_set()
+                if not cancelled:
+                    job["status"] = "error"
+                    job["error"] = error
+            if cancelled:
+                self._finish_cancelled(job, previous, {"status": "view_failed", "error": error})
+                return
+            if self._store_accounting(job, None):
+                self.store.update_run(job["id"], status="error", error=error, meta=job.get("meta"))
             else:
-                cancelled = False
-                job["pipeline"] = result
-                job["view"] = self._view(result["claims"][0], result)
-                job["status"] = "done"
+                self.store.update_run(job["id"], status="error", error=error)
+            self._emit(job, "status", {"status": "error", "error": error})
+            return
         if cancelled:
             self._finish_cancelled(job, previous, provider)   # a verdict that arrived after the cancel: discarded
             return
@@ -1154,13 +1226,29 @@ class App:
         return {"conversation_id": conversation_id, "run": view, "messages": [user, reply]}
 
     def delete_conversation(self, conversation_id: str) -> dict[str, Any]:
-        if self.store.get_conversation(conversation_id) is None:
-            raise KeyError(conversation_id)
-        runs = self.store.delete_conversation(conversation_id)
+        with self.article_message_lock:
+            if self.store.get_conversation(conversation_id) is None:
+                raise KeyError(conversation_id)
+            article_ids = {str((m.get("meta") or {}).get("article_id")) for m in self.store.messages(conversation_id)
+                           if (m.get("meta") or {}).get("article_id")}
+            runs = self.store.delete_conversation(conversation_id)
+            with self.articles.lock:
+                uploads = {aid: str((self.articles.articles.get(aid) or {}).get("source_document_id") or "") for aid in article_ids}
+                all_uploads = [str(a.get("source_document_id") or "") for a in self.articles.articles.values()]
+            originals_failed = 0
+            for aid, upload_id in uploads.items():
+                if (not re.fullmatch(r"[0-9a-f]{16}", upload_id) or self.store.article_in_use(aid)
+                        or all_uploads.count(upload_id) != 1 or self.store.upload_in_use(upload_id)):
+                    continue
+                try:
+                    (self.uploads_dir / f"{upload_id}.bin").unlink(missing_ok=True)
+                except OSError:
+                    originals_failed += 1
+                    security.log_exception("delete conversation original")
         for run in runs:
             self._drop_run_artifacts(run["id"], run.get("upload_id"))
         self.store.drop_owner("conversation", conversation_id)
-        return {"deleted": True, "runs_deleted": len(runs)}
+        return {"deleted": True, "runs_deleted": len(runs), "originals_failed": originals_failed}
 
     def delete_run(self, job_id: str) -> dict[str, Any]:
         with self.lock:
@@ -1188,6 +1276,7 @@ class App:
                 self.uploads.pop(upload_id, None)
                 try:
                     (self.uploads_dir / f"{upload_id}.json").unlink(missing_ok=True)
+                    (self.uploads_dir / f"{upload_id}.bin").unlink(missing_ok=True)
                 except OSError:
                     pass
 
@@ -1239,6 +1328,7 @@ class App:
                 continue
             self.uploads.pop(upload_id, None)
             path.unlink(missing_ok=True)
+            (self.uploads_dir / f"{upload_id}.bin").unlink(missing_ok=True)
             self.store.drop_owner("upload", upload_id)
             report["uploads"] += 1
         return report
@@ -1573,6 +1663,11 @@ class App:
 
     def article_view(self, view: dict[str, Any]) -> dict[str, Any]:
         """An article snapshot plus each claim's follow-ups (display data only; never changes a verdict)."""
+        try:
+            upload_id = self._article_original_id(view["id"])
+            view["original_available"] = (self.uploads_dir / f"{upload_id}.bin").is_file()
+        except KeyError:
+            view["original_available"] = False
         followups = self.article_followups(view["id"])
         for claim in view.get("claims") or []:
             claim["followups"] = followups.get(claim.get("candidate_id"), [])
@@ -1991,6 +2086,9 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
             if not path.startswith("/api/"):
                 self.user = app.auth.user(self.headers.get("Authorization"), self.headers.get("Cookie")) or "-"
                 return True  # static pages carry no data; the API calls they make are checked
+            if method == "POST" and path == "/api/session" and app.limiter.take(self.client_address[0]) is not None:
+                self._send_json(429, {"error": "Too many sign-in attempts. Try again later."})
+                return False
             self.user = app.auth.user(self.headers.get("Authorization"), self.headers.get("Cookie"))
             if self.user is None:
                 self._send_json(401, {"error": "需要登录令牌。"})
@@ -2111,10 +2209,10 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 except KeyError:
                     return self._send_json(404, {"error": "没有这项核查。"})
                 return self._send(200, body.encode("utf-8"), content_type)
-            if path in {"/", "/check"}:
+            if path == "/check":
                 body = PAGE.read_bytes()
                 return self._send(200, body, "text/html; charset=utf-8")
-            if path == "/chat":
+            if path in {"/", "/chat"}:
                 return self._send(200, CHAT_PAGE.read_bytes(), "text/html; charset=utf-8")
             brand = brand_assets.lookup(path)   # brand: logo, favicon, brand.css/js (static, no data)
             if brand is not None:
@@ -2134,6 +2232,13 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
                 return self._send(200, body, "text/html; charset=utf-8")
             if path == "/api/upload-info":
                 return self._send_json(200, app.upload_info())
+            if path.startswith("/api/articles/") and path.endswith("/original"):
+                article_id = path.removeprefix("/api/articles/").removesuffix("/original").strip("/")
+                try:
+                    data, content_type = app.article_original(article_id, owner=self.user)
+                except KeyError:
+                    return self._send_json(404, {"error": "Original file unavailable."})
+                return self._send(200, data, content_type)
             if path.startswith("/api/articles/") and path.endswith("/report"):
                 article_id = path.removeprefix("/api/articles/").removesuffix("/report").strip("/")
                 fmt = (query.get("format") or ["json"])[0]
@@ -2162,6 +2267,10 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
         def _delete(self) -> None:
             path = _alias(urlparse(self.path).path)
             try:
+                if path.startswith("/api/articles/") and path.endswith("/original"):
+                    article_id = path.removeprefix("/api/articles/").removesuffix("/original").strip("/")
+                    app.delete_article_original(article_id, owner=self.user)
+                    return self._send_json(200, {"deleted": True})
                 if path.startswith("/api/conversations/"):
                     return self._send_json(200, app.delete_conversation(path.removeprefix("/api/conversations/").strip("/")))
                 if path.startswith("/api/jobs/"):
@@ -2172,6 +2281,22 @@ def handler_for(app: App) -> type[BaseHTTPRequestHandler]:
 
         def _post(self) -> None:
             path = _alias(urlparse(self.path).path)
+            if path == "/api/session":
+                auth = self.headers.get("Authorization") or ""
+                token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+                if not app.auth.enabled or not re.fullmatch(r"[A-Za-z0-9._~-]{16,256}", token):
+                    return self._send_json(400, {"error": "Invalid sign-in token."})
+                body = b'{"ok":true}'
+                self.send_response(200)
+                self._status = 200
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Set-Cookie", f"factthread_token={token}; HttpOnly; SameSite=Strict; Path=/")
+                self._security_headers("application/json")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/api/upload":
                 return self._upload()
             try:

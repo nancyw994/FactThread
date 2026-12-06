@@ -103,10 +103,10 @@ class TavilyLedger:
 
     VERSION = "tavily-ledger-1"
 
-    def __init__(self, path: Path | str, max_calls: int = DEFAULT_MAX_CALLS, run_id: str = DEFAULT_RUN_ID):
-        if int(max_calls) < 0:
+    def __init__(self, path: Path | str, max_calls: int | None = DEFAULT_MAX_CALLS, run_id: str = DEFAULT_RUN_ID):
+        if max_calls is not None and int(max_calls) < 0:
             raise ValueError("max_calls must be >= 0")
-        self.path, self.max_calls, self.run_id = Path(path), int(max_calls), run_id
+        self.path, self.max_calls, self.run_id = Path(path), (int(max_calls) if max_calls is not None else None), run_id
         self._lock = threading.Lock()
         self._state = self._load()
 
@@ -117,9 +117,9 @@ class TavilyLedger:
         rid = run_id or str(env.get(RUN_ID_ENV) or "").strip() or DEFAULT_RUN_ID
         raw = str(env.get(MAX_CALLS_ENV) or "").strip()
         try:
-            cap = max_calls if max_calls is not None else (int(raw) if raw else DEFAULT_MAX_CALLS)
+            cap = max_calls if max_calls is not None else (None if raw.lower() == "unlimited" else int(raw) if raw else DEFAULT_MAX_CALLS)
         except ValueError:
-            raise ValueError(f"{MAX_CALLS_ENV} must be a whole number, not {raw!r}") from None
+            raise ValueError(f"{MAX_CALLS_ENV} must be a whole number or 'unlimited', not {raw!r}") from None
         folder = Path(directory) if directory else (Path(str(env.get(LEDGER_DIR_ENV)).strip()).expanduser()
                                                     if str(env.get(LEDGER_DIR_ENV) or "").strip() else default_ledger_dir())
         safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in rid)
@@ -160,7 +160,7 @@ class TavilyLedger:
 
     def reserve(self, query: str) -> int:
         with self._lock:
-            if self.calls_sent >= self.max_calls:
+            if self.max_calls is not None and self.calls_sent >= self.max_calls:
                 raise TavilyCapReached(f"Tavily call cap reached: {self.calls_sent} of {self.max_calls} calls already sent for "
                                        f"run {self.run_id!r}; nothing was sent")
             self._state["calls_sent"] = self.calls_sent + 1

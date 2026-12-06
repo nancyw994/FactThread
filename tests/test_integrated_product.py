@@ -151,6 +151,33 @@ class FlagOffTests(Base):
 
 
 class CompletedTests(Base):
+    def test_research_diagnostics_do_not_overwrite_completed_outcome(self):
+        url = "https://www.nature.com/articles/synthetic-paper"
+        claim = "The study measured an increase."
+        body = "Research article. The study measured an increase in cultured cells."
+        def reply(by_url):
+            evidence = by_url[url][0]
+            return T.reply("supported", [T.unit("U1", claim, "supported", [evidence], kind="fact", consistency="exact", material_difference=False)], [evidence])
+        view, _, _ = self.run_claim(claim, {url:("Research article", body)}, T.Scripted(reply, reply))
+        self.assertEqual(view["status"], "done", view.get("error"))
+        self.assertEqual(view["outcome"], "completed")
+        self.assertTrue(any("Retraction status is not verified" in text for text in q5(view)))
+
+    def test_view_error_is_terminal_and_next_check_can_recover(self):
+        pages = T.pages_quake()
+        with Server(T.Search(pages=pages), Getter(pages), T.Scripted(T.approx_supported, T.approx_supported)) as s:
+            original = s.app._view
+            def fail_completed(record, *args, **kwargs):
+                if record.get("judge_status") == "completed":
+                    raise RuntimeError("synthetic view error")
+                return original(record, *args, **kwargs)
+            with mock.patch.object(s.app, "_view", side_effect=fail_completed):
+                failed = s.wait(s.check(T.QCLAIM)["id"])
+            self.assertEqual(failed["status"], "error")
+            self.assertIn("synthetic view error", failed["error"])
+            recovered = s.wait(s.check(T.QCLAIM + " Again.")["id"])
+            self.assertEqual(recovered["status"], "done", recovered.get("error"))
+
     def test_supported_maps_citations_units_provenance_and_explanation(self):
         complete = T.Scripted(T.approx_supported)
         view, _s, _g = self.run_claim(T.QCLAIM, T.pages_quake(), complete)
